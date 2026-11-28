@@ -44,10 +44,6 @@ import {
   NIGERIA_PFAS,
   findNigeriaPfa,
 } from "../data/nigeriaPfas";
-import {
-  ZERMATT_DOCUMENT_ITEMS,
-  isZermattOrganization,
-} from "../data/zermattOnboardingDocuments";
 
 function countryFlagPath(code) {
   return `/flags/${String(
@@ -251,16 +247,7 @@ function EmployeeOnboarding({
   const {
     employeeNumber: routeEmployeeNumber = "",
   } = useParams();
-  const zermattTenant = isZermattOrganization(getStoredOrganization());
-  const tenantDefaultSections = useMemo(
-    () =>
-      DEFAULT_SECTIONS.map((section) =>
-        zermattTenant && section.key === "documents"
-          ? { ...section, items: ZERMATT_DOCUMENT_ITEMS }
-          : section
-      ),
-    [zermattTenant]
-  );
+  const tenantDefaultSections = DEFAULT_SECTIONS;
   const navigate = useNavigate();
   const continuationOpenedFor = useRef("");
   const sectionEditorRef = useRef(null);
@@ -542,22 +529,11 @@ function EmployeeOnboarding({
               selectedSectionKey
           ) || null;
 
-      if (
-        section &&
-        zermattTenant &&
-        section.key === "documents"
-      ) {
-        return {
-          ...section,
-          items: ZERMATT_DOCUMENT_ITEMS,
-        };
-      }
 
       return section;
     }, [
       selectedRecord,
       selectedSectionKey,
-      zermattTenant,
     ]);
 
   async function createWorkflow() {
@@ -742,11 +718,7 @@ function EmployeeOnboarding({
         ? progress.completedItemKeys
         : [];
 
-    const sectionItemLabels =
-      zermattTenant &&
-      section.key === "documents"
-        ? ZERMATT_DOCUMENT_ITEMS
-        : section.items;
+    const sectionItemLabels = section.items;
 
     setSectionItems(
       sectionItemLabels.map(

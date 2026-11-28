@@ -5,8 +5,6 @@ import "./PrintableReportBranding.css";
 function safeLogoUrl(organization = {}) {
   const candidate = String(organization?.logoUrl || "").trim();
   if (candidate && !/^javascript:/i.test(candidate)) return candidate;
-  const slug = String(organization?.slug || "").trim().toLowerCase();
-  if (slug === "zermatt-liquor-limited") return "/zrt-logo.jpeg";
   return "";
 }
 

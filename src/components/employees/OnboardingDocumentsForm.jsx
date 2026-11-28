@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiRequest, getStoredOrganization } from "../../services/api";
-import { ZERMATT_DOCUMENT_TYPES, isZermattOrganization } from "../../data/zermattOnboardingDocuments";
+import { apiRequest } from "../../services/api";
 
 const DEFAULT_DOCUMENT_TYPES = [
   ["CV_RESUME", "CV / Resume"],
@@ -12,7 +11,7 @@ const DEFAULT_DOCUMENT_TYPES = [
 ];
 
 export default function OnboardingDocumentsForm({ record, onSaved, onCompleted, inputStyle }) {
-  const documentTypes = isZermattOrganization(getStoredOrganization()) ? ZERMATT_DOCUMENT_TYPES : DEFAULT_DOCUMENT_TYPES;
+  const documentTypes = DEFAULT_DOCUMENT_TYPES;
   const [category, setCategory] = useState("CV_RESUME");
   const [file, setFile] = useState(null);
   const [notes, setNotes] = useState("");

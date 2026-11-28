@@ -5,7 +5,6 @@ import OnboardingSectionDataForm from "../components/employees/OnboardingSection
 import SearchableRegistrySelect from "../components/common/SearchableRegistrySelect";
 import { COUNTRY_CATALOG } from "../data/countryCatalog";
 import { apiRequest, getActiveLocationId, getStoredOrganization } from "../services/api";
-import { ZERMATT_DOCUMENT_TYPES, isZermattOrganization } from "../data/zermattOnboardingDocuments";
 import { tenantLocalDate } from "./QuickAddEmployeeWizard";
 import { runFullOnboarding } from "../utils/fullOnboardingOrchestration";
 import "./QuickAddEmployeeWizard.css";
@@ -75,8 +74,7 @@ const initialForm = () => {
 export default function FullOnboardingWizard() {
   const navigate = useNavigate();
   const organization = getStoredOrganization() || {};
-  const zermattTenant = isZermattOrganization(organization);
-  const documentTypes = zermattTenant ? ZERMATT_DOCUMENT_TYPES : DEFAULT_DOCUMENT_TYPES;
+  const documentTypes = DEFAULT_DOCUMENT_TYPES;
   const panelRef = useRef(null);
   const sectionRefs = useRef([]);
   const successTimer = useRef(null);
@@ -262,8 +260,6 @@ export default function FullOnboardingWizard() {
     if (targetStep === 1 && !form.templateId) return "Select an active onboarding workflow.";
     if (targetStep === 2 && (!form.departmentId || !form.designationId || !form.locationId || !form.costCentreId)) return "Department, Designation, Work Location and Cost Centre / Operating Unit are required. Mapped Cost Centre values are filled automatically.";
     if (targetStep === 2 && !Number.isInteger(designation?.careerLevel)) return "The selected Designation has no Employment Level. Configure its career level before continuing.";
-    if (targetStep === 3 && zermattTenant && (!Number.isFinite(Number(form.grossSalary)) || Number(form.grossSalary) <= 0)) return "Enter the employee's Monthly Gross Salary so the employee is payroll-ready at creation.";
-    if (targetStep === 3 && zermattTenant && !form.salaryEffectiveFrom) return "Salary Effective From is required.";
     return "";
   }
 
@@ -396,7 +392,6 @@ export default function FullOnboardingWizard() {
     }))
   );
   const incomplete = [
-    zermattTenant && !form.grossSalary && "Opening salary",
     !payment.accountNumber && "Payment setup",
     !statutory.taxIdentificationNumber && "TIN/PAYE readiness",
     !nextOfKin.name && "Next of Kin",
@@ -461,7 +456,7 @@ export default function FullOnboardingWizard() {
       <section className="qa-panel fo-stack-section" ref={(node) => { sectionRefs.current[3] = node; }} tabIndex="-1">
         <div className="qa-panel-title"><div><small>4 · COMPENSATION & PAYMENT</small><h2>Payroll Readiness</h2></div><span className="fo-auto-badge">Opening salary created with employee</span></div>
         <div className="fo-note"><strong>Enter compensation once</strong><span>CHRiS creates the effective salary authority in the same employee-creation transaction. Payroll should not require a separate Salary Rates setup for a newly onboarded employee.</span></div>
-        <div className="qa-grid"><Field label="Monthly Gross Salary" optional={!zermattTenant}><input type="number" min="0.01" step="0.01" value={form.grossSalary} onChange={set("grossSalary")} placeholder="e.g. 450000" /></Field><Field label="Salary Currency"><select value={form.salaryCurrency} onChange={set("salaryCurrency")}><option value={organization.currency || "NGN"}>{organization.currency || "NGN"}</option>{organization.currency !== "NGN" && <option value="NGN">NGN</option>}</select></Field><Field label="Salary Effective From"><input type="date" value={form.salaryEffectiveFrom} onChange={set("salaryEffectiveFrom")} /></Field></div>
+        <div className="qa-grid"><Field label="Monthly Gross Salary" optional><input type="number" min="0.01" step="0.01" value={form.grossSalary} onChange={set("grossSalary")} placeholder="e.g. 450000" /></Field><Field label="Salary Currency"><select value={form.salaryCurrency} onChange={set("salaryCurrency")}><option value={organization.currency || "NGN"}>{organization.currency || "NGN"}</option>{organization.currency !== "NGN" && <option value="NGN">NGN</option>}</select></Field><Field label="Salary Effective From"><input type="date" value={form.salaryEffectiveFrom} onChange={set("salaryEffectiveFrom")} /></Field></div>
         <OnboardingSectionDataForm sectionKey="payment-details" value={payment} onChange={setPayment} inputStyle={inputStyle} />
       </section>
 
