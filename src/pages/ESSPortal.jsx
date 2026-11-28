@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import chrisLogo from "../assets/images/chris-logo.png";
+import "./ESSPortal.css";
 
 const API_BASE_URL = String(
   import.meta.env.VITE_API_BASE_URL || ""
@@ -176,11 +177,11 @@ export default function ESSPortal() {
   if (!authenticated) {
     return (
       <PortalShell>
-        <section style={cardStyle}>
+        <section className="hnl-ess-signin" style={cardStyle}>
           <div style={eyebrowStyle}>{ORGANIZATION_NAME}</div>
-          <h1 style={headingStyle}>Employee Self-Service</h1>
+          <h1 className="hnl-ess-heading" style={headingStyle}>Employee Self-Service</h1>
           <p style={subheadingStyle}>
-            Sign in to your personal CHRiS employee portal. Your access is limited to your own employee record.
+            Sign in with the email address registered in your employee profile.
           </p>
 
           {message && (
@@ -219,10 +220,6 @@ export default function ESSPortal() {
             </button>
           </form>
 
-          <div style={securityNoteStyle}>
-            <strong>Private employee access</strong>
-            <span>This page does not provide access to the CHRiS administration system or other employees' records.</span>
-          </div>
           <div style={footerStyle}>Powered by CHRiS • Corporate Resources Network</div>
         </section>
       </PortalShell>
@@ -235,7 +232,7 @@ export default function ESSPortal() {
         <div style={topBarStyle}>
           <div>
             <div style={eyebrowStyle}>{organization?.name || ORGANIZATION_NAME}</div>
-            <h1 style={{ ...headingStyle, marginBottom: 4 }}>My Employee Portal</h1>
+            <h1 className="hnl-ess-heading" style={{ ...headingStyle, marginBottom: 4 }}>My Employee Portal</h1>
             <p style={{ ...subheadingStyle, marginBottom: 0 }}>
               Welcome, {display(employee?.firstName)}. This is your private CHRiS profile.
             </p>
@@ -306,7 +303,7 @@ function Info({ label, value }) {
 
 function PortalShell({ children }) {
   return (
-    <main style={shellStyle}>
+    <main className="hnl-ess" style={shellStyle}>
       <img src={chrisLogo} alt="CHRiS" style={brandMarkStyle} />
       {children}
     </main>
@@ -317,7 +314,7 @@ function LoadingState() {
   return (
     <section style={{ ...cardStyle, textAlign: "center" }}>
       <img src={chrisLogo} alt="CHRiS" style={brandMarkStyle} />
-      <h1 style={headingStyle}>Opening your portal…</h1>
+      <h1 className="hnl-ess-heading" style={headingStyle}>Opening your portal…</h1>
       <p style={subheadingStyle}>Verifying your secure employee session.</p>
     </section>
   );
@@ -327,7 +324,7 @@ const shellStyle = {
   minHeight: "100vh",
   display: "grid",
   placeItems: "center",
-  padding: "48px 20px",
+  padding: "clamp(20px, 5vh, 48px) 16px",
   boxSizing: "border-box",
   background: "linear-gradient(135deg, #F4F8F6 0%, #EEF3F0 100%)",
   fontFamily: "Inter, Arial, Helvetica, sans-serif",
@@ -340,7 +337,7 @@ const cardStyle = {
   background: "#FFFFFF",
   border: "1px solid #DDE8E1",
   borderRadius: 20,
-  padding: 32,
+  padding: "clamp(20px, 5vw, 32px)",
   boxShadow: "0 18px 50px rgba(7, 59, 36, 0.10)",
 };
 
@@ -423,24 +420,11 @@ const errorStyle = {
   lineHeight: 1.5,
 };
 
-const securityNoteStyle = {
-  display: "grid",
-  gap: 4,
-  marginTop: 22,
-  padding: 13,
-  borderRadius: 10,
-  background: "#F0FDF4",
-  border: "1px solid #BBF7D0",
-  color: "#166534",
-  fontSize: 12,
-  lineHeight: 1.55,
-};
-
 const footerStyle = {
   marginTop: 22,
   textAlign: "center",
-  color: "#94A3B8",
-  fontSize: 11,
+  color: "#53675D",
+  fontSize: 12,
 };
 
 const topBarStyle = {

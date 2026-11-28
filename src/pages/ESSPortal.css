@@ -1,0 +1,35 @@
+/* The employee portal uses light surfaces inside the shared HRIS theme. */
+.hnl-ess .hnl-ess-heading {
+  color: #073b24 !important;
+  font-size: clamp(1.6rem, 5vw, 2rem) !important;
+  letter-spacing: -.025em;
+}
+
+.hnl-ess .hnl-ess-signin input {
+  min-height: 46px;
+  background: #f8fbf9 !important;
+  color: #162920 !important;
+  border: 1px solid #82998d !important;
+  color-scheme: light;
+}
+
+.hnl-ess .hnl-ess-signin input::placeholder {
+  color: #54685e !important;
+  opacity: 1;
+}
+
+.hnl-ess .hnl-ess-signin input:-webkit-autofill {
+  -webkit-text-fill-color: #162920 !important;
+  -webkit-box-shadow: 0 0 0 1000px #f8fbf9 inset !important;
+  box-shadow: 0 0 0 1000px #f8fbf9 inset !important;
+}
+
+.hnl-ess .hnl-ess-signin input:focus-visible,
+.hnl-ess button:focus-visible {
+  outline: 2px solid #087a43 !important;
+  outline-offset: 3px;
+}
+
+.hnl-ess .hnl-ess-signin button[type="submit"] {
+  min-height: 46px;
+}
