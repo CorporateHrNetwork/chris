@@ -87,7 +87,6 @@ export default function CHRiSAutomationCentre({ mode="all" }) {
       <p style={{marginBottom:8}}>Dedicated ESS entry point for employee-facing workflows.</p>
       <a href="/ess" style={{fontWeight:900}}>Open ESS Portal →</a>
       <div style={{marginTop:10,fontSize:13,opacity:.7}}>Configured ESS URL: {settings?.essUrl||"/ess"}</div>
-      <div style={{marginTop:12,fontSize:13}}>Birthday and employment-anniversary automation is configured to identify the sender as <b>Zermatt Liquor Limited</b> with <b>Powered by CHRiS</b> in the footer.</div>
     </section>
   </div>
 }

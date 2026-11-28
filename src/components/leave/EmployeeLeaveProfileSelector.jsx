@@ -51,7 +51,7 @@ export default function EmployeeLeaveProfileSelector() {
       <div style={eyebrowStyle}>EMPLOYEE LEAVE PROFILE</div>
       <h3 style={titleStyle}>Select Employee & Leave Policy</h3>
       <p style={helpStyle}>
-        Every employee can be selected here. ZERMATT Full-Time entitlement policies auto-populate when a qualifying employee is selected; non-Full-Time employees keep a profile without being granted the Full-Time entitlement set.
+        Select an employee to review the employee’s leave profile and entitlements.
       </p>
       <div style={selectorGrid}>
         <EmployeeSearchSelect

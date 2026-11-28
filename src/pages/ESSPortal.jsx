@@ -4,7 +4,8 @@ const API_BASE_URL = String(
   import.meta.env.VITE_API_BASE_URL || ""
 ).replace(/\/+$/, "");
 
-const ORGANIZATION_SLUG = "zermatt-liquor-limited";
+const ORGANIZATION_SLUG = "hartland-nig-limited";
+const ORGANIZATION_NAME = "Hartland (Nig) Limited";
 
 function getEssAuthToken() {
   return localStorage.getItem("chris_ess_token") || sessionStorage.getItem("chris_ess_token") || null;
@@ -175,7 +176,7 @@ export default function ESSPortal() {
     return (
       <PortalShell>
         <section style={cardStyle}>
-          <div style={eyebrowStyle}>ZERMATT LIQUOR LIMITED</div>
+          <div style={eyebrowStyle}>{ORGANIZATION_NAME}</div>
           <h1 style={headingStyle}>Employee Self-Service</h1>
           <p style={subheadingStyle}>
             Sign in to your personal CHRiS employee portal. Your access is limited to your own employee record.
@@ -232,7 +233,7 @@ export default function ESSPortal() {
       <section style={profileCardStyle}>
         <div style={topBarStyle}>
           <div>
-            <div style={eyebrowStyle}>{organization?.name || "ZERMATT LIQUOR LIMITED"}</div>
+            <div style={eyebrowStyle}>{organization?.name || ORGANIZATION_NAME}</div>
             <h1 style={{ ...headingStyle, marginBottom: 4 }}>My Employee Portal</h1>
             <p style={{ ...subheadingStyle, marginBottom: 0 }}>
               Welcome, {display(employee?.firstName)}. This is your private CHRiS profile.

@@ -20,7 +20,7 @@ export default function BranchContextSelector({ compact = false }) {
 
     async function loadContext({ allowRecovery = true } = {}) {
       try {
-        const result = await apiRequest("/api/zermatt/branch-context");
+        const result = await apiRequest("/api/auth/me");
         if (cancelled) return;
 
         const nextContext = result?.data || null;

@@ -202,7 +202,7 @@ function RatesWorkspace() {
     <>
       <Panel title="Individual Salary Rate">
         <form style={formGrid} onSubmit={save}>
-          <Input label="Employee Number" value={form.employeeNumber} onChange={(value) => setForm((p) => ({ ...p, employeeNumber: value }))} placeholder="ZLL000001" required />
+          <Input label="Employee Number" value={form.employeeNumber} onChange={(value) => setForm((p) => ({ ...p, employeeNumber: value }))} placeholder="Employee ID" required />
           <Input type="number" label="Monthly Gross Salary" value={form.amount} onChange={(value) => setForm((p) => ({ ...p, amount: value }))} min="0" step="0.01" required />
           <Input label="Currency" value={form.currency} onChange={(value) => setForm((p) => ({ ...p, currency: value }))} required />
           <Input type="date" label="Effective From" value={form.effectiveFrom} onChange={(value) => setForm((p) => ({ ...p, effectiveFrom: value }))} required />
@@ -252,7 +252,7 @@ function ComponentsWorkspace({ kind }) {
     <>
       <Panel title={`Create ${kind === "ALLOWANCE" ? "Allowance" : "Deduction"}`}>
         <form style={formGrid} onSubmit={save}>
-          <Input label="Employee Number (blank = all employees)" value={form.employeeNumber} onChange={(value) => setForm((p) => ({ ...p, employeeNumber: value }))} placeholder="ZLL000001 or blank" />
+          <Input label="Employee Number (blank = all employees)" value={form.employeeNumber} onChange={(value) => setForm((p) => ({ ...p, employeeNumber: value }))} placeholder="Employee ID or blank" />
           <Input label="Code" value={form.code} onChange={(value) => setForm((p) => ({ ...p, code: value }))} placeholder={kind === "ALLOWANCE" ? "TRANSPORT" : "PAYE-MANUAL"} required />
           <Input label="Name" value={form.name} onChange={(value) => setForm((p) => ({ ...p, name: value }))} required />
           <Select label="Calculation Type" value={form.calculationType} onChange={(value) => setForm((p) => ({ ...p, calculationType: value }))} options={[['FIXED','Fixed Amount'],['PERCENT_GROSS','% of Gross']]} />

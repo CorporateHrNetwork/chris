@@ -439,7 +439,7 @@ function AssignmentWorkspace({
                 <input
                   style={inputStyle}
                   value={employeeSearch}
-                  placeholder="Type name or Employee ID, e.g. Priscilia or ZLL000313"
+                  placeholder="Type a name or employee ID"
                   autoComplete="off"
                   onChange={(event) => {
                     setEmployeeSearch(event.target.value);

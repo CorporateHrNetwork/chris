@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../../services/api";
-import ZermattEmploymentResources from "./ZermattEmploymentResources";
 
 const TABS = [
   ["employee", "Employee Documents"],
@@ -10,7 +9,6 @@ const TABS = [
   ["categories", "Document Categories"],
   ["expiry", "Expiry Tracking"],
   ["requests", "Document Requests"],
-  ["resources", "Employment Resources & SOPs"],
 ];
 const KIND_BY_TAB = { employee: "EMPLOYEE_DOCUMENT", hr: "HR_DOCUMENT", policies: "COMPANY_POLICY", templates: "TEMPLATE", categories: "CATEGORY" };
 const LABEL_BY_KIND = { EMPLOYEE_DOCUMENT: "Employee document", HR_DOCUMENT: "HR document", COMPANY_POLICY: "Company policy", TEMPLATE: "Template", CATEGORY: "Document category" };
@@ -46,7 +44,7 @@ export default function DocumentsWorkspace() {
     if (!title) return;
     const body = { kind, title };
     if (kind === "EMPLOYEE_DOCUMENT") {
-      const employeeNumber = window.prompt("Employee number (for example ZLL000001):")?.trim();
+      const employeeNumber = window.prompt("Employee number:")?.trim();
       if (!employeeNumber) return;
       body.employeeNumber = employeeNumber;
     }
@@ -96,7 +94,6 @@ export default function DocumentsWorkspace() {
     } catch (err) { setError(err.message || "Unable to update document request."); }
   }
 
-  if (tab === "resources") return <div><BackTabs tab={tab} setTab={setTab} /><ZermattEmploymentResources /></div>;
 
   return <div style={{ color: "var(--chris-text-main)" }}>
     <div style={{ marginBottom: 20 }}>

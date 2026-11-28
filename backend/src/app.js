@@ -31,11 +31,6 @@ const payrollIntegrationRoutes = require("./routes/payrollIntegrationRoutes");
 const payrollReopenRoutes = require("./routes/payrollReopenRoutes");
 const loanOriginationWorkflowRoutes = require("./routes/loanOriginationWorkflowRoutes");
 const loanRoutes = require("./routes/loanRoutes");
-const zermattFinancialSupportRoutes = require("./routes/zermattFinancialSupportRoutes");
-const zermattHrLoanOptionRoutes = require("./routes/zermattHrLoanOptionRoutes");
-const zermattHrPayrollInputRoutes = require("./routes/zermattHrPayrollInputRoutes");
-const zermattLeaveAllowanceRoutes = require("./routes/zermattLeaveAllowanceRoutes");
-const zermattSalaryReviewRoutes = require("./routes/zermattSalaryReviewRoutes");
 const exitRoutes = require("./routes/exitRoutes");
 const complianceRoutes = require("./routes/complianceRoutes");
 const lineManagerRoutes = require("./routes/lineManagerRoutes");
@@ -46,7 +41,6 @@ const employeeEmploymentAssignmentRoutes = require("./routes/employeeEmploymentA
 const employeeEmploymentTypeRoutes = require("./routes/employeeEmploymentTypeRoutes");
 const employeeInvitationPublicRoutes = require("./routes/employeeInvitationPublicRoutes");
 const employmentGovernanceRoutes = require("./routes/employmentGovernanceRoutes");
-const zermattOperationsRoutes = require("./routes/zermattOperationsRoutes");
 const supportDeskCancellationRoutes = require("./routes/supportDeskCancellationRoutes");
 const supportDeskClientLifecycleGuardRoutes = require("./routes/supportDeskClientLifecycleGuardRoutes");
 const supportDeskRoutes = require("./routes/supportDeskRoutes");
@@ -85,6 +79,22 @@ app.get("/health", (req, res) => {
   res.status(200).json({ status: "success", message: "CHRIS API is running", service: "CHRIS Backend" });
 });
 
+app.use(
+  [
+    "/api/zermatt",
+    "/api/loans",
+    "/api/eosb",
+    "/api/payroll/compliance-policy",
+    "/api/payroll/runs",
+    "/api/payroll/salary-advances",
+  ],
+  (_req, res) => res.status(404).json({
+    status: "error",
+    code: "WORKSPACE_UNAVAILABLE",
+    message: "This workspace is unavailable in Hartland.",
+  }),
+);
+
 app.use("/api/auth", authRoutes);
 app.use("/api/ess", essRoutes);
 app.use("/api/support-desk", supportDeskCancellationRoutes);
@@ -97,7 +107,6 @@ app.use("/api/operations", operationalControlRoutes);
 app.use("/api/eosb", eosbRoutes);
 app.use("/api/chris-automation", chrisAutomationRoutes);
 
-app.use("/api", zermattHrLoanOptionRoutes);
 app.use("/api", activeBranchScopeRoutes);
 app.use("/api", activeBranchSupplementRoutes);
 
@@ -121,13 +130,8 @@ app.use("/api/recruitment", recruitmentTalentRoutes);
 app.use("/api/employee-integrity", employeeIntegrityRoutes);
 app.use("/api/leave", leaveRoutes);
 app.use("/api/attendance", attendanceRoutes);
-app.use("/api/zermatt", zermattOperationsRoutes);
 
 app.use("/api/payroll/employee-options", payrollEmployeeOptionRoutes);
-app.use("/api", zermattFinancialSupportRoutes);
-app.use("/api", zermattHrPayrollInputRoutes);
-app.use("/api", zermattLeaveAllowanceRoutes);
-app.use("/api", zermattSalaryReviewRoutes);
 app.use("/api/loans", loanOriginationWorkflowRoutes);
 app.use("/api", payrollLiabilityEditRoutes);
 app.use("/api/payroll", payrollReopenRoutes);

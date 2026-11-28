@@ -421,7 +421,7 @@ export default function EmployeeExits() {
       return;
     }
     if (exitDocuments.length + queuedCount > 10) {
-      setFeedback(`Zermatt exit policy allows a maximum of 10 documents. ${10 - exitDocuments.length} upload slot(s) remain.`);
+      setFeedback(`A maximum of 10 documents can be uploaded here. ${10 - exitDocuments.length} upload slot(s) remain.`);
       return;
     }
 
@@ -738,7 +738,7 @@ export default function EmployeeExits() {
       return;
     }
     if (exitDocuments.length + queue.length > 10) {
-      setFeedback(`Zermatt exit policy allows a maximum of 10 documents. ${10 - exitDocuments.length} upload slot(s) remain.`);
+      setFeedback(`A maximum of 10 documents can be uploaded here. ${10 - exitDocuments.length} upload slot(s) remain.`);
       return;
     }
 

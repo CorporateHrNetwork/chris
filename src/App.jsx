@@ -58,7 +58,6 @@ const LeaveExceptions = lazy(() => import("./pages/LeaveExceptions"));
 const Payroll = lazy(() => import("./pages/Payroll"));
 const Benefits = lazy(() => import("./pages/Benefits"));
 const BenefitChildPage = lazy(() => import("./pages/benefits/BenefitChildPage"));
-const Loans = lazy(() => import("./pages/Loans"));
 const Performance = lazy(() => import("./pages/Performance"));
 const Training = lazy(() => import("./pages/Training"));
 const Reports = lazy(() => import("./pages/Reports"));
@@ -160,7 +159,7 @@ function App() {
         <Route path="/leave/policies" element={<PermissionLayout permission="leave.view"><LeavePolicies /></PermissionLayout>} />
 
         <Route path="/payroll" element={<PermissionLayout permission="payroll.view"><Payroll /></PermissionLayout>} />
-        <Route path="/loans" element={<PermissionLayout permission="loans.view"><Loans /></PermissionLayout>} />
+        <Route path="/loans" element={<PermissionLayout permission="loans.view"><PlannedWorkspace /></PermissionLayout>} />
         <Route path="/performance" element={<PermissionLayout permission="performance.view"><Performance /></PermissionLayout>} />
         <Route path="/chris-automation" element={<ProtectedLayout><CHRiSAutomationCentre /></ProtectedLayout>} />
         <Route path="/payroll/notes" element={<ProtectedLayout><CHRiSAutomationCentre mode="payroll" /></ProtectedLayout>} />
