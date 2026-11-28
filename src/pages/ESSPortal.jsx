@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import chrisLogo from "../assets/images/chris-logo.png";
+import loginBackground from "../assets/images/login-bg.png";
+import { FiEye, FiEyeOff, FiLock, FiMail } from "react-icons/fi";
 import "./ESSPortal.css";
 
 const API_BASE_URL = String(
@@ -96,6 +98,7 @@ export default function ESSPortal() {
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (!getEssAuthToken()) {
@@ -176,53 +179,42 @@ export default function ESSPortal() {
 
   if (!authenticated) {
     return (
-      <PortalShell>
-        <section className="hnl-ess-signin" style={cardStyle}>
-          <div style={eyebrowStyle}>{ORGANIZATION_NAME}</div>
-          <h1 className="hnl-ess-heading" style={headingStyle}>Employee Self-Service</h1>
-          <p style={subheadingStyle}>
-            Sign in with the email address registered in your employee profile.
-          </p>
-
-          {message && (
-            <div role="alert" style={errorStyle}>{message}</div>
-          )}
-
-          <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
-            <label style={labelStyle}>
-              Employee email
-              <input
-                required
-                autoComplete="username"
-                type="email"
-                placeholder="Enter the email registered in CHRiS"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                style={inputStyle}
-              />
-            </label>
-
-            <label style={labelStyle}>
-              Password
-              <input
-                required
-                autoComplete="current-password"
-                type="password"
-                placeholder="Enter your CHRiS employee portal password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                style={inputStyle}
-              />
-            </label>
-
-            <button disabled={loading} type="submit" style={{ ...buttonStyle, opacity: loading ? 0.7 : 1 }}>
-              {loading ? "Signing in…" : "Sign in to my portal"}
+      <main className="hnl-ess-auth" style={{ backgroundImage: `url(${loginBackground})` }}>
+        <section className="hnl-ess-auth-card" aria-labelledby="hnl-ess-title">
+          <header className="hnl-ess-auth-header">
+            <p className="hnl-ess-welcome">Welcome to</p>
+            <img src={chrisLogo} alt="CHRiS" width="240" />
+            <p className="hnl-ess-tenant">{ORGANIZATION_NAME}</p>
+            <h1 id="hnl-ess-title">Employee Self-Service</h1>
+          </header>
+          {message && <div role="alert" style={errorStyle}>{message}</div>}
+          <form onSubmit={submit}>
+            <label htmlFor="hnl-ess-email">Email Address</label>
+            <div className="hnl-ess-field">
+              <FiMail aria-hidden="true" />
+              <input id="hnl-ess-email" required autoComplete="username" type="email"
+                placeholder="Enter your registered email address" value={email}
+                onChange={(event) => setEmail(event.target.value)} />
+            </div>
+            <label htmlFor="hnl-ess-password">Password</label>
+            <div className="hnl-ess-field">
+              <FiLock aria-hidden="true" />
+              <input id="hnl-ess-password" required autoComplete="current-password"
+                type={showPassword ? "text" : "password"} placeholder="Enter your password"
+                value={password} onChange={(event) => setPassword(event.target.value)} />
+              <button type="button" className="hnl-ess-password-toggle"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((visible) => !visible)}>
+                {showPassword ? <FiEyeOff aria-hidden="true" /> : <FiEye aria-hidden="true" />}
+              </button>
+            </div>
+            <button className="hnl-ess-submit" disabled={loading} type="submit">
+              {loading ? "Signing in…" : "Sign In"}
             </button>
           </form>
-
-          <div style={footerStyle}>Powered by CHRiS • Corporate Resources Network</div>
+          <footer className="hnl-ess-auth-footer">Powered by CHRiS</footer>
         </section>
-      </PortalShell>
+      </main>
     );
   }
 
@@ -377,38 +369,6 @@ const subheadingStyle = {
   lineHeight: 1.65,
 };
 
-const labelStyle = {
-  display: "grid",
-  gap: 7,
-  color: "#334155",
-  fontSize: 12,
-  fontWeight: 800,
-};
-
-const inputStyle = {
-  width: "100%",
-  boxSizing: "border-box",
-  padding: "13px 14px",
-  border: "1px solid #CBD5E1",
-  borderRadius: 10,
-  outline: "none",
-  fontSize: 14,
-  color: "#0F172A",
-  background: "#FFFFFF",
-};
-
-const buttonStyle = {
-  width: "100%",
-  border: 0,
-  borderRadius: 10,
-  padding: "13px 16px",
-  background: "#087A43",
-  color: "#FFFFFF",
-  fontSize: 14,
-  fontWeight: 900,
-  cursor: "pointer",
-};
-
 const errorStyle = {
   marginBottom: 16,
   padding: "11px 12px",
@@ -418,13 +378,6 @@ const errorStyle = {
   color: "#991B1B",
   fontSize: 13,
   lineHeight: 1.5,
-};
-
-const footerStyle = {
-  marginTop: 22,
-  textAlign: "center",
-  color: "#53675D",
-  fontSize: 12,
 };
 
 const topBarStyle = {
