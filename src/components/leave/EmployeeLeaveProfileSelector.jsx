@@ -23,7 +23,7 @@ export default function EmployeeLeaveProfileSelector() {
       setLoading(true);
       setError("");
       const query = nextPolicyId ? `?policyId=${encodeURIComponent(nextPolicyId)}` : "";
-      const result = await apiRequest(`/api/zermatt/leave-profile/${encodeURIComponent(number)}${query}`);
+      const result = await apiRequest(`/api/leave/employees/${encodeURIComponent(number)}/profile${query}`);
       setProfile(result?.data || null);
       setPolicyId(result?.data?.selectedPolicy?.id || nextPolicyId || "");
     } catch (requestError) {
@@ -55,7 +55,7 @@ export default function EmployeeLeaveProfileSelector() {
       </p>
       <div style={selectorGrid}>
         <EmployeeSearchSelect
-          endpoint="/api/zermatt/employee-options"
+          endpoint="/api/leave/employee-options"
           label="Employee"
           value={employeeNumber}
           onChange={(next) => { setEmployeeNumber(next); setError(""); }}

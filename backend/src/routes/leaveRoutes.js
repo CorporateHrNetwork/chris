@@ -68,7 +68,58 @@ router.use(
 
 router.get("/overview",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await getLeaveOverview({organizationId:req.auth.organizationId})})}catch(error){return handleError(error,res)}});
 router.get("/balance-register",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await getBalanceRegister({organizationId:req.auth.organizationId,leaveYear:req.query.leaveYear})})}catch(error){return handleError(error,res)}});
-router.get("/employees/:employeeNumber/profile",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await getEmployeeLeaveProfile({organizationId:req.auth.organizationId,employeeNumber:req.params.employeeNumber,asOfDate:req.query.asOfDate})})}catch(error){return handleError(error,res)}});
+function employeeLocationScope(auth) {
+  if (auth.activeLocationId) return { locationId: auth.activeLocationId };
+  if (auth.locationScope === "ALL_LOCATIONS") return {};
+  return { locationId: { in: (auth.availableLocations || []).map((location) => location.id) } };
+}
+
+router.get("/employee-options", requirePermission("leave.view"), async (req, res) => {
+  try {
+    const employees = await prisma.employee.findMany({
+      where: {
+        organizationId: req.auth.organizationId,
+        status: { in: ["ACTIVE", "PROBATION", "LEAVE", "SUSPENDED"] },
+        ...employeeLocationScope(req.auth),
+      },
+      select: {
+        id: true, employeeNumber: true, firstName: true, middleName: true, lastName: true,
+        location: { select: { name: true } },
+      },
+      orderBy: { employeeNumber: "asc" },
+    });
+    res.json({ status: "success", data: employees.map((employee) => ({
+      id: employee.id,
+      employeeNumber: employee.employeeNumber,
+      employeeName: [employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(" "),
+      location: employee.location?.name || null,
+    })) });
+  } catch (error) {
+    return handleError(error, res);
+  }
+});
+
+router.get("/employees/:employeeNumber/profile", requirePermission("leave.view"), async (req, res) => {
+  try {
+    const organizationId = req.auth.organizationId;
+    const employeeNumber = req.params.employeeNumber.trim().toUpperCase();
+    const employee = await prisma.employee.findFirst({
+      where: { organizationId, employeeNumber, ...employeeLocationScope(req.auth) },
+      select: { id: true },
+    });
+    if (!employee) return res.status(404).json({ status: "error", message: "Employee not found." });
+    const data = await getEmployeeLeaveProfile({
+      organizationId,
+      employeeNumber,
+      asOfDate: req.query.asOfDate,
+      selectedPolicyId: req.query.policyId || null,
+      actorUserId: req.auth.userId,
+    });
+    return res.json({ status: "success", data });
+  } catch (error) {
+    return handleError(error, res);
+  }
+});
 router.get("/employees/:employeeNumber/ledger",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await getEmployeeLeaveLedger({organizationId:req.auth.organizationId,employeeNumber:req.params.employeeNumber,leavePolicyId:req.query.leavePolicyId,leaveYear:req.query.leaveYear,proposedUnits:req.query.proposedUnits})})}catch(error){return handleError(error,res)}});
 router.get(
   "/employees/:employeeNumber/policy-balance",

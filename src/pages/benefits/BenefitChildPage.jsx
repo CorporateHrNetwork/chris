@@ -4,7 +4,6 @@ import {
   FaChartPie,
   FaClipboardCheck,
 } from "react-icons/fa";
-import GratuityAccounts from "./GratuityAccounts";
 
 function BenefitChildPage({
   eyebrow = "EMPLOYEE REWARDS",
@@ -15,17 +14,6 @@ function BenefitChildPage({
 }) {
   const navigate = useNavigate();
 
-  if (title === "Gratuity") {
-    return (
-      <div style={{ color: "var(--chris-text-main)" }}>
-        <button type="button" onClick={() => navigate("/benefits")} style={backButtonStyle}>
-          <FaArrowLeft />
-          <span>Back to Benefits Dashboard</span>
-        </button>
-        <GratuityAccounts />
-      </div>
-    );
-  }
 
   return (
     <div style={{ color: "var(--chris-text-main)" }}>
