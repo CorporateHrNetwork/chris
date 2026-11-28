@@ -23,7 +23,7 @@ function ResetPassword() {
     the token will come from the secure reset URL.
   */
   const resetToken =
-    location.state?.resetToken || "";
+    location.state?.resetToken || new URLSearchParams(location.hash.slice(1)).get("token") || "";
 
   const [newPassword, setNewPassword] =
     useState("");
