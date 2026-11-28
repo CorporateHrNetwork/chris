@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import chrisLogo from "../assets/images/chris-logo.png";
 
 const API_BASE_URL = String(
   import.meta.env.VITE_API_BASE_URL || ""
@@ -306,7 +307,7 @@ function Info({ label, value }) {
 function PortalShell({ children }) {
   return (
     <main style={shellStyle}>
-      <div style={brandMarkStyle}>CH</div>
+      <img src={chrisLogo} alt="CHRiS" style={brandMarkStyle} />
       {children}
     </main>
   );
@@ -315,7 +316,7 @@ function PortalShell({ children }) {
 function LoadingState() {
   return (
     <section style={{ ...cardStyle, textAlign: "center" }}>
-      <div style={brandMarkStyle}>CH</div>
+      <img src={chrisLogo} alt="CHRiS" style={brandMarkStyle} />
       <h1 style={headingStyle}>Opening your portal…</h1>
       <p style={subheadingStyle}>Verifying your secure employee session.</p>
     </section>
@@ -350,17 +351,10 @@ const profileCardStyle = {
 };
 
 const brandMarkStyle = {
-  width: 54,
-  height: 54,
+  width: 150,
+  maxWidth: "100%",
+  height: "auto",
   marginBottom: 16,
-  display: "grid",
-  placeItems: "center",
-  borderRadius: 14,
-  background: "#087A43",
-  color: "#F7D66A",
-  fontWeight: 950,
-  fontSize: 18,
-  boxShadow: "0 8px 22px rgba(8, 122, 67, 0.18)",
 };
 
 const eyebrowStyle = {
