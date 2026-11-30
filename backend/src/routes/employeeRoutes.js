@@ -14,6 +14,7 @@ const {
 const {
   createEmployee,
 } = require("../services/employeeCreationService");
+const { listNewHireReviews, approveNewHireReview } = require("../services/newHireReviewService");
 const { assertTenantNinAvailable } = require("../services/employeeIdentityService");
 const { saveEmployeeEditChangeSet } = require("../services/employeeEditChangeSetService");
 const {
@@ -32,7 +33,33 @@ const router = express.Router();
 
 router.use(requireAuth);
 
-const { isZermatt, requireEmployeeFinancialInputEditor } = require("../services/zermattHrFinancialAccessService");
+const { isZermatt, isBranchHr, hasHeadHrRole, requireEmployeeFinancialInputEditor } = require("../services/zermattHrFinancialAccessService");
+
+router.get("/new-hire-reviews", requirePermission("employees.view"), async (req, res, next) => {
+  const canApprove = hasHeadHrRole(req);
+  const visible = canApprove || isBranchHr(req);
+  try {
+    const rows = visible ? await listNewHireReviews(prisma, req.auth, canApprove) : [];
+    return res.json({ status: "success", data: { visible, canApprove, rows } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/new-hire-reviews/:employeeNumber/approve", requirePermission("employees.update"), async (req, res, next) => {
+  if (!hasHeadHrRole(req)) {
+    return res.status(403).json({ status: "error", message: "Only Head HR can approve a new hire." });
+  }
+  try {
+    const approved = await approveNewHireReview(prisma, req.auth, req.params.employeeNumber, req.body?.revision);
+    if (!approved) {
+      return res.status(409).json({ status: "error", message: "Refresh the review. The record changed, was already approved, or is missing an opening salary or hire date." });
+    }
+    return res.json({ status: "success" });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 router.get("/outstation-voucher/employees", requirePermission("employees.view"), requireEmployeeFinancialInputEditor, async (req, res) => {
   if (!isZermatt(req)) return res.status(404).json({ message: "Outstation voucher is unavailable." });
@@ -8865,6 +8892,7 @@ router.post(
         organizationId: req.auth.organizationId,
         actorUserId: req.auth.userId,
         input: req.body,
+        requiresHeadHrReview: isBranchHr(req),
       });
 
       return res.status(201).json({

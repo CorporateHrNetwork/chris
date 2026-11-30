@@ -528,6 +528,9 @@ model Employee {
 
   hireDate          DateTime?
   confirmationDate  DateTime?
+  newHireSubmittedByUserId String?
+  newHireApprovedByUserId  String?
+  newHireApprovedAt       DateTime?
   suspensionEndDate DateTime?
   exitDate          DateTime?
 

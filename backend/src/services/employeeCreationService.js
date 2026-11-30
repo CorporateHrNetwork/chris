@@ -250,7 +250,7 @@ function loadDefaultDependencies() {
 }
 
 async function createEmployeeWithDependencies(
-  { organizationId, actorUserId, input },
+  { organizationId, actorUserId, input, requiresHeadHrReview = false },
   dependencies
 ) {
   const {
@@ -411,6 +411,9 @@ async function createEmployeeWithDependencies(
         ...(normalizedNin ? { nationalIdentificationNumber: normalizedNin } : {}),
         gender: payload.gender,
         status: payload.status,
+        ...(requiresHeadHrReview && sequenceOwner.slug === ZERMATT_SLUG
+          ? { newHireSubmittedByUserId: actorUserId }
+          : {}),
         ...(payload.hireDate ? { hireDate: payload.hireDate } : {}),
       },
       include: { department: true, designation: true, location: true, costCentre: true },

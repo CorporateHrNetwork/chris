@@ -11,9 +11,9 @@ test('employment window excludes pre-hire days; zero remains explicit; next mont
  assert.equal(P.resolvePayableDays({...period(10),hireDate:'2026-11-01',standardDays:26}).payableDays,0);
  assert.equal(P.resolvePayableDays({...period(10),hireDate:'2026-10-13',standardDays:16,attendanceInput:{workedDays:8}}).payableDays,8);
 });
-function engineFixture({split=false,days,month=10,leaveRequests=[]}={}) {
+function engineFixture({split=false,days,month=10,leaveRequests=[],attendanceRecords=[],paidLeaveRows=[]}={}) {
  const state={saved:[],writes:0,month,days,employees:[{id:'new',employeeNumber:'NEW',firstName:'Synthetic',lastName:'New',employmentType:'Full-Time',costCentreId:'cc',hireDate:'2026-10-13'},{id:'old',employeeNumber:'OLD',firstName:'Synthetic',lastName:'Existing',employmentType:'Full-Time',costCentreId:'cc',hireDate:'2020-01-01'}]};
- const client={leaveRequest:{findMany:async()=>leaveRequests},attendanceRecord:{findMany:async()=>[]},publicHoliday:{findMany:async()=>[]},complianceRule:{findFirst:async()=>null},organization:{findUnique:async()=>({id:'org',slug:'zermatt-liquor-limited',currency:'NGN'})},employee:{findMany:async options=>{assert.equal(options.select.hireDate,true);assert.ok(options.where.OR);return state.employees;}},attendancePayrollInput:{findMany:async()=>state.days==null?[]:[{employeeId:'new',workedDays:state.days,notes:'Verified after employment start'}]},statutoryObligation:{deleteMany:async()=>{}},organizationAudit:{create:async()=>{}},$transaction:async f=>f(client),$queryRawUnsafe:async(sql)=>{
+ const client={leaveRequest:{findMany:async ({where})=>where.leaveType ? paidLeaveRows : leaveRequests},attendanceRecord:{findMany:async()=>attendanceRecords},publicHoliday:{findMany:async()=>[]},complianceRule:{findFirst:async()=>null},organization:{findUnique:async()=>({id:'org',slug:'zermatt-liquor-limited',currency:'NGN'})},employee:{findMany:async options=>{assert.equal(options.select.hireDate,true);assert.ok(options.where.OR);return state.employees;}},attendancePayrollInput:{findMany:async()=>state.days==null?[]:[{employeeId:'new',workedDays:state.days,notes:'Verified after employment start'}]},statutoryObligation:{deleteMany:async()=>{}},organizationAudit:{create:async()=>{}},$transaction:async f=>f(client),$queryRawUnsafe:async(sql)=>{
   if(sql.includes('FROM "payroll_periods"'))return [{id:'period',code:`2026-${String(state.month).padStart(2,'0')}`,status:'OPEN',...period(state.month)}];
   if(sql.includes('FROM "payroll_policy_versions"'))return [{id:'policy',code:'NG',versionNumber:1,jurisdiction:'NG',salaryStructure:{basic:50,housing:30,transport:20},standardDays:{'Full-Time':26},pensionableComponents:['basic','housing','transport'],pensionEmployeeRate:8,pensionEmployerRate:10,payeRules:{bands:[{limit:null,rate:10}]},employerStatutoryRules:{}}];
   if(sql.includes('FROM "payroll_salary_rates"'))return state.employees.map(e=>({employeeId:e.id,amount:split?195000:260000,fullMonthlyGross:split?260000:null,currency:'NGN'}));
@@ -47,15 +47,42 @@ test('October start dates follow agreed rolling weekly off-day convention; manua
 
 test('the payroll engine deducts a late-return deficit once and preserves HR-entered worked days', async () => {
  const leaveRequests = [{id:'leave',employeeId:'new',employee:{employmentType:'Full-Time'},endDate:'2026-11-03',actualReturnDate:'2026-11-06',status:'COMPLETED'}];
- const automatic = engineFixture({month:11,leaveRequests});
+ const attendanceRecords = ["2026-11-04", "2026-11-05"].map(attendanceDate => ({ employeeId: "new", attendanceDate, status: "ABSENT" }));
+ const automatic = engineFixture({month:11,leaveRequests,attendanceRecords});
  await automatic.run();
  const line = automatic.state.saved.find(row => row.employeeId === 'new');
  assert.equal(line.details.attendance.payableDays,24);
  assert.equal(line.grossPay,240000);
  assert.deepEqual(line.details.attendance.leaveReturn.missedDates,['2026-11-04','2026-11-05']);
- const manual = engineFixture({month:11,days:24,leaveRequests});
+ const manual = engineFixture({month:11,days:24,leaveRequests,attendanceRecords});
  await manual.run();
  const reviewed = manual.state.saved.find(row => row.employeeId === 'new');
  assert.equal(reviewed.grossPay,240000);
  assert.equal(reviewed.details.attendance.leaveReturn.appliedDeficit,0);
+});
+
+test("pending return cannot lower November gross for approved annual leave", async () => {
+ const leaveRequests = [
+  { id: "previous", employeeId: "old", endDate: "2026-11-22", actualReturnDate: "2026-11-29", status: "COMPLETED" },
+  { id: "annual", employeeId: "old", endDate: "2026-11-28", status: "ACTIVE" },
+ ];
+ const dates = Array.from({ length: 6 }, (_, index) => `2026-11-${23 + index}`);
+ const attendanceRecords = dates.map(attendanceDate => ({ employeeId: "old", attendanceDate, status: "ABSENT" }));
+ const paidLeaveRows = [{ employeeId: "old", startDate: dates[0], endDate: dates.at(-1) }];
+ const f = engineFixture({ month: 11, leaveRequests, attendanceRecords, paidLeaveRows });
+ await f.run();
+ const line = f.state.saved.find(row => row.employeeId === "old");
+ assert.equal(line.details.attendance.payableDays, 26);
+ assert.equal(line.grossPay, 260000);
+});
+
+test("pending branch hire blocks payroll calculation until Head HR approves", async () => {
+ const f = engineFixture();
+ const employee = f.state.employees[0];
+ employee.newHireSubmittedByUserId = "branch-hr";
+ await assert.rejects(f.run(), { code: "NEW_HIRE_HEAD_HR_APPROVAL_REQUIRED" });
+ assert.equal(f.state.writes, 0);
+ employee.newHireApprovedAt = new Date();
+ await f.run();
+ assert.equal(f.state.saved.length, 2);
 });
