@@ -13,6 +13,7 @@ import RecentEmployees from "../components/dashboard/RecentEmployees";
 import Announcements from "../components/dashboard/Announcements";
 import QuickActions from "../components/dashboard/QuickActions";
 import PayrollSummary from "../components/dashboard/PayrollSummary";
+import NewHireReviews from "../components/dashboard/NewHireReviews";
 import PayrollNotesInbox from "../components/dashboard/PayrollNotesInbox";
 import WorkforceKpis from "../components/dashboard/WorkforceKpis";
 
@@ -289,6 +290,10 @@ function Dashboard() {
           />
         )}
       </div>
+
+      {profile?.organization?.slug === "zermatt-liquor-limited" && hasPermission("employees.view") && (
+        <NewHireReviews locationId={profile.activeLocationId} />
+      )}
 
       <h2
         style={{

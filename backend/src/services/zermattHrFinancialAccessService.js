@@ -46,6 +46,10 @@ function hasAnyRole(req, allowed) {
   return [...allowed].some((role) => roles.has(role));
 }
 
+function hasHeadHrRole(req) {
+  return isZermatt(req) && hasAnyRole(req, HEAD_HR_ROLES);
+}
+
 function isHeadHr(req) {
   if (!isZermatt(req)) return false;
   const permissions = new Set(req.auth?.permissions || []);
@@ -206,6 +210,7 @@ module.exports = {
   accessError,
   isZermatt,
   isHeadHr,
+  hasHeadHrRole,
   isPayrollAuditor,
   isGeneralManager,
   isChiefAccountant,

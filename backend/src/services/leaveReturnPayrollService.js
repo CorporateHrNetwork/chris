@@ -13,21 +13,19 @@ function expectedReturnDate(endDate) {
   return new Date(utcDay(endDate).getTime() + DAY);
 }
 
-function summarizeReturn({ request, start, end, today, attendance, holidays }) {
+function summarizeReturn({ request, start, end, today, attendance, holidays, paidLeave = [] }) {
   const due = expectedReturnDate(request.endDate);
   const pending = request.status === "ACTIVE";
   const stop = pending ? utcDay(today) : utcDay(request.actualReturnDate);
   const first = Math.max(due.getTime(), start.getTime());
   const limit = Math.min(stop.getTime(), end.getTime() + DAY);
-  const fullTime = String(request.employee.employmentType || "").toLowerCase().replace(/[\s_-]+/g, "") === "fulltime";
   const missedDates = [];
   for (let time = first; time < limit; time += DAY) {
     const day = dateKey(time);
     const status = attendance.get(day);
-    if (holidays.has(day)) continue;
-    // Recorded attendance takes precedence. Where daily rosters are absent,
-    // use the existing Zermatt full-time convention of one off day per seven.
-    if (status === "ABSENT" || (!status && fullTime && ((time - due.getTime()) / DAY + 1) % 7 !== 0)) {
+    if (holidays.has(day) || paidLeave.some(range => day >= range.start && day <= range.end)) continue;
+    // Missing return confirmation or missing clock data is not evidence of absence.
+    if (!pending && status === "ABSENT") {
       missedDates.push(day);
     }
   }
@@ -36,7 +34,7 @@ function summarizeReturn({ request, start, end, today, attendance, holidays }) {
 
 async function loadReturnDeficits({ db, organizationId, requests, start, end, today = lagosToday() }) {
   if (!requests.length) return new Map();
-  const [records, holidayRows] = await Promise.all([
+  const [records, holidayRows, paidLeaveRows] = await Promise.all([
     db.attendanceRecord.findMany({
       where: {
         organizationId, employeeId: { in: [...new Set(requests.map(row => row.employeeId))] },
@@ -48,6 +46,17 @@ async function loadReturnDeficits({ db, organizationId, requests, start, end, to
       where: { organizationId, holidayDate: { gte: start, lt: new Date(end.getTime() + DAY) } },
       select: { holidayDate: true },
     }),
+    db.leaveRequest.findMany({
+      where: {
+        organizationId,
+        employeeId: { in: [...new Set(requests.map(row => row.employeeId))] },
+        status: { in: ["APPROVED", "ACTIVE", "COMPLETED"] },
+        leaveType: { isPaid: true },
+        startDate: { lt: new Date(end.getTime() + DAY) },
+        endDate: { gte: start },
+      },
+      select: { employeeId: true, startDate: true, endDate: true },
+    }),
   ]);
   const attendance = new Map();
   for (const row of records) {
@@ -55,9 +64,15 @@ async function loadReturnDeficits({ db, organizationId, requests, start, end, to
     attendance.get(row.employeeId).set(dateKey(row.attendanceDate), row.status);
   }
   const holidays = new Set(holidayRows.map(row => dateKey(row.holidayDate)));
+  const paidLeaveByEmployee = new Map();
+  for (const row of paidLeaveRows) {
+    const ranges = paidLeaveByEmployee.get(row.employeeId) || [];
+    ranges.push({ start: dateKey(row.startDate), end: dateKey(row.endDate) });
+    paidLeaveByEmployee.set(row.employeeId, ranges);
+  }
   const summaries = new Map();
   for (const request of requests) {
-    const item = summarizeReturn({ request, start, end, today, holidays, attendance: attendance.get(request.employeeId) || new Map() });
+    const item = summarizeReturn({ request, start, end, today, holidays, paidLeave: paidLeaveByEmployee.get(request.employeeId), attendance: attendance.get(request.employeeId) || new Map() });
     if (!item.elapsed) continue;
     if (!summaries.has(request.employeeId)) summaries.set(request.employeeId, []);
     summaries.get(request.employeeId).push(item);
@@ -111,13 +126,12 @@ async function assertLeaveReturnPayrollReady({ db, organizationId, runId, today 
   for (const row of rows) {
     const items = deficits.get(row.employeeId) || [];
     const prior = row.details?.attendance?.leaveReturn;
-    const pending = items.some(item => item.pending);
-    const changed = prior?.pending || JSON.stringify(missedDatesFor(items)) !== JSON.stringify(prior?.missedDates || []);
-    if (pending || changed) {
-      throw Object.assign(new Error(pending
-        ? `Confirm the return to work for ${row.employeeNumber}, then recalculate payroll.`
-        : `Leave-return attendance changed for ${row.employeeNumber}. Recalculate payroll before proceeding.`), {
-        code: pending ? "PAYROLL_LEAVE_RETURN_UNCONFIRMED" : "PAYROLL_LEAVE_RETURN_RECALCULATION_REQUIRED",
+    const changed = JSON.stringify(missedDatesFor(items)) !== JSON.stringify(prior?.missedDates || []);
+    if (changed) {
+      throw Object.assign(new Error(
+        `Leave-return attendance changed for ${row.employeeNumber}. Recalculate payroll before proceeding.`
+      ), {
+        code: "PAYROLL_LEAVE_RETURN_RECALCULATION_REQUIRED",
         statusCode: 409,
       });
     }

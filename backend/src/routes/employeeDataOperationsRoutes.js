@@ -5,6 +5,7 @@ const fs = require("fs");
 
 const prisma = require("../config/prisma");
 const { requireAuth, requirePermission } = require("../middleware/authMiddleware");
+const { isBranchHr } = require("../services/zermattHrFinancialAccessService");
 const { createEmployee } = require("../services/employeeCreationService");
 const {
   EXPORT_COLUMN_CATALOG,
@@ -260,6 +261,7 @@ router.post(
           const employee = await createEmployee({
             organizationId: req.auth.organizationId,
             actorUserId: req.auth.userId,
+            requiresHeadHrReview: isBranchHr(req),
             input: {
               ...row.input,
               openingSalaryRate: row.salaryRate || undefined,
@@ -555,6 +557,7 @@ router.post(
       const employee = await createEmployee({
         organizationId: invite.organizationId,
         actorUserId: req.auth.userId,
+        requiresHeadHrReview: isBranchHr(req),
         input: {
           name: data.fullName,
           email: invite.recipientEmail,

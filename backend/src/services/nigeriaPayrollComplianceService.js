@@ -720,10 +720,20 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
       employmentType: true,
       hireDate: true,
       costCentreId: true,
+      newHireSubmittedByUserId: true,
+      newHireApprovedAt: true,
     },
     orderBy: { employeeNumber: "asc" },
   });
   if (!employees.length) throw payrollError("NO_PAYROLL_EMPLOYEES", "There are no current employees to include in payroll.", 409);
+
+  const pendingNewHires = employees.filter(employee => employee.newHireSubmittedByUserId && !employee.newHireApprovedAt);
+  if (pendingNewHires.length) {
+    throw payrollError("NEW_HIRE_HEAD_HR_APPROVAL_REQUIRED",
+      `${pendingNewHires.length} new hire(s) require Head HR approval before payroll calculation.`, 409, {
+        employees: pendingNewHires.map(employee => employee.employeeNumber),
+      });
+  }
 
   const structuralMissing = employees.filter((employee) => !text(employee.employmentType) || !text(employee.costCentreId));
   if (structuralMissing.length) {
@@ -890,7 +900,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
     const appliedDeficit = manualWorkedDays ? 0 : Math.min(basePayableDays, missedDates.length);
     const payableDays = basePayableDays - appliedDeficit;
     const returnNote = returnItems
-      ? `Leave return: ${missedDates.length} missed workday(s)${returnItems.some(item => item.pending) ? " (provisional)" : ""}.${manualWorkedDays ? " HR-entered period total retained." : ""}`
+      ? `Leave return: ${missedDates.length} verified missed workday(s).${manualWorkedDays ? " HR-entered period total retained." : ""}`
       : null;
     const prorationFactor = standardDays > 0 ? payableDays / standardDays : 0;
     const structuredGross = round2(scheduledMonthlyGross * prorationFactor);
