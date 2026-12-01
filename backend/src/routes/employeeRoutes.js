@@ -33,21 +33,25 @@ const router = express.Router();
 
 router.use(requireAuth);
 
-const { isZermatt, isBranchHr, hasHeadHrRole, requireEmployeeFinancialInputEditor } = require("../services/zermattHrFinancialAccessService");
+const { isZermatt, isBranchHr, hasHeadHrRole, isPayrollAuditor, requireEmployeeFinancialInputEditor } = require("../services/zermattHrFinancialAccessService");
 
-router.get("/new-hire-reviews", requirePermission("employees.view"), async (req, res, next) => {
-  const canApprove = hasHeadHrRole(req);
-  const visible = canApprove || isBranchHr(req);
+router.get("/new-hire-reviews", (req, res, next) => {
+  if (isPayrollAuditor(req)) return next();
+  return requirePermission("employees.view")(req, res, next);
+}, async (req, res, next) => {
+  const audit = isPayrollAuditor(req);
+  const canApprove = !audit && hasHeadHrRole(req);
+  const visible = audit || canApprove || isBranchHr(req);
   try {
-    const rows = visible ? await listNewHireReviews(prisma, req.auth, canApprove) : [];
-    return res.json({ status: "success", data: { visible, canApprove, rows } });
+    const rows = visible ? await listNewHireReviews(prisma, req.auth, canApprove, audit) : [];
+    return res.json({ status: "success", data: { visible, canApprove, audit, rows } });
   } catch (error) {
     return next(error);
   }
 });
 
 router.post("/new-hire-reviews/:employeeNumber/approve", requirePermission("employees.update"), async (req, res, next) => {
-  if (!hasHeadHrRole(req)) {
+  if (isPayrollAuditor(req) || !hasHeadHrRole(req)) {
     return res.status(403).json({ status: "error", message: "Only Head HR can approve a new hire." });
   }
   try {

@@ -37,15 +37,17 @@ export default function NewHireReviews({ locationId }) {
   }
 
   if (!queue?.visible && !error) return null;
+  const audit = queue?.audit;
   return (
     <section aria-labelledby="new-hire-review-title" style={{ marginTop: 24, overflowX: "auto" }}>
       <h2 id="new-hire-review-title">New Hire Confirmation</h2>
+      {audit && <p>Read-only view of branch submissions and Head HR approvals.</p>}
       {error && <p role="alert">{error}</p>}
       <button type="button" disabled={Boolean(working)} onClick={() => {
         setError("");
         load().catch(requestError => setError(requestError.message));
       }}>Refresh</button>
-      {queue?.rows.length === 0 && <p>No new hires pending Head of HR approval.</p>}
+      {queue?.rows.length === 0 && <p>{audit ? "No branch submissions have been recorded through this gate." : "No new hires pending Head of HR approval."}</p>}
       {queue?.rows.length > 0 && (
         <table cellPadding="8">
           <thead><tr>
@@ -53,28 +55,38 @@ export default function NewHireReviews({ locationId }) {
             <th scope="col">Branch and role</th>
             <th scope="col">Hire date</th>
             <th scope="col">Status</th>
-            {queue.canApprove && <th scope="col">Salary and review</th>}
+            {audit && <th scope="col">Submitted by</th>}
+            {audit && <th scope="col">Head HR approval</th>}
+            {(queue.canApprove || audit) && <th scope="col">{audit ? "Current opening salary" : "Salary and review"}</th>}
           </tr></thead>
           <tbody>
             {queue.rows.map(row => (
               <tr key={row.id}>
                 <td>
-                  <Link to={`/employees/${encodeURIComponent(row.employeeNumber)}`}>
-                    {[row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ")}
-                  </Link>
+                  {audit ? [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ") : (
+                    <Link to={`/employees/${encodeURIComponent(row.employeeNumber)}`}>
+                      {[row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ")}
+                    </Link>
+                  )}
                   <div>{row.employeeNumber}</div>
                 </td>
                 <td>{[row.location?.name, row.department?.name, row.designation?.name, row.employmentType].filter(Boolean).join(" · ")}</td>
                 <td>{row.hireDate?.slice(0, 10) || "Required"}</td>
-                <td>Pending Head of HR’s approval</td>
-                {queue.canApprove && (
+                <td>{row.newHireApprovedAt ? "Approved by Head HR" : "Pending Head of HR’s approval"}</td>
+                {audit && <td>{row.submittedBy || "—"}<div>{row.createdAt?.slice(0, 10)}</div></td>}
+                {audit && <td>{row.approvedBy || "—"}<div>{row.newHireApprovedAt?.slice(0, 10)}</div></td>}
+                {(queue.canApprove || audit) && (
                   <td>
                     <div>{row.salary ? `Opening end-of-month pay ${formatSalary(row.salary.amount, row.salary.currency)}` : "Opening salary required"}</div>
                     {row.salary?.fullMonthlyGross && <div>Full monthly gross {formatSalary(Number(row.salary.fullMonthlyGross), row.salary.currency)}</div>}
-                    <Link to="/payroll?workspace=rates">Edit salary rates</Link>{" "}
-                    <button type="button" disabled={!row.revision || Boolean(working)} onClick={() => approve(row)}>
-                      {working === row.id ? "Approving…" : "Approve new hire"}
-                    </button>
+                    {queue.canApprove && (
+                      <>
+                        <Link to="/payroll?workspace=rates">Edit salary rates</Link>{" "}
+                        <button type="button" disabled={!row.revision || Boolean(working)} onClick={() => approve(row)}>
+                          {working === row.id ? "Approving…" : "Approve new hire"}
+                        </button>
+                      </>
+                    )}
                   </td>
                 )}
               </tr>
