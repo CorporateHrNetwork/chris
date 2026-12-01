@@ -1,3 +1,4 @@
+const { isPayrollAuditor } = require("../services/zermattHrFinancialAccessService");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
@@ -553,6 +554,7 @@ router.get(
         status: "success",
 
         data: {
+          newHireAuditView: isPayrollAuditor(req),
           userId: user.id,
           email: user.email,
 

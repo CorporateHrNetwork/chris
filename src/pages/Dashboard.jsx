@@ -291,7 +291,7 @@ function Dashboard() {
         )}
       </div>
 
-      {profile?.organization?.slug === "zermatt-liquor-limited" && hasPermission("employees.view") && (
+      {profile?.organization?.slug === "zermatt-liquor-limited" && (profile.newHireAuditView || hasPermission("employees.view")) && (
         <NewHireReviews locationId={profile.activeLocationId} />
       )}
 
