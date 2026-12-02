@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 
 const prisma = require("../config/prisma");
+const { configured: recoveryMailConfigured, sendRecoveryEmail } = require("../services/passwordRecoveryEmailService");
 
 const {
   requireAuth,
@@ -243,60 +244,55 @@ router.post(
           .json(genericResponse);
       }
 
-      await prisma.passwordResetToken.deleteMany(
-        {
-          where: {
-            userId: user.id,
-            usedAt: null,
-          },
+      // Never mint undeliverable tokens in production or reveal account existence.
+      const productionMode = process.env.NODE_ENV === "production";
+      if (productionMode && !recoveryMailConfigured()) {
+        console.error("[recovery] Email delivery is not configured");
+        return res.status(200).json(genericResponse);
+      }
+
+      const recentToken = await prisma.passwordResetToken.findFirst({
+        where: { userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: "desc" },
+      });
+      if (recentToken && Date.now() - new Date(recentToken.createdAt).getTime() < 60 * 1000) {
+        return res.status(200).json(genericResponse);
+      }
+
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const record = await prisma.passwordResetToken.create({
+        data: { userId: user.id, tokenHash, expiresAt },
+      });
+      const responseBody = { ...genericResponse };
+      if (!productionMode) {
+        responseBody.data = { resetToken: rawToken, expiresAt };
+      } else {
+        try {
+          const delivery = await sendRecoveryEmail({
+            to: user.email, token: rawToken, organizationSlug: organization.slug,
+          });
+          if (!delivery.delivered) {
+            await prisma.passwordResetToken.deleteMany({ where: { id: record.id } });
+            console.error("[recovery] Provider rejected reset delivery:", delivery.reason);
+          } else {
+            await prisma.organizationAudit.create({
+              data: {
+                organizationId: organization.id,
+                actorUserId: null,
+                entityType: "User",
+                entityId: user.id,
+                action: "PASSWORD_RECOVERY_EMAIL_DISPATCHED",
+                newValue: { delivery: "registered_email", validMinutes: 15 },
+                reason: "Account recovery requested through registered email",
+              },
+            });
+          }
+        } catch (deliveryError) {
+          await prisma.passwordResetToken.deleteMany({ where: { id: record.id } });
+          console.error("[recovery] Reset delivery failed; no token or secrets logged");
         }
-      );
-
-      const rawToken =
-        crypto
-          .randomBytes(32)
-          .toString("hex");
-
-      const tokenHash =
-        crypto
-          .createHash("sha256")
-          .update(rawToken)
-          .digest("hex");
-
-      const expiresAt =
-        new Date(
-          Date.now() +
-            15 * 60 * 1000
-        );
-
-      await prisma.passwordResetToken.create(
-        {
-          data: {
-            userId: user.id,
-            tokenHash,
-            expiresAt,
-          },
-        }
-      );
-
-      const responseBody = {
-        ...genericResponse,
-      };
-
-      /*
-        Local development keeps the existing browser-assisted
-        reset flow. Production never returns the raw reset token
-        through the API response; delivery must happen through an
-        approved out-of-band channel.
-      */
-      if (
-        (process.env.NODE_ENV || "development") !==
-        "production"
-      ) {
-        responseBody.data = {
-          resetToken: rawToken,
-          expiresAt,
-        };
       }
 
       return res
@@ -404,29 +400,39 @@ router.post(
           12
         );
 
-      await prisma.$transaction([
-        prisma.user.update({
-          where: {
-            id: resetRecord.userId,
-          },
-
+      // Consume atomically before applying credentials. A concurrently used
+      // or expired token cannot be successfully redeemed twice.
+      const redeemed = await prisma.$transaction(async (tx) => {
+        const consumed = await tx.passwordResetToken.updateMany({
+          where: { id: resetRecord.id, usedAt: null, expiresAt: { gt: new Date() } },
+          data: { usedAt: new Date() },
+        });
+        if (consumed.count !== 1) return false;
+        await tx.user.update({
+          where: { id: resetRecord.userId },
+          data: { passwordHash },
+        });
+        await tx.passwordResetToken.deleteMany({
+          where: { userId: resetRecord.userId, id: { not: resetRecord.id }, usedAt: null },
+        });
+        await tx.organizationAudit.create({
           data: {
-            passwordHash,
+            organizationId: resetRecord.user.organizationId,
+            actorUserId: null,
+            entityType: "User",
+            entityId: resetRecord.userId,
+            action: "SELF_SERVICE_PASSWORD_RESET",
+            newValue: { passwordChanged: true, via: "one_time_token" },
+            reason: "Verified one-time account recovery token redeemed",
           },
-        }),
-
-        prisma.passwordResetToken.update(
-          {
-            where: {
-              id: resetRecord.id,
-            },
-
-            data: {
-              usedAt: new Date(),
-            },
-          }
-        ),
-      ]);
+        });
+        return true;
+      });
+      if (!redeemed) {
+        return res.status(400).json({
+          status: "error", message: "This password reset link is invalid or has expired.",
+        });
+      }
 
       return res.status(200).json({
         status: "success",
