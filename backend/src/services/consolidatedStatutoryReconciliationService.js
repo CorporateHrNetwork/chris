@@ -75,6 +75,12 @@ async function approveSourceMatch({organizationId,batchId,sourceId,employeeId,lo
       organizationId,batchId);
     if(locked[0]?.status!=="PENDING_RECONCILIATION")
       throw error("BATCH_NOT_EDITABLE","Historical batch is no longer pending reconciliation.",409);
+    const prior=await tx.$queryRawUnsafe(
+      `SELECT "identityDisposition" FROM "consolidated_statutory_import_matches"
+       WHERE "organizationId"=$1 AND "batchId"=$2 AND "sourceId"=$3`,
+      organizationId,batchId,sourceId);
+    if(prior[0]?.identityDisposition==="EXITED_HISTORICAL")
+      throw error("REVIEW_DECISION_CONFLICT","This record was confirmed as exited historical. A separate audited correction is required.",409);
     await tx.$queryRawUnsafe(
       `INSERT INTO "consolidated_statutory_import_matches"
         ("id","organizationId","batchId","sourceId","employeeId","locationId","reviewNote","reviewedByUserId")
@@ -118,6 +124,12 @@ async function recordExitedHistorical({organizationId,batchId,sourceId,locationI
       organizationId,batchId);
     if(locked[0]?.status!=="PENDING_RECONCILIATION")
       throw error("BATCH_NOT_EDITABLE","Historical batch was verified while it was being reviewed.",409);
+    const prior=await tx.$queryRawUnsafe(
+      `SELECT "identityDisposition" FROM "consolidated_statutory_import_matches"
+       WHERE "organizationId"=$1 AND "batchId"=$2 AND "sourceId"=$3`,
+      organizationId,batchId,sourceId);
+    if(prior[0]?.identityDisposition==="MATCHED_EMPLOYEE")
+      throw error("REVIEW_DECISION_CONFLICT","A verified employee match already exists. A separate audited correction is required.",409);
     await tx.$queryRawUnsafe(
       `INSERT INTO "consolidated_statutory_import_matches"
        ("id","organizationId","batchId","sourceId","employeeId","locationId","identityDisposition","reviewNote","reviewedByUserId")

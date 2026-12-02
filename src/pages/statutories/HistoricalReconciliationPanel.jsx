@@ -14,6 +14,7 @@ export default function HistoricalReconciliationPanel({batchId,onVerified}) {
   const [suggestions,setSuggestions]=useState(null);
   const [assessment,setAssessment]=useState(null);
   const [assessmentCategory,setAssessmentCategory]=useState("ALL");
+  const [assessmentPage,setAssessmentPage]=useState(0);
   const [selectedExitedIds,setSelectedExitedIds]=useState([]);
   const [bulkExitNote,setBulkExitNote]=useState("");
   const [employeeId,setEmployeeId]=useState("");
@@ -128,7 +129,7 @@ export default function HistoricalReconciliationPanel({batchId,onVerified}) {
           <p>Already reviewed: {assessment.summary.reviewed} · Exact number and name: {assessment.summary.exactNumberAndName} · Number only: {assessment.summary.numberOnly} · Name only: {assessment.summary.nameOnly} · Conflicts: {assessment.summary.conflict} · Ambiguous: {assessment.summary.ambiguous} · Unmatched: {assessment.summary.unmatched}</p>
           <p>Suggestions never approve identity or historical branch.</p>
           <label style={{display:"grid",gap:6}}>Filter identity findings
-            <select value={assessmentCategory} onChange={e=>setAssessmentCategory(e.target.value)} style={field}>
+            <select value={assessmentCategory} onChange={e=>{setAssessmentCategory(e.target.value);setAssessmentPage(0);}} style={field}>
               <option value="ALL">All</option>
               {["EXACT_NUMBER_AND_NAME","NUMBER_ONLY_REVIEW","NAME_ONLY_REVIEW","CONFLICT_REVIEW","AMBIGUOUS_REVIEW","UNMATCHED","ALREADY_REVIEWED"].map(v=>
                 <option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}
@@ -136,7 +137,7 @@ export default function HistoricalReconciliationPanel({batchId,onVerified}) {
           </label>
           <div style={{maxHeight:320,overflow:"auto"}}>
             {assessment.assessments.filter(x=>assessmentCategory==="ALL" || x.classification===assessmentCategory)
-              .slice(0,100).map(x=><div key={x.sourceId} style={{padding:8,borderBottom:"1px solid #d8e1d9"}}>
+              .slice(assessmentPage*50,(assessmentPage+1)*50).map(x=><div key={x.sourceId} style={{padding:8,borderBottom:"1px solid #d8e1d9"}}>
                 <strong>{x.employeeNo||"No number"} · {x.employeeName}</strong> — {x.classification.replaceAll("_"," ")}
                 <div><small>{x.sourceSheet} · {x.period} · {x.candidates.length} candidate(s)</small></div>
                 {x.classification==="UNMATCHED" && <label style={{display:"inline-flex",alignItems:"center",gap:6}}>
@@ -148,6 +149,12 @@ export default function HistoricalReconciliationPanel({batchId,onVerified}) {
                   setFilter(x.employeeName||x.employeeNo);setSourceId(x.sourceId);setSuggestions(null);setEmployeeId("");
                 }}>Review row</button>}
               </div>)}
+          </div>
+          <div style={{display:"flex",gap:12,alignItems:"center",marginTop:10}}>
+            <button type="button" disabled={assessmentPage===0} onClick={()=>setAssessmentPage(p=>Math.max(0,p-1))}>Previous 50</button>
+            <span>Page {assessmentPage+1} of {Math.max(1,Math.ceil(assessment.assessments.filter(x=>assessmentCategory==="ALL"||x.classification===assessmentCategory).length/50))}</span>
+            <button type="button" disabled={(assessmentPage+1)*50>=assessment.assessments.filter(x=>assessmentCategory==="ALL"||x.classification===assessmentCategory).length}
+              onClick={()=>setAssessmentPage(p=>p+1)}>Next 50</button>
           </div>
           {selectedExitedIds.length>0 && <>
             <p>{selectedExitedIds.length} specifically selected exited historical rows. This is not a bulk auto-match.</p>

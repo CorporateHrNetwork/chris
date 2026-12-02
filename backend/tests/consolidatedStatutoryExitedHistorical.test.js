@@ -13,6 +13,7 @@ function dbStub(){
    calls.push({sql,args});
    if(sql.includes('SELECT "id","organizationId","reportYear","status","payload"'))return [batch];
    if(sql.includes('SELECT "status" FROM'))return [{status:batch.status}];
+   if(sql.includes('SELECT "identityDisposition" FROM "consolidated_statutory_import_matches"'))return [];
    if(sql.includes('INSERT INTO "consolidated_statutory_import_matches"'))return [];
    if(sql.includes('SELECT "id","payload" FROM'))return [{id:"b1",payload:batch.payload}];
    if(sql.includes('LEFT JOIN "organization_locations"'))return [{sourceId:row.sourceId,employeeId:null,identityDisposition:"EXITED_HISTORICAL",locationName:null,locationCode:null}];
