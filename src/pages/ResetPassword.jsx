@@ -22,8 +22,9 @@ function ResetPassword() {
     Later, when email delivery is implemented,
     the token will come from the secure reset URL.
   */
-  const resetToken =
-    location.state?.resetToken || "";
+  const [resetToken, setResetToken] = useState(
+    location.state?.resetToken || ""
+  );
 
   const [newPassword, setNewPassword] =
     useState("");
@@ -297,7 +298,7 @@ function ResetPassword() {
         {!resetToken && (
           <MessageBox
             type="error"
-            message="No active password reset session was found. Return to Sign In and select Forgot password?"
+            message="Enter the one-time reset token issued through your authorized account recovery process. Do not share this token."
           />
         )}
 
@@ -316,6 +317,21 @@ function ResetPassword() {
         )}
 
         <form onSubmit={handleSubmit}>
+          <div style={{ marginBottom: "18px" }}>
+            <label htmlFor="one-time-recovery-token" style={labelStyle}>
+              One-time recovery token
+            </label>
+            <input
+              id="one-time-recovery-token"
+              type="password"
+              value={resetToken}
+              onChange={(event) => setResetToken(event.target.value.trim())}
+              placeholder="Paste a valid single-use recovery token"
+              autoComplete="off"
+              spellCheck={false}
+              style={{ width: "100%", padding: "12px", boxSizing: "border-box", border: "1px solid #CBD5E1", borderRadius: "9px" }}
+            />
+          </div>
           <div
             style={{
               marginBottom: "18px",
