@@ -95,4 +95,4 @@ function buildConsolidatedReport({ organizationId, year, records }) {
   return { organizationId: String(organizationId), year: Number(year), rows, branches, unresolved, statutory, exceptions,
     totals: summarize(rows), branchTotals: Object.fromEntries(BRANCHES.map(b => [b, summarize(branches[b])])) };
 }
-module.exports = { BRANCHES, COMPONENTS, buildConsolidatedReport };
+module.exports = { BRANCHES, COMPONENTS, branchOf, buildConsolidatedReport };
