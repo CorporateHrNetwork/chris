@@ -8,6 +8,7 @@ const { previewHistoricalWorkbook } = require("../services/consolidatedStatutory
 const { readApprovedPayrollRecords } = require("../services/consolidatedStatutoryApprovedPayrollService");
 const { buildConsolidatedReport } = require("../services/consolidatedStatutoryReportService");
 const { buildStatutoryWorkbook } = require("../services/consolidatedStatutoryWorkbookService");
+const { buildEmployeeEvidenceWorkbook } = require("../services/consolidatedStatutoryEmployeeLedgerService");
 const { stageHistoricalImport, listHistoricalImports } = require("../services/consolidatedStatutoryImportBatchService");
 const { reviewSummary, approveSourceMatch, recordExitedHistorical, recordExitedHistoricalBulk, verifyHistoricalBatch, verifiedHistoricalRecords } = require("../services/consolidatedStatutoryReconciliationService");
 const { proposeCandidates } = require("../services/consolidatedStatutoryMatchCandidatesService");
@@ -66,6 +67,26 @@ router.post("/historical/preview", upload.single("workbook"), async (req,res) =>
         importedRows:imported.records.length, exceptions:[...imported.exceptions,...report.exceptions],
         totals:report.totals, branchTotals:report.branchTotals } });
   } catch (error) { return fail(res,error); }
+});
+// Employee evidence preview uses the source file in memory, keeping monthly
+// approved payroll strictly separate from unverified historical source periods.
+router.post("/employee-ledger-preview.xlsx", upload.single("workbook"), async (req,res)=>{
+  try {
+    assertCompanyWideAccess(req);
+    if(!req.file?.buffer)return res.status(400).json({status:"error",code:"WORKBOOK_REQUIRED",message:"Attach the original January–September workbook."});
+    const year=yearFrom(req);
+    const imported=previewHistoricalWorkbook({buffer:req.file.buffer,organizationId:req.auth.organizationId,year});
+    const approved=await readApprovedPayrollRecords({organizationId:req.auth.organizationId,year});
+    const cutover=req.auth.organization?.slug==="zermatt-liquor-limited"&&year===2026?"2026-10":null;
+    const eligible=cutover?approved.filter(x=>x.period>=cutover):approved;
+    const report=buildConsolidatedReport({organizationId:req.auth.organizationId,year,records:[...imported.records,...eligible]});
+    const {workbook}=buildEmployeeEvidenceWorkbook(report,{mode:"PREVIEW",throughMonth:year===2026?"2026-11":year+"-12"});
+    const buffer=XLSX.write(workbook,{type:"buffer",bookType:"xlsx"});
+    res.setHeader("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition",`attachment; filename="CHRiS_Employee_Source_Ledger_${year}_PREVIEW.xlsx"`);
+    res.setHeader("Cache-Control","no-store");
+    return res.status(200).send(buffer);
+  }catch(error){return fail(res,error);}
 });
 // Explicit historical import staging. This never posts amounts to official payroll.
 router.post("/historical/stage", requirePermission("payroll.manage"), upload.single("workbook"), async (req,res) => {

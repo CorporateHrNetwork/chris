@@ -41,6 +41,9 @@ export default function ConsolidatedStatutoryWorkspace() {
         } else if(kind==="historical") {
           const result=await apiRequest(`${base}/historical/preview?year=${year}`,{method:"POST",body:form});
           setHistorical(result.data);
+        } else if(kind==="employeeLedger") {
+          const result=await apiDownload(`${base}/employee-ledger-preview.xlsx?year=${year}`,{method:"POST",body:form});
+          saveDownloadedBlob(result);
         } else {
           const result=await apiDownload(`${base}/combined-preview.xlsx?year=${year}`,{method:"POST",body:form});
           saveDownloadedBlob(result);
@@ -66,6 +69,7 @@ export default function ConsolidatedStatutoryWorkspace() {
       <button type="button" disabled={!!busy || !workbook || !historical} onClick={()=>action("stage")}>Stage historical source for reconciliation</button>
       <button type="button" disabled={!!busy} onClick={()=>action("batches")}>View staged source batches</button>
       <button type="button" disabled={!!busy || !workbook} onClick={()=>action("export")}>Export unreconciled Excel preview</button>
+      <button type="button" disabled={!!busy || !workbook} onClick={()=>action("employeeLedger")}>Download employee monthly and historical source register (.xlsx)</button>
       <button type="button" disabled={!!busy} onClick={()=>action("verified")}>Review verified sources</button>
       <button type="button" disabled={!!busy} onClick={()=>action("verifiedExport")}>Export verified-sources workbook</button>
     </section>
