@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { apiRequest } from "../../services/api";
+import { apiRequest, apiDownload, saveDownloadedBlob } from "../../services/api";
 
 const panel = {border:"1px solid #d8e1d9",borderRadius:12,background:"#fff",padding:18,marginTop:14};
 const field = {padding:9,border:"1px solid #c6d4c9",borderRadius:8,maxWidth:"100%"};
@@ -50,6 +50,14 @@ export default function HistoricalReconciliationPanel({batchId,onVerified}) {
   const rows=useMemo(()=> (review?.unresolved||[]).filter(x=>(
     [x.employeeNo,x.employeeName,x.period].join(" ").toLowerCase().includes(filter.toLowerCase())
   )).slice(0,25),[review,filter]);
+  async function downloadAssessment(){
+    setBusy("assessmentExport");setError("");
+    try{
+      const file=await apiDownload(`${base}/historical/batches/${encodeURIComponent(batchId)}/review-assessment.xlsx`);
+      saveDownloadedBlob(file);
+      setMessage("Complete read-only HR assessment exported. Suggested employee matches are not approved.");
+    }catch(e){setError(e.message);}finally{setBusy("");}
+  }
   async function assessAll(){
     setBusy("assessment");setError("");
     try{
@@ -124,6 +132,7 @@ export default function HistoricalReconciliationPanel({batchId,onVerified}) {
       <p style={{color:"#617367"}}>Historical branch must be confirmed from the period of the source record. The employee's current branch is only a suggestion, not evidence.</p>
       {review.status==="PENDING_RECONCILIATION" && <>
         <button type="button" disabled={!!busy} onClick={assessAll}>Assess all historical rows</button>
+        <button type="button" disabled={!!busy} onClick={downloadAssessment}>Download complete HR review assessment (.xlsx)</button>
         {assessment && <section style={{...panel,background:"#fafcf9"}} aria-label="Historical identity assessment">
           <h4>Identity review queue — {assessment.summary.total} rows</h4>
           <p>Already reviewed: {assessment.summary.reviewed} · Exact number and name: {assessment.summary.exactNumberAndName} · Number only: {assessment.summary.numberOnly} · Name only: {assessment.summary.nameOnly} · Conflicts: {assessment.summary.conflict} · Ambiguous: {assessment.summary.ambiguous} · Unmatched: {assessment.summary.unmatched}</p>

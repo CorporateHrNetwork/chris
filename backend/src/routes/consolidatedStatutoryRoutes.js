@@ -12,6 +12,7 @@ const { stageHistoricalImport, listHistoricalImports } = require("../services/co
 const { reviewSummary, approveSourceMatch, recordExitedHistorical, recordExitedHistoricalBulk, verifyHistoricalBatch, verifiedHistoricalRecords } = require("../services/consolidatedStatutoryReconciliationService");
 const { proposeCandidates } = require("../services/consolidatedStatutoryMatchCandidatesService");
 const { assessHistoricalBatch } = require("../services/consolidatedStatutoryBulkMatchService");
+const { buildHistoricalAssessmentWorkbook } = require("../services/consolidatedStatutoryAssessmentWorkbookService");
 const { coverageFor,validateVerifiedExport } = require("../services/consolidatedStatutoryExportGateService");
 
 const router = express.Router();
@@ -93,6 +94,21 @@ router.get("/historical/batches/:batchId/review-assessment", requirePermission("
     const assessment=await assessHistoricalBatch({organizationId:req.auth.organizationId,batchId:req.params.batchId});
     res.setHeader("Cache-Control","no-store");
     return res.json({status:"success",data:assessment});
+  } catch(error) { return fail(res,error); }
+});
+// Read-only download of every historical identity suggestion; never an approval or import.
+router.get("/historical/batches/:batchId/review-assessment.xlsx", requirePermission("payroll.manage"), async (req,res) => {
+  try {
+    assertCompanyWideAccess(req);
+    const assessment=await assessHistoricalBatch({
+      organizationId:req.auth.organizationId,batchId:req.params.batchId
+    });
+    const wb=buildHistoricalAssessmentWorkbook(assessment);
+    const buffer=XLSX.write(wb,{type:"buffer",bookType:"xlsx"});
+    res.setHeader("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition",`attachment; filename="CHRiS_Historical_HR_Identity_Assessment.xlsx"`);
+    res.setHeader("Cache-Control","no-store");
+    return res.status(200).send(buffer);
   } catch(error) { return fail(res,error); }
 });
 // Approved reviewers can search authoritative employee identities and branch locations.
