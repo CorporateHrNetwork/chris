@@ -12,6 +12,7 @@ const { stageHistoricalImport, listHistoricalImports } = require("../services/co
 const { reviewSummary, approveSourceMatch, recordExitedHistorical, recordExitedHistoricalBulk, verifyHistoricalBatch, verifiedHistoricalRecords } = require("../services/consolidatedStatutoryReconciliationService");
 const { proposeCandidates } = require("../services/consolidatedStatutoryMatchCandidatesService");
 const { assessHistoricalBatch } = require("../services/consolidatedStatutoryBulkMatchService");
+const { coverageFor,validateVerifiedExport } = require("../services/consolidatedStatutoryExportGateService");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -193,7 +194,8 @@ async function readReviewedReport(req) {
   const cutover=(req.auth.organization?.slug==="zermatt-liquor-limited" && year===2026) ? "2026-10" : null;
   const nonOverlapping=cutover ? approved.filter(x=>x.period>=cutover) : approved;
   const report=buildConsolidatedReport({organizationId,year,records:[...historical,...nonOverlapping]});
-  report.sourceCoverage={verifiedHistoricalRows:historical.length,approvedPayrollRows:nonOverlapping.length};
+  report.sourceCoverage={verifiedHistoricalRows:historical.length,approvedPayrollRows:nonOverlapping.length,
+    ...coverageFor({organizationSlug:req.auth.organization?.slug,year,historicalRows:historical.length,approvedRecords:nonOverlapping})};
   if(cutover && historical.length===0) report.exceptions.push({code:"HISTORICAL_SOURCE_NOT_VERIFIED",message:"January–September 2026 historical records are not verified; annual totals are incomplete."});
   if(nonOverlapping.length===0) report.exceptions.push({code:"NO_APPROVED_PAYROLL_RECORDS",message:"No approved payroll records found in the selected reporting period."});
   return report;
@@ -213,10 +215,13 @@ router.get("/verified-export.xlsx", async (req,res) => {
   try {
     assertCompanyWideAccess(req);
     const report=await readReviewedReport(req);
+    const gate=validateVerifiedExport(report.sourceCoverage);
+    if(!gate.ready)return res.status(409).json({status:"error",code:gate.code,message:gate.message,
+      coverage:report.sourceCoverage});
     const workbook=buildStatutoryWorkbook(report);
     const buffer=XLSX.write(workbook,{type:"buffer",bookType:"xlsx"});
     res.setHeader("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition",`attachment; filename="CHRiS_Statutory_${report.year}_VERIFIED_SOURCES.xlsx"`);
+    res.setHeader("Content-Disposition",`attachment; filename="CHRiS_Statutory_${report.year}_${gate.partial?"PARTIAL_VERIFIED_SOURCES":"VERIFIED_SOURCES"}.xlsx"`);
     res.setHeader("Cache-Control","no-store");
     return res.status(200).send(buffer);
   } catch(error) { return fail(res,error); }
