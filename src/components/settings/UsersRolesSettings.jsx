@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useState,
@@ -11,6 +12,7 @@ import {
   FaBan,
   FaUserPlus,
   FaEdit,
+  FaChevronDown,
   FaToggleOn,
   FaToggleOff,
 } from "react-icons/fa";
@@ -969,6 +971,7 @@ function UsersTab({
 }) {
   const [employeeQuery, setEmployeeQuery] = useState("");
   const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [expandedAccountId, setExpandedAccountId] = useState(null);
   const [suggestionsVisible, setSuggestionsVisible] = useState(false);
   const normalizedQuery = employeeQuery.trim().toLocaleLowerCase();
   const candidateAccounts = users.filter(user => {
@@ -1222,249 +1225,247 @@ function UsersTab({
                       statusUpdatingUserId ===
                       user.id;
 
+                    const actionsExpanded = expandedAccountId === user.id;
+                    const actionsId = `user-account-actions-${user.id}`;
+
                     return (
-                      <tr
-                        key={
-                          user.id
-                        }
-
-                        style={{
-                          borderTop:
-                            "1px solid #E5E7EB",
-                        }}
-                      >
-                        <TableCell>
-                          <div
-                            style={{
-                              fontWeight:
-                                "700",
-
-                              color:
-                                "#0F172A",
-                            }}
-                          >
-                            {getUserName(
-                              user
-                            )}
-
-                            {isCurrentUser && (
-                              <span
-                                style={
-                                  youBadgeStyle
-                                }
-                              >
-                                You
-                              </span>
-                            )}
-                          </div>
-
-                          {user.employee
-                            ?.employeeNumber && (
+                      <Fragment key={user.id}>
+                        <tr style={{ borderTop: "1px solid #E5E7EB" }}>
+                          <TableCell>
                             <div
                               style={{
-                                marginTop:
-                                  "4px",
-
-                                color:
-                                  "#94A3B8",
-
-                                fontSize:
-                                  "10px",
-
                                 fontWeight:
                                   "700",
+
+                                color:
+                                  "#0F172A",
                               }}
                             >
-                              {
+                              {getUserName(
                                 user
-                                  .employee
-                                  .employeeNumber
-                              }
+                              )}
+
+                              {isCurrentUser && (
+                                <span
+                                  style={
+                                    youBadgeStyle
+                                  }
+                                >
+                                  You
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </TableCell>
 
-                        <TableCell>
-                          {
-                            user.email
-                          }
-                        </TableCell>
-
-                        <TableCell>
-                          <div
-                            style={{
-                              display:
-                                "flex",
-
-                              gap:
-                                "6px",
-
-                              flexWrap:
-                                "wrap",
-                            }}
-                          >
-                            {user.roles
-                              ?.length >
-                            0 ? (
-                              user.roles.map(
-                                (
-                                  role
-                                ) => (
-                                  <span
-                                    key={
-                                      role.id
-                                    }
-
-                                    style={
-                                      roleBadgeStyle
-                                    }
-                                  >
-                                    {
-                                      role.name
-                                    }
-                                  </span>
-                                )
-                              )
-                            ) : (
-                              <span
+                            {user.employee
+                              ?.employeeNumber && (
+                              <div
                                 style={{
+                                  marginTop:
+                                    "4px",
+
                                   color:
                                     "#94A3B8",
+
+                                  fontSize:
+                                    "10px",
+
+                                  fontWeight:
+                                    "700",
                                 }}
                               >
-                                No role
-                              </span>
+                                {
+                                  user
+                                    .employee
+                                    .employeeNumber
+                                }
+                              </div>
                             )}
-                          </div>
-                        </TableCell>
+                          </TableCell>
 
-                        <TableCell>
-                          {user.accessSuspendedAt ? <span style={{fontWeight:700,color:"#b45309"}}>Suspended</span> : <StatusBadge active={user.isActive} />}
-                        </TableCell>
+                          <TableCell>
+                            {
+                              user.email
+                            }
+                          </TableCell>
 
-                        <TableCell>
-                          {formatDate(
-                            user.createdAt
-                          )}
-                        </TableCell>
-
-                        {canManage && (
                           <TableCell>
                             <div
                               style={{
                                 display:
                                   "flex",
 
-                                alignItems:
-                                  "center",
-
                                 gap:
-                                  "7px",
+                                  "6px",
 
                                 flexWrap:
                                   "wrap",
                               }}
                             >
-                              {!isCurrentUser && <>
-                                <button type="button" disabled={!user.isActive || Boolean(user.accessSuspendedAt) || recoveryUserId === user.id}
-                                  onClick={()=>onSendRecovery(user,"admin")} style={editButtonStyle}>Reset Staff Password</button>
-                                <button type="button" disabled={!user.isActive || Boolean(user.accessSuspendedAt) || !user.employeeId || recoveryUserId === user.id}
-                                  onClick={()=>onSendRecovery(user,"ess")} style={editButtonStyle}>Reset ESS Password</button>
-                                <button type="button" disabled={!user.isActive || recoveryUserId === user.id}
-                                  onClick={()=>onSuspension(user)}
-                                  style={user.accessSuspendedAt ? activateButtonStyle : deactivateButtonStyle}>
-                                  {user.accessSuspendedAt ? "Resume Access" : "Suspend Access"}
-                                </button>
-                              </>}
-                              <button
-                                type="button"
+                              {user.roles
+                                ?.length >
+                              0 ? (
+                                user.roles.map(
+                                  (
+                                    role
+                                  ) => (
+                                    <span
+                                      key={
+                                        role.id
+                                      }
 
-                                onClick={() =>
-                                  onEditUser(
-                                    user
+                                      style={
+                                        roleBadgeStyle
+                                      }
+                                    >
+                                      {
+                                        role.name
+                                      }
+                                    </span>
                                   )
-                                }
-
-                                disabled={
-                                  isCurrentUser
-                                }
-
-                                title={
-                                  isCurrentUser
-                                    ? "Your own roles cannot be changed here."
-                                    : "Edit user"
-                                }
-
-                                style={{
-                                  ...editButtonStyle,
-
-                                  opacity:
-                                    isCurrentUser
-                                      ? 0.45
-                                      : 1,
-
-                                  cursor:
-                                    isCurrentUser
-                                      ? "not-allowed"
-                                      : "pointer",
-                                }}
-                              >
-                                <FaEdit />
-
-                                Edit
-                              </button>
-
-                              <button
-                                type="button"
-
-                                onClick={() =>
-                                  onStatusChange(
-                                    user
-                                  )
-                                }
-
-                                disabled={
-                                  statusUpdating ||
-                                  (isCurrentUser &&
-                                    user.isActive)
-                                }
-
-                                style={{
-                                  ...(user.isActive
-                                    ? deactivateButtonStyle
-                                    : activateButtonStyle),
-
-                                  opacity:
-                                    statusUpdating ||
-                                    (isCurrentUser &&
-                                      user.isActive)
-                                      ? 0.45
-                                      : 1,
-
-                                  cursor:
-                                    statusUpdating ||
-                                    (isCurrentUser &&
-                                      user.isActive)
-                                      ? "not-allowed"
-                                      : "pointer",
-                                }}
-                              >
-                                {user.isActive ? (
-                                  <FaToggleOff />
-                                ) : (
-                                  <FaToggleOn />
-                                )}
-
-                                {statusUpdating
-                                  ? "Updating..."
-                                  : user.isActive
-                                    ? "Deactivate"
-                                    : "Activate"}
-                              </button>
+                                )
+                              ) : (
+                                <span
+                                  style={{
+                                    color:
+                                      "#94A3B8",
+                                  }}
+                                >
+                                  No role
+                                </span>
+                              )}
                             </div>
                           </TableCell>
+
+                          <TableCell>
+                            {user.accessSuspendedAt ? <span style={{fontWeight:700,color:"#b45309"}}>Suspended</span> : <StatusBadge active={user.isActive} />}
+                          </TableCell>
+
+                          <TableCell>
+                            {formatDate(
+                              user.createdAt
+                            )}
+                          </TableCell>
+
+                          {canManage && (
+                            <TableCell>
+                              <button
+                                type="button"
+                                className="chris-account-actions-toggle"
+                                aria-label={`Actions for ${getUserName(user)}`}
+                                aria-expanded={actionsExpanded}
+                                aria-controls={actionsExpanded ? actionsId : undefined}
+                                onClick={() => setExpandedAccountId(actionsExpanded ? null : user.id)}
+                              >
+                                Actions <FaChevronDown aria-hidden="true" />
+                              </button>
+                            </TableCell>
+                          )}
+                        </tr>
+                        {canManage && actionsExpanded && (
+                          <tr id={actionsId}>
+                            <TableCell colSpan={6}>
+                              <div className="chris-account-actions">
+                                <button
+                                  type="button"
+
+                                  onClick={() =>
+                                    onEditUser(
+                                      user
+                                    )
+                                  }
+
+                                  disabled={
+                                    isCurrentUser
+                                  }
+
+                                  title={
+                                    isCurrentUser
+                                      ? "Your own roles cannot be changed here."
+                                      : "Edit user"
+                                  }
+
+                                  style={{
+                                    ...editButtonStyle,
+
+                                    opacity:
+                                      isCurrentUser
+                                        ? 0.45
+                                        : 1,
+
+                                    cursor:
+                                      isCurrentUser
+                                        ? "not-allowed"
+                                        : "pointer",
+                                  }}
+                                >
+                                  <FaEdit />
+
+                                  Edit
+                                </button>
+
+                                {!isCurrentUser && <>
+                                  <button type="button" disabled={!user.isActive || Boolean(user.accessSuspendedAt) || recoveryUserId === user.id}
+                                    onClick={()=>onSendRecovery(user,"admin")} style={editButtonStyle}>Reset Staff Password</button>
+                                  <button type="button" disabled={!user.isActive || Boolean(user.accessSuspendedAt) || !user.employeeId || recoveryUserId === user.id}
+                                    onClick={()=>onSendRecovery(user,"ess")} style={editButtonStyle}>Reset ESS Password</button>
+                                  <button type="button" disabled={!user.isActive || recoveryUserId === user.id}
+                                    onClick={()=>onSuspension(user)}
+                                    style={user.accessSuspendedAt ? activateButtonStyle : deactivateButtonStyle}>
+                                    {user.accessSuspendedAt ? "Resume Access" : "Suspend Access"}
+                                  </button>
+                                </>}
+                                <button
+                                  type="button"
+
+                                  onClick={() =>
+                                    onStatusChange(
+                                      user
+                                    )
+                                  }
+
+                                  disabled={
+                                    statusUpdating ||
+                                    (isCurrentUser &&
+                                      user.isActive)
+                                  }
+
+                                  style={{
+                                    ...(user.isActive
+                                      ? deactivateButtonStyle
+                                      : activateButtonStyle),
+
+                                    opacity:
+                                      statusUpdating ||
+                                      (isCurrentUser &&
+                                        user.isActive)
+                                        ? 0.45
+                                        : 1,
+
+                                    cursor:
+                                      statusUpdating ||
+                                      (isCurrentUser &&
+                                        user.isActive)
+                                        ? "not-allowed"
+                                        : "pointer",
+                                  }}
+                                >
+                                  {user.isActive ? (
+                                    <FaToggleOff />
+                                  ) : (
+                                    <FaToggleOn />
+                                  )}
+
+                                  {statusUpdating
+                                    ? "Updating..."
+                                    : user.isActive
+                                      ? "Deactivate"
+                                      : "Activate"}
+                                </button>
+                              </div>
+                            </TableCell>
+                          </tr>
                         )}
-                      </tr>
+                      </Fragment>
                     );
                   }
                 )}
@@ -2155,9 +2156,11 @@ function TableHeader({
 
 function TableCell({
   children,
+  colSpan,
 }) {
   return (
     <td
+      colSpan={colSpan}
       style={{
         padding:
           "15px 16px",

@@ -308,3 +308,27 @@
   color: #087a43 !important;
   filter: none !important;
 }
+
+.chris-account-actions-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgba(212, 175, 55, .48);
+  border-radius: 8px;
+  background: #04291b;
+  color: #f5fbf7;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chris-account-actions-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.chris-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
