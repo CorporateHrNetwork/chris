@@ -12,14 +12,49 @@ function sqlIdentifier(value) {
 function fingerprint(value){
  return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
-async function captureInventory(client,{label,exportedSnapshot}={}) {
+const criticalTables = [
+ "public.organizations", "public.users", "public.employees",
+ "public.payroll_runs", "public.payroll_run_lines",
+];
+
+async function digestCriticalTables(client) {
+ const results = {};
+ for (const name of criticalTables) {
+  const relation = name.split(".").map(sqlIdentifier).join(".");
+  const hash = crypto.createHash("sha256");
+  await client.query(
+   "DECLARE critical_rows NO SCROLL CURSOR FOR SELECT digest FROM (SELECT " +
+   "encode(sha256(convert_to(to_jsonb(record)::text, 'UTF8')), 'hex') AS digest " +
+   "FROM " + relation + " AS record) AS digests ORDER BY digest COLLATE \"C\""
+  );
+  for (;;) {
+   const { rows } = await client.query("FETCH FORWARD 1000 FROM critical_rows");
+   for (const row of rows) {
+    if (!/^[0-9a-f]{64}$/.test(row.digest)) throw Error("CRITICAL_ROW_DIGEST_INVALID");
+    hash.update(row.digest);
+   }
+   if (rows.length < 1000) break;
+  }
+  await client.query("CLOSE critical_rows");
+  results[name] = hash.digest("hex");
+ }
+ return results;
+}
+
+async function captureInventory(client,{label,exportedSnapshot,includeCriticalDigests=false}={}) {
  if(!/^(source|target)$/.test(label))throw Error("ZERMATT_INVENTORY_LABEL_REQUIRED");
  if(exportedSnapshot!==undefined &&
     (label!=="source" || typeof exportedSnapshot!=="string" || !/^[a-f0-9]{8}-[a-f0-9]{8}-[0-9]{1,10}$/i.test(exportedSnapshot)))
   throw Error("ZERMATT_SOURCE_SNAPSHOT_INVALID");
+ if(includeCriticalDigests && label==="source" && !exportedSnapshot)
+  throw Error("ZERMATT_EXPORTED_SNAPSHOT_REQUIRED");
  await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
  try {
   if(exportedSnapshot)await client.query("SET TRANSACTION SNAPSHOT '"+exportedSnapshot+"'");
+  if(includeCriticalDigests) {
+   await client.query("SET LOCAL TIME ZONE 'UTC'");
+   await client.query("SET LOCAL extra_float_digits = 3");
+  }
   const meta=await client.query(
    "SELECT current_setting('server_version_num')::int AS version_num, " +
    "pg_database_size(current_database())::bigint::text AS database_bytes"
@@ -75,10 +110,11 @@ async function captureInventory(client,{label,exportedSnapshot}={}) {
    triggersSha256:fingerprint(triggers.rows),
    capturedAt:new Date().toISOString(),
   };
+  if(includeCriticalDigests) inventory.criticalRecordDigests=await digestCriticalTables(client);
   await client.query("COMMIT");
   return inventory;
  }catch(err){
-  try{await client.query("ROLLBACK");}catch{}
+  await client.query("ROLLBACK").catch(() => undefined);
   throw err;
  }
 }
@@ -110,7 +146,7 @@ function compareInventories(source,target){
   sourceTables:a.size,targetTables:b.size,issues,
   reminder:"Counts and schema fingerprints do not replace transactional, tenant, authentication, document or payroll acceptance tests."};
 }
-module.exports={captureInventory,compareInventories};
+module.exports={captureInventory,compareInventories,criticalTables};
 if(require.main===module){
  try{
   const [sourcePath,targetPath]=process.argv.slice(2);

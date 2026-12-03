@@ -7,9 +7,10 @@ const fs=require("node:fs");
 const {captureInventory}=require("./databaseInventory.cjs");
 
 async function main(){
- const [label,out]=process.argv.slice(2);
+ const [label,out,mode,...extra]=process.argv.slice(2);
  if(!["source","target"].includes(label) || !out ||
-    !path.isAbsolute(out) || fs.existsSync(out))
+    !path.isAbsolute(out) || fs.existsSync(out) || extra.length ||
+    (mode!==undefined && mode!=="--critical-digests"))
    throw Error("ZERMATT_INVENTORY_OUTPUT_INVALID");
  const host=process.env.ZERMATT_MIGRATION_PG_HOST;
  const db=process.env.ZERMATT_MIGRATION_PG_DATABASE;
@@ -26,7 +27,11 @@ async function main(){
  });
  try{
   await connection.connect();
-  const evidence=await captureInventory(connection,{label,exportedSnapshot:process.env.ZERMATT_MIGRATION_EXPORTED_SNAPSHOT});
+  const evidence=await captureInventory(connection,{
+   label,
+   exportedSnapshot:process.env.ZERMATT_MIGRATION_EXPORTED_SNAPSHOT,
+   includeCriticalDigests:mode==="--critical-digests",
+  });
   fs.writeFileSync(out,JSON.stringify(evidence,null,2),{encoding:"utf8",flag:"wx",mode:0o600});
   console.log(JSON.stringify({status:"EVIDENCE_CAPTURED",label,
     tables:evidence.tableCounts.length,file:path.basename(out)}));

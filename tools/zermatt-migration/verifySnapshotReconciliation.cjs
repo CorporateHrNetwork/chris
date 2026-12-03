@@ -2,13 +2,9 @@
 
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
-const { compareInventories } = require("./databaseInventory.cjs");
+const { compareInventories, criticalTables } = require("./databaseInventory.cjs");
 
 const digest = /^[a-f0-9]{64}$/i;
-const criticalTables = [
-  "public.organizations", "public.users", "public.employees",
-  "public.payroll_runs", "public.payroll_run_lines",
-];
 
 function verifiedEvidence(file, expectedDigest, archiveSha256) {
   const content = fs.readFileSync(file);

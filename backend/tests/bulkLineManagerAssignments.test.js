@@ -1,8 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const XLSX = require('xlsx');
-const { buildAssignmentTemplateWorkbook, prepareAssignmentRows, assignEmployee } = require('../src/services/employeeEmploymentAssignmentService');
+const { prepareAssignmentRows, assignEmployee } = require('../src/services/employeeEmploymentAssignmentService');
 const service = require('../src/services/lineManagerService');
+const { buildAssignmentTemplateWorkbook } = require('../src/services/assignmentTemplateWorkbookService');
 function fixture() {
   const employees = [
     { id: 'e', organizationId: 'org', employeeNumber: 'E001', firstName: 'Employee', status: 'ACTIVE', exitDate: null, designationId: 'junior', designation: { id: 'junior' }, locationId: 'branch', employmentType: 'Full-Time', costCentreId: null },
@@ -35,8 +36,13 @@ function workbook(rows) {const wb=XLSX.utils.book_new();XLSX.utils.book_append_s
 const row = { 'Employee No':'E001', 'Line Manager Employee No':'M001', 'Manager Effective From':'2026-01-01', Reason:'Approved reporting assignment' };
 const input = { organizationId:'org', actorUserId:'hr', employeeNumber:'E001', managerEmployeeNumber:'M001', managerEffectiveFrom:'2026-01-01', reason:'Approved reporting assignment' };
 test('template prefills employees and reference sheet without actionable example rows', async()=>{
- const f=fixture(); const buffer=buildAssignmentTemplateWorkbook({employees:[f.employees[0]],managers:[f.employees[1]]}); const wb=XLSX.read(buffer);
- const rows=XLSX.utils.sheet_to_json(wb.Sheets['Employee Assignments'],{defval:''}); assert.equal(rows[0]['Employee No'],'E001'); assert.equal(rows[0]['Line Manager Employee No'],''); assert.ok(wb.Sheets['Manager Reference']);
+ const f=fixture();
+ const buffer=await buildAssignmentTemplateWorkbook({
+  employees:[{...f.employees[0], employmentType:null}],
+  managerOptionsByEmployee:{ E001:[f.employees[1]] },
+ });
+ const wb=XLSX.read(buffer);
+ const rows=XLSX.utils.sheet_to_json(wb.Sheets['Employee Assignments'],{defval:''}); assert.equal(rows[0]['Employee No'],'E001'); assert.equal(rows[0]['Line Manager Selection'],''); assert.match(wb.Sheets['Validation Lists'].D2.v, /^M001 — Manager\b/);
  assert.deepEqual(await prepareAssignmentRows(f.db,{organizationId:'org',buffer}),[]);
 });
 test('manager-only preview resolves name and makes no changes',async()=>{
@@ -78,4 +84,17 @@ test('Excel date cells are accepted regardless of their display format',async()=
 });
 test('failure after manager creation rolls back assignment and audit',async()=>{
  const f=fixture();f.db.employee.update=async()=>{throw new Error('update failed');};await assert.rejects(assignEmployee(f.db,{...input,employmentType:'Part-time'}),/update failed/);assert.equal(f.state.assignments.length,0);assert.equal(f.state.audits.length,0);
+});
+
+test("an unmatched manager cannot be skipped or partially applied with another change", async () => {
+ const f = fixture();
+ for (const edits of [{}, { "Employment Type": "Part-time" }]) {
+  const [preview] = await prepareAssignmentRows(f.db, {
+   organizationId: "org",
+   buffer: workbook([{ "Employee No": "E001", "Line Manager Selection": "Unknown Manager", ...edits }]),
+  });
+  assert.equal(preview.valid, false);
+  assert.equal(preview.input, null);
+  assert.match(preview.errors.join(" "), /in this organization/);
+ }
 });
