@@ -6,8 +6,7 @@ Add-Type -AssemblyName System.Security
 $root=Join-Path $env:LOCALAPPDATA 'CRNETWORK-CCA-ManagedPostgres-Staging'
 $protected=Join-Path $root 'protected-credentials'
 $bin='C:\Program Files\PostgreSQL\16\bin'
-$port=55451
-$env:PGHOST='127.0.0.1';$env:PGPORT="$port";$env:PGCONNECT_TIMEOUT='3'
+$env:PGHOST='127.0.0.1';$env:PGCONNECT_TIMEOUT='3'
 $entropy=[Text.Encoding]::UTF8.GetBytes('CCA managed postgres fictional staging credentials v1')
 $scope=[Security.Cryptography.DataProtectionScope]::CurrentUser
 function Get-DpapiSecret([string]$name) {
@@ -25,8 +24,12 @@ function Invoke-Query([string]$statement,[bool]$expectSuccess=$true) {
 try{
  if(!(Test-Path (Join-Path $root 'status.json'))){throw 'CCA_PERSISTENT_STAGING_NOT_PROVISIONED'}
  $meta=Get-Content (Join-Path $root 'status.json') -Raw | ConvertFrom-Json
- if($meta.scope -ne 'FICTIONAL_STAGING_ONLY' -or $meta.port -ne 55451 -or
+ if($meta.scope -ne 'FICTIONAL_STAGING_ONLY' -or $meta.host -ne '127.0.0.1' -or $meta.port -notin @(55451,55454) -or
     $meta.database -ne 'cca_fictional_services'){throw 'CCA_STAGING_SCOPE_INVALID'}
+ $port=[int]$meta.port
+ . (Join-Path $PSScriptRoot 'Confirm-CCA-PersistentPostgresListener.ps1')
+ [void](Confirm-CcaPersistentPostgresListener (Join-Path $root 'cluster') -Port $port)
+ $env:PGPORT="$port"
  & (Join-Path $bin 'pg_isready.exe') -h 127.0.0.1 -p $port -t 3 | Out-Null
  if($LASTEXITCODE -ne 0){throw 'CCA_PERSISTENT_PG_UNAVAILABLE'}
  $env:PGUSER='cca_staging_admin'

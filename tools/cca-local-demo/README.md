@@ -61,3 +61,23 @@ node --test backend/tests/cca*.test.js
 ```
 
 This includes loopback HTTP behavior and synthetic workflow verification.
+
+### Managed PostgreSQL recovery port
+
+The managed fictional cluster lives under
+`%LOCALAPPDATA%\CRNETWORK-CCA-ManagedPostgres-Staging\cluster`.
+Its startup, reader, backup, audit and verification scripts use the same
+`status.json` port. The default is 55451 and the reserved recovery alternative
+is 55454. The disposable restore keeps its separate port.
+
+For an authorized port switch, stage the complete repository revision beside
+the existing checkout. Confirm the original managed backup is stopped, the
+intended cluster has stopped, and 55454 is free using an exclusive loopback
+bind. Preserve a copy of the managed `status.json` before updating its port.
+Run `Repair-CCA-ManagedScheduledTasks.ps1 -IncludeStartup` from the staged
+revision as the existing DPAPI owner in elevated Windows PowerShell. Enter
+the account password at the local prompt. The repair preserves existing task
+triggers and principals. Backup and audit receive execution limits of 25 and
+5 minutes. Start and verify the managed cluster before running backup and audit,
+then run a separate isolated restore from the fresh offsite archive. Verify the
+unrelated CCA staging jobs retain their existing settings and results.

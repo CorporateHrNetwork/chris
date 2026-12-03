@@ -42,7 +42,7 @@ if(!(Test-Path $status) -or !(Test-Path $backup) -or !(Test-Path $audit)){
 $metadata=Get-Content $status -Raw|ConvertFrom-Json
 if($metadata.scope -ne 'FICTIONAL_STAGING_ONLY' -or
    $metadata.database -ne 'cca_fictional_services' -or
-   $metadata.port -ne 55451 -or $metadata.backupCoverageVerified -ne $true){
+   $metadata.port -notin @(55451,55454) -or $metadata.backupCoverageVerified -ne $true){
  throw 'CCA_PERSISTENT_POSTGRES_SCOPE_OR_RECOVERY_UNVERIFIED'
 }
 $actionBackup=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -File "'+$backup+'" -UploadOffsite') -WorkingDirectory $PSScriptRoot

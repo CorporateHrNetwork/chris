@@ -1,4 +1,4 @@
-name: Daily protected Zermatt database backup
+name: Daily protected Zermatt backup and restore verification
 
 on:
   schedule:
@@ -15,15 +15,15 @@ concurrency:
 
 jobs:
   dispatch-and-confirm:
-    name: Dispatch protected backup and verify encrypted artifact
+    name: Verify backup and disposable restore
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       GH_API_URL: ${{ github.api_url }}
       GH_REPOSITORY: ${{ github.repository }}
     steps:
-      - name: Run branch-restricted backup and check outcome
+      - name: Run branch-restricted backup and restore drill
         shell: bash
         run: |
           set -euo pipefail
@@ -46,31 +46,40 @@ jobs:
               with urlopen(req, timeout=30) as response:
                   return json.load(response)
 
-          run = request('/actions/workflows/compliance-pr.yml/dispatches',
-                        {'ref': 'fix/zermatt-supabase-pilot-transfer',
-                         'inputs': {'operation': 'backup'}})
-          run_id = run.get('workflow_run_id')
-          if not isinstance(run_id, int):
-              raise SystemExit('Dispatch did not return a workflow run ID.')
-          print('Protected backup run: https://github.com/' + os.environ['GH_REPOSITORY'] +
-                '/actions/runs/' + str(run_id))
-          for attempt in range(60):
-              status = request('/actions/runs/' + str(run_id))
-              if status.get('status') == 'completed':
-                  if status.get('conclusion') != 'success':
-                      raise SystemExit('Protected backup workflow failed: ' +
-                                       str(status.get('conclusion')))
-                  artifacts = request('/actions/runs/' + str(run_id) + '/artifacts')
-                  matching = [item for item in artifacts.get('artifacts', [])
-                              if item.get('name') == 'zermatt-live-encrypted-' + str(run_id)
-                              and not item.get('expired')
-                              and item.get('size_in_bytes', 0) > 0]
-                  if len(matching) != 1:
-                      raise SystemExit('Backup completed without a valid encrypted artifact.')
-                  print('Verified encrypted artifact ID ' + str(matching[0]['id']) +
-                        '; expiration ' + str(matching[0]['expires_at']))
-                  break
-              time.sleep(20)
-          else:
-              raise SystemExit('Protected backup did not finish within 20 minutes.')
+          def dispatch(operation, **inputs):
+              run = request('/actions/workflows/compliance-pr.yml/dispatches',
+                            {'ref': 'fix/zermatt-supabase-pilot-transfer',
+                             'inputs': {'operation': operation, **inputs}})
+              run_id = run.get('workflow_run_id')
+              if type(run_id) is not int or run_id < 1:
+                  raise SystemExit('Dispatch did not return a workflow run ID.')
+              print('Protected ' + operation + ' run: https://github.com/' +
+                    os.environ['GH_REPOSITORY'] + '/actions/runs/' + str(run_id), flush=True)
+              return run_id
+
+          def wait_for_job(run_id, expected_job):
+              for _ in range(60):
+                  status = request(f'/actions/runs/{run_id}')
+                  if status.get('status') == 'completed':
+                      if status.get('conclusion') != 'success':
+                          raise SystemExit(f'Workflow {run_id} failed: {status.get("conclusion")}')
+                      jobs = request(f'/actions/runs/{run_id}/jobs?per_page=100').get('jobs', [])
+                      if not any(job.get('name') == expected_job and
+                                 job.get('conclusion') == 'success' for job in jobs):
+                          raise SystemExit(f'Workflow {run_id} did not execute the required job successfully.')
+                      return
+                  time.sleep(20)
+              raise SystemExit(f'Workflow {run_id} did not finish within 20 minutes.')
+
+          backup_id = dispatch('backup')
+          wait_for_job(backup_id, 'Encrypted read-only Zermatt live snapshot')
+          artifacts = request(f'/actions/runs/{backup_id}/artifacts')
+          matching = [item for item in artifacts.get('artifacts', [])
+                      if item.get('name') == f'zermatt-live-encrypted-{backup_id}'
+                      and not item.get('expired') and item.get('size_in_bytes', 0) > 0]
+          if len(matching) != 1:
+              raise SystemExit('Backup completed without a valid encrypted artifact.')
+          print(f'Verified encrypted artifact {matching[0]["id"]}; expires {matching[0]["expires_at"]}.')
+          restore_id = dispatch('restore', backup_run_id=str(backup_id))
+          wait_for_job(restore_id, 'Restore encrypted Zermatt snapshot to disposable PostgreSQL')
           PY

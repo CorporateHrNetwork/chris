@@ -36,7 +36,7 @@ function Invoke-StagingNode([string]$Mode, [byte[]]$Key, [string]$Password) {
             }
             $meta=Get-Content $status -Raw | ConvertFrom-Json
             if($meta.scope -ne 'FICTIONAL_STAGING_ONLY' -or $meta.database -ne 'cca_fictional_services' -or
-               $meta.port -ne 55451 -or $meta.host -ne '127.0.0.1') {
+               $meta.port -notin @(55451,55454) -or $meta.host -ne '127.0.0.1') {
                 throw 'CCA_PERSISTENT_POSTGRES_SCOPE_INVALID'
             }
             $salt=[Text.Encoding]::UTF8.GetBytes('CCA managed postgres fictional staging credentials v1')
