@@ -85,6 +85,8 @@ test("loopback sandbox serves the commercial dashboard and rejects untrusted wri
   assert.equal(restore.data.verified, true);
   const dashboard = await (await fetch(root + "/api/commercial?tenant=" + tenant)).json();
   assert.equal(dashboard.customer.pendingRequests.length, 0);
+  assert.equal(dashboard.customer.incidents.length, 1);
+  assert.equal(dashboard.customer.incidents[0].state, "RESOLVED");
   assert.equal(dashboard.customer.services[0].health, "HEALTHY");
   assert.equal(dashboard.customer.invoices[0].payable, false);
   assert.equal(dashboard.customer.recoveryExercises[0].verified, true);
@@ -123,4 +125,36 @@ test("fictional customer identity needs independent approval and cannot be react
   assert.throws(() => sandbox.changeCustomerAccess(approver, tenant, alias, "CONFIRM_FICTIONAL_MFA"), /TRANSITION_INVALID/);
   assert.equal(sandbox.customerDashboard(manager, tenant).identities[0].id, invite.id);
   assert.equal(sandbox.administrativeActivity(auditor, tenant).length, 3);
+});
+
+test("encrypted SQLite state survives restart, retaining approval, invoice, audit and recovery", t => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { openCommercialStore } = require("../src/cca/commercialStore");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cca-commercial-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const keyHex = "a".repeat(64);
+  let store = openCommercialStore({ directory, keyHex });
+  const start = createCommercialSandbox({ mode: "FICTIONAL", store });
+  const order = start.requestSubscription(manager, tenant, "BACKUP_RECOVERY", "persistent-order");
+  start.approveSubscription(approver, tenant, order.requestKey);
+  const invoice = start.issueInvoice(billing, tenant, order.id, "2026-12");
+  const backup = start.backUp(manager, tenant, order.id);
+  start.inviteCustomer(manager, tenant, "demo-restart-check");
+  store.close();
+  assert.equal(fs.readFileSync(path.join(directory, "commercial.sqlite")).includes(Buffer.from("demo-restart-check")), false);
+  assert.throws(() => openCommercialStore({ directory, keyHex: "b".repeat(64) }), /AUTHENTICATION_FAILED/);
+  store = openCommercialStore({ directory, keyHex });
+  try {
+    const restarted = createCommercialSandbox({ mode: "FICTIONAL", store });
+    assert.deepEqual(restarted.issueInvoice(billing, tenant, order.id, "2026-12"), invoice);
+    assert.equal(restarted.verifyRestore(approver, tenant, backup.id).verified, true);
+    const settled = restarted.settleFictionalInvoice(billing, tenant, invoice.id);
+    assert.equal(settled.state, "SIMULATED_SETTLED");
+    assert.equal(settled.payable, false);
+    assert.deepEqual(restarted.settleFictionalInvoice(billing, tenant, invoice.id), settled);
+    assert.equal(restarted.customerDashboard(manager, tenant).identities[0].alias, "demo-restart-check");
+    assert.equal(restarted.administrativeActivity(auditor, tenant).length, 7);
+  } finally { store.close(); }
 });

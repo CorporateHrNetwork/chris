@@ -96,3 +96,12 @@ supports an encrypted fictional recovery exercise.
 Browser roles on this localhost demo are selected by the server for each
 exercise. Commercial state is in memory and clears on restart. No provider,
 payments, production connections or public routes are enabled by this demo.
+
+For persistent fictional development data, set `CCA_COMMERCIAL_DATA_DIR`
+to an absolute private directory and inject `CCA_COMMERCIAL_STORE_KEY`
+as a 64-digit hexadecimal key from a protected local environment. Keep the
+same key for restarts. The commercial SQLite state is authenticated and
+encrypted, including the fictional recovery fixture key. A wrong key or
+damaged state fails startup. Windows operators must choose a directory
+with ACLs restricted to their account. This remains the separate loopback
+demo, with server-selected fictional roles and simulated provider actions.

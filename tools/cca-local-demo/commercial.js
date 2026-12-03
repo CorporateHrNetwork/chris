@@ -35,6 +35,9 @@ async function refresh() {
   ui["order-state"].textContent = draft ? "Subscription awaiting independent approval" : "";
   const state = await request(undefined, tenantId);
   if (tenantId !== ui.tenant.value) return;
+  ui.persistence.textContent = state.persistent
+    ? "Fictional commercial records are stored in the encrypted local database."
+    : "Commercial records reset when the local server stops.";
   const latestDraft = state.customer.pendingRequests[0];
   if (latestDraft) pending.set(tenantId, latestDraft.requestKey);
   else pending.delete(tenantId);
@@ -117,8 +120,23 @@ async function refresh() {
     }
     return entry;
   }));
-  ui.invoices.replaceChildren(...state.customer.invoices.map(invoice =>
-    el("li", invoice.period + " • " + money(invoice.amountMinor, invoice.currency) + " • simulation")));
+  ui.incidents.replaceChildren(...state.customer.incidents.map(incident => {
+    const service = state.customer.services.find(item => item.id === incident.subscriptionId);
+    return el("li", (titles.get(service?.serviceCode) || "Service") + " • " + incident.state);
+  }));
+  ui.invoices.replaceChildren(...state.customer.invoices.map(invoice => {
+    const item = el("li", invoice.period + " • " + money(invoice.amountMinor, invoice.currency) + " • " + invoice.state);
+    if (invoice.state !== "SIMULATED_SETTLED") {
+      const settle = el("button", "Simulate settlement");
+      settle.type = "button";
+      settle.addEventListener("click", () => run(async () => {
+        await act("SETTLE_INVOICE", { invoiceId: invoice.id }, tenantId);
+        await refresh();
+      }));
+      item.append(" ", settle);
+    }
+    return item;
+  }));
 }
 
 async function run(operation) {
@@ -136,6 +154,7 @@ ui.tenant.addEventListener("change", () => {
   ui.services.replaceChildren();
   ui.invoices.replaceChildren();
   ui.recovery.replaceChildren();
+  ui.incidents.replaceChildren();
   ui.approve.disabled = true;
   run(refresh);
 });

@@ -5,8 +5,8 @@ const { PERMISSIONS: P } = require("../../backend/src/cca/controlPlanePolicy");
 
 const tenants = ["demo-chris", "demo-cedar"];
 
-function createCommercialDemo() {
-  const sandbox = createCommercialSandbox({ mode: "FICTIONAL" });
+function createCommercialDemo({ store } = {}) {
+  const sandbox = createCommercialSandbox({ mode: "FICTIONAL", store });
   function role(principalId, tenantId, ...grants) {
     if (!tenants.includes(tenantId)) throw Error("CCA_DEMO_TENANT_UNAVAILABLE");
     return {
@@ -21,12 +21,13 @@ function createCommercialDemo() {
       const auditor = role("fictional-auditor", tenantId, P.AUDIT_READ);
       return {
         mode: "FICTIONAL",
+        persistent: Boolean(store),
         pricing: sandbox.pricing(),
         customer: sandbox.customerDashboard(reader, tenantId),
         activity: sandbox.administrativeActivity(auditor, tenantId),
       };
     },
-    act({ action, tenantId, serviceCode, requestKey, subscriptionId, period, health, backupId, alias } = {}) {
+    act({ action, tenantId, serviceCode, requestKey, subscriptionId, period, health, backupId, alias, invoiceId } = {}) {
       switch (action) {
         case "ONBOARD":
           return sandbox.registerTenant(role("fictional-manager", tenantId, P.LIFECYCLE_MANAGE), tenantId);
@@ -42,6 +43,9 @@ function createCommercialDemo() {
         case "APPROVE":
           return sandbox.approveSubscription(role("fictional-approver", tenantId, P.APPROVALS_GRANT),
             tenantId, requestKey);
+        case "SETTLE_INVOICE":
+          return sandbox.settleFictionalInvoice(role("fictional-billing", tenantId, P.BILLING_MANAGE),
+            tenantId, invoiceId);
         case "INVOICE":
           return sandbox.issueInvoice(role("fictional-billing", tenantId, P.BILLING_MANAGE),
             tenantId, subscriptionId, period);

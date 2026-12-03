@@ -9,7 +9,7 @@ table{width:100%;text-align:left;border-collapse:collapse}td,th{padding:9px;bord
 </style></head><body><main>
 <a href="/">CCA local prototype</a>
 <h1>Commercial infrastructure sandbox</h1>
-<p>Fictional tenants and provider operations. Invoices cannot be paid. The sandbox resets when the local server stops.</p>
+<p>Fictional tenants and provider operations. Invoices cannot be paid.</p><p id="persistence">Checking persistence…</p>
 <div class="panel controls"><label for="tenant">Tenant</label><select id="tenant"><option value="demo-chris">CHRiS • first party</option><option value="demo-cedar">Cedar • fictional customer</option></select><button id="onboard" type="button">Register fictional tenant</button></div>
 <div class="panel"><h2>Administrative control centre</h2><form id="order" class="controls">
 <label for="plan">Service</label><select id="plan" required></select>
@@ -22,6 +22,6 @@ table{width:100%;text-align:left;border-collapse:collapse}td,th{padding:9px;bord
 <ul id="identities"></ul></div>
 <div class="panel"><h2>Customer service dashboard</h2><div class="scroll"><table><thead><tr><th>Service</th><th>Resource status</th><th>Health</th><th>Billing and monitoring</th></tr></thead><tbody id="services"></tbody></table></div>
 <label for="period">Invoice period</label> <input id="period" type="month">
-<ul id="invoices"></ul><h3>Recovery exercises</h3><ul id="recovery"></ul></div>
+<ul id="invoices"></ul><h3>Incidents</h3><ul id="incidents"></ul><h3>Recovery exercises</h3><ul id="recovery"></ul></div>
 <p id="feedback" role="status" aria-live="polite"></p>
 </main><script src="/commercial.js" defer></script></body></html>
