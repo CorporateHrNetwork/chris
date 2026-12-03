@@ -61,3 +61,65 @@ node --test backend/tests/cca*.test.js
 ```
 
 This includes loopback HTTP behavior and synthetic workflow verification.
+
+### Managed PostgreSQL recovery port
+
+The managed fictional cluster lives under
+`%LOCALAPPDATA%\CRNETWORK-CCA-ManagedPostgres-Staging\cluster`.
+Its startup, reader, backup, audit and verification scripts use the same
+`status.json` port. The default is 55451 and the reserved recovery alternative
+is 55454. The disposable restore keeps its separate port.
+
+For an authorized port switch, stage the complete repository revision beside
+the existing checkout. Confirm the original managed backup is stopped, the
+intended cluster has stopped, and 55454 is free using an exclusive loopback
+bind. Preserve a copy of the managed `status.json` before updating its port.
+Run `Repair-CCA-ManagedScheduledTasks.ps1 -IncludeStartup` from the staged
+revision as the existing DPAPI owner in elevated Windows PowerShell. Enter
+the account password at the local prompt. The repair preserves existing task
+triggers and principals. Backup and audit receive execution limits of 25 and
+5 minutes. Start and verify the managed cluster before running backup and audit,
+then run a separate isolated restore from the fresh offsite archive. Verify the
+unrelated CCA staging jobs retain their existing settings and results.
+
+### Commercial infrastructure sandbox
+
+Run `node tools/cca-local-demo/server.js` from the repository and open
+`/commercial` on its reported loopback URL. CHRiS is the first-party fixture.
+Register the fictional Cedar tenant to exercise the customer workflow.
+Request a priced subscription, use the independent-approval simulation,
+then inspect the customer dashboard, invoice, service health and audit trail.
+Managed PostgreSQL and the other catalogue entries can be suspended,
+reactivated and decommissioned in the simulation. A backup subscription also
+supports an encrypted fictional recovery exercise.
+
+Browser roles on this localhost demo are selected by the server for each
+exercise. Commercial state is in memory and clears on restart. No provider,
+payments, production connections or public routes are enabled by this demo.
+
+For persistent fictional development data, set `CCA_COMMERCIAL_DATA_DIR`
+to an absolute private directory and inject `CCA_COMMERCIAL_STORE_KEY`
+as a 64-digit hexadecimal key from a protected local environment. Keep the
+same key for restarts. The commercial SQLite state is authenticated and
+encrypted, including the fictional recovery fixture key. A wrong key or
+damaged state fails startup. Windows operators must choose a directory
+with ACLs restricted to their account. This remains the separate loopback
+demo, with server-selected fictional roles and simulated provider actions.
+
+The fictional store API supports `backupTo({ directory, keyHex })` for a
+committed-state snapshot encrypted into a new directory. Use a distinct backup
+key from the authorized local key store. An existing destination is rejected.
+Reopen the backup with its own key for recovery verification. Treat a failed
+backup directory as incomplete until it has been independently reopened and
+verified.
+
+`rotateKey(nextKeyHex)` rewrites the current state atomically. Stop other
+commercial-store users before rotating, retain both keys until the new-key
+reopen succeeds, and update the launch environment before restarting. Keep
+backup keys in custody for as long as their backups are retained. These methods
+are local operator APIs and have no HTTP endpoint.
+
+The fictional provider contract accepts a synchronous `provision` operation
+with a stable request ID. The sandbox retries explicit transient failures up
+to three attempts, audits failures, and rejects billing for failed requests.
+Adapters for real providers require a separate durable worker and approval.

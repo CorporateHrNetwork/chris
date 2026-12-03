@@ -9,6 +9,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { createSyntheticSupportWorkflow } = require("../../backend/src/cca/syntheticSupportWorkflow");
 const { derivePlatformContext } = require("../../backend/src/cca/platformDirectoryPolicy");
+const { createCommercialDemo } = require("./commercialDemo");
 const { createLocalSnapshotStore } = require("./localSnapshotStore");
 
 const HOST = "127.0.0.1";
@@ -169,7 +170,10 @@ function send(res, code, data) {
   res.end(JSON.stringify(data));
 }
 
-function createServer(demo = createDemoState()) {
+function createServer(demo = createDemoState(), { commercialStore } = {}) {
+  const commercial = createCommercialDemo({ store: commercialStore });
+  const commercialError = error => /^CCA_[A-Z_]+$/.test(error.message)
+    ? error.message : "CCA_COMMERCIAL_UNAVAILABLE";
   const html = path.join(__dirname, "index.html");
   const js = path.join(__dirname, "client.js");
   return http.createServer(async (req, res) => {
@@ -184,6 +188,8 @@ function createServer(demo = createDemoState()) {
       "/": html, "/client.js": js,
       "/control-centre": path.join(__dirname, "control-centre.html"),
       "/control-centre.js": path.join(__dirname, "control-centre.js"),
+      "/commercial": path.join(__dirname, "commercial.html"),
+      "/commercial.js": path.join(__dirname, "commercial.js"),
     });
     if (req.method === "GET" && Object.prototype.hasOwnProperty.call(staticPages, url.pathname)) {
       const isJS = url.pathname.endsWith(".js");
@@ -193,21 +199,31 @@ function createServer(demo = createDemoState()) {
         "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
       return fs.createReadStream(staticPages[url.pathname]).pipe(res);
     }
+    if (req.method === "GET" && url.pathname === "/api/commercial") {
+      try { return send(res, 200, commercial.state(url.searchParams.get("tenant"))); }
+      catch (error) { return send(res, 400, { ok: false, code: commercialError(error) }); }
+    }
     if (req.method === "GET" && url.pathname === "/api/state") return send(res, 200, demo.state());
     if (req.method === "GET" && url.pathname === "/api/audit")
       return send(res, 200, demo.audit(url.searchParams.get("caseId")));
-    if (req.method === "POST" && ["/api/submit", "/api/act"].includes(url.pathname)) {
+    if (req.method === "POST" && ["/api/submit", "/api/act", "/api/commercial"].includes(url.pathname)) {
       if (!origin) return send(res, 403, { ok: false, code: "ORIGIN_REQUIRED" });
       if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
         return send(res, 415, { ok: false, code: "JSON_REQUIRED" });
       }
       try {
         const body = await parseBody(req);
+        if (url.pathname === "/api/commercial") {
+          return send(res, 200, { ok: true, data: commercial.act(body) });
+        }
         const result = url.pathname === "/api/submit"
           ? demo.submit(body.tenantId, body.description)
           : demo.operate(body);
         return send(res, result.ok ? 200 : 400, result);
-      } catch (e) { return send(res, 400, { ok: false, code: e.message }); }
+      } catch (e) {
+        const code = url.pathname === "/api/commercial" ? commercialError(e) : e.message;
+        return send(res, 400, { ok: false, code });
+      }
     }
     return send(res, 404, { ok: false, code: "NOT_FOUND" });
   });
@@ -215,13 +231,23 @@ function createServer(demo = createDemoState()) {
 
 if (require.main === module) {
   let demo;
-  try { demo = createDurableDemoState(); }
+  let commercialStore;
+  try {
+    demo = createDurableDemoState();
+    const directory = process.env.CCA_COMMERCIAL_DATA_DIR;
+    const keyHex = process.env.CCA_COMMERCIAL_STORE_KEY;
+    if (directory || keyHex) {
+      const { openCommercialStore } = require("../../backend/src/cca/commercialStore");
+      commercialStore = openCommercialStore({ directory, keyHex });
+    }
+  }
   catch (error) {
     console.error("CCA local persistence unavailable; no server started:", error.message);
     process.exitCode = 1;
   }
-  if (demo) {
-  const server = createServer(demo);
+  if (demo && !process.exitCode) {
+  const server = createServer(demo, { commercialStore });
+  if (commercialStore) server.once("close", () => commercialStore.close());
   const port = Number(process.env.CCA_LOCAL_PORT || 4179);
   server.listen(port, HOST, () => {
     console.log("CCA fictional local prototype: http://" + HOST + ":" + server.address().port);

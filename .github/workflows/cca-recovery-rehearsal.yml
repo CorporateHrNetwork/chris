@@ -1,0 +1,22 @@
+name: CCA isolated recovery rehearsal
+on:
+  pull_request:
+    paths:
+      - "tools/zermatt-recovery/**"
+      - ".github/workflows/cca-recovery-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fictional-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify encrypted dump and PostgreSQL integrity
+        shell: bash
+        run: bash tools/zermatt-recovery/rehearse-fictional.sh
