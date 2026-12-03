@@ -6,6 +6,7 @@
 // payment/provisioning endpoints. Run behind independently reviewed HTTPS.
 const http = require("node:http");
 const { PERMISSIONS, canAccessTenantCase } = require("./controlPlanePolicy");
+const { catalogue } = require("./serviceCataloguePolicy");
 
 function json(res, status, data) {
   res.writeHead(status, {
@@ -40,7 +41,8 @@ function createCcaHostedApp({ database, resolveOperatorSession } = {}) {
       return json(res, ready ? 200 : 503, {ok:ready, service:"CCA",
         status:ready ? "ready" : "not_ready"});
     }
-    if (url.pathname !== "/api/cca/service-requests") {
+    const catalogueRequest = url.pathname === "/api/cca/service-catalogue";
+    if (!catalogueRequest && url.pathname !== "/api/cca/service-requests") {
       return json(res, 404, {ok:false, code:"NOT_FOUND"});
     }
     if (!ready) return json(res, 503, {ok:false, code:"CCA_NOT_READY"});
@@ -60,6 +62,9 @@ function createCcaHostedApp({ database, resolveOperatorSession } = {}) {
         typeof session.tenantId !== "string" ||
         !canAccessTenantCase(session.context, PERMISSIONS.TICKETS_READ, session.tenantId)) {
       return json(res, 403, {ok:false, code:"CCA_PERMISSION_DENIED"});
+    }
+    if (catalogueRequest) {
+      return json(res, 200, {ok:true, services:catalogue()});
     }
     try {
       const requests = await database.reader.listServiceRequests({

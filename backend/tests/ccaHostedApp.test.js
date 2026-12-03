@@ -67,6 +67,8 @@ test("CCA hosted app rejects absent, CHRiS and other-tenant sessions",async()=>{
    const addr=await app.start();
    const response=await fetch("http://127.0.0.1:"+addr.port+"/api/cca/service-requests");
    assert.equal(response.status,403);
+   const catalogueResponse=await fetch("http://127.0.0.1:"+addr.port+"/api/cca/service-catalogue");
+   assert.equal(catalogueResponse.status,403);
    assert.equal(calls.length,0);
   }finally{await app.stop();}
  }
@@ -79,4 +81,28 @@ test("CCA hosted app never exposes database errors",async()=>{
   assert.equal(response.status,503);
   assert.doesNotMatch(await response.text(),/PRIVATE_SQL_SECRET/);
  }finally{await app.stop();}
+});
+
+test("CCA private catalogue returns request-only services to verified tenant operators", async () => {
+  const { app, calls } = makeApp({ session: { accepted: true, context, tenantId: "demo-cedar" } });
+  try {
+    const { port } = await app.start();
+    const endpoint = "http://127.0.0.1:" + port + "/api/cca/service-catalogue";
+    assert.equal((await fetch(endpoint + "?tenantId=demo-atlas")).status, 400);
+    assert.equal((await fetch(endpoint, { method: "POST" })).status, 405);
+    const response = await fetch(endpoint);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const { services } = await response.json();
+    assert.equal(services.length, 8);
+    for (const service of services) {
+      assert.equal(service.status, "REQUEST_ONLY");
+      assert.equal(service.provisionable, false);
+      assert.equal(service.payable, false);
+      assert.equal(service.renewalAutomated, false);
+    }
+    assert.deepEqual(calls, []);
+  } finally {
+    await app.stop();
+  }
 });

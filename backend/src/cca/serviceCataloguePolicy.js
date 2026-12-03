@@ -1,7 +1,6 @@
 "use strict";
 
-// CCA pre-launch catalogue. POLICY ONLY: no routes, external providers,
-// provisioning, payments, certificate issuance or DNS changes.
+// CCA pre-launch catalogue and request validation policy.
 // All entries must remain REQUEST_ONLY until their provider-specific workflows
 // pass independent tests and a separate, audited launch review is approved.
 const { resolveIntake } = require("./tenantIntakePolicy");
