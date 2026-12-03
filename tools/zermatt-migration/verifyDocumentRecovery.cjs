@@ -9,7 +9,7 @@ const path = require("node:path");
 const digestPattern = /^[a-fA-F0-9]{64}$/;
 const documentRoots = new Set(["onboarding-documents", "exit-documents"]);
 
-async function verifyDocumentRecovery({ root, manifest, manifestSha256 }) {
+async function verifyDocumentRecovery({ root, manifest, manifestSha256, expectedSnapshotId }) {
   if (!Buffer.isBuffer(manifest) || !digestPattern.test(manifestSha256) ||
       crypto.createHash("sha256").update(manifest).digest("hex") !== manifestSha256.toLowerCase()) {
     throw new Error("MANIFEST_SHA256_MISMATCH");
@@ -18,6 +18,9 @@ async function verifyDocumentRecovery({ root, manifest, manifestSha256 }) {
   if (evidence?.schemaVersion !== 1 || typeof evidence.snapshotId !== "string" ||
       evidence.snapshotId.trim() === "" || !Array.isArray(evidence.files) || !evidence.files.length) {
     throw new Error("DOCUMENT_MANIFEST_INVALID");
+  }
+  if (expectedSnapshotId !== undefined && evidence.snapshotId !== expectedSnapshotId) {
+    throw new Error("DOCUMENT_SNAPSHOT_MISMATCH");
   }
   if (!path.isAbsolute(root) || fs.lstatSync(root).isSymbolicLink() ||
       !fs.lstatSync(root).isDirectory()) {
@@ -72,8 +75,10 @@ async function verifyDocumentRecovery({ root, manifest, manifestSha256 }) {
 module.exports = { verifyDocumentRecovery };
 if (require.main === module) {
   Promise.resolve().then(async () => {
-    const [root, manifestFile, manifestSha256] = process.argv.slice(2);
-    const result = await verifyDocumentRecovery({ root, manifest: fs.readFileSync(manifestFile), manifestSha256 });
+    const [root, manifestFile, manifestSha256, expectedSnapshotId] = process.argv.slice(2);
+    const result = await verifyDocumentRecovery({
+      root, manifest: fs.readFileSync(manifestFile), manifestSha256, expectedSnapshotId,
+    });
     console.log(JSON.stringify(result));
     if (result.status !== "MATCHED") process.exitCode = 2;
   }).catch(() => {

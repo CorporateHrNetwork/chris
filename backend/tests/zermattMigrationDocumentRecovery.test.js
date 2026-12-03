@@ -26,7 +26,7 @@ function options(root, files) {
 
 test("confirms byte recovery and detects changed or missing documents", async t => {
   const { root, file, entry } = fixture(t);
-  const input = options(root, [entry]);
+  const input = { ...options(root, [entry]), expectedSnapshotId: "fictional" };
   assert.deepEqual(await verifyDocumentRecovery(input), {
     status: "MATCHED", expected: 1, matched: 1, issues: { missing: 0, unsafe: 0, mismatched: 0 },
   });
@@ -38,6 +38,9 @@ test("confirms byte recovery and detects changed or missing documents", async t 
 
 test("rejects untrusted manifests, traversal, and a symlinked file", async t => {
   const { root, file, entry } = fixture(t);
+  await assert.rejects(verifyDocumentRecovery({
+    ...options(root, [entry]), expectedSnapshotId: "different-snapshot",
+  }), /DOCUMENT_SNAPSHOT_MISMATCH/);
   await assert.rejects(verifyDocumentRecovery({ ...options(root, [entry]), manifestSha256: "0".repeat(64) }), /MANIFEST_SHA256_MISMATCH/);
   await assert.rejects(verifyDocumentRecovery(options(root, [{ ...entry, path: "onboarding-documents/../test.txt" }])), /DOCUMENT_MANIFEST_PATH_INVALID/);
   if (process.platform !== "win32") {
