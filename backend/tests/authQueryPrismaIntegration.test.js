@@ -3,6 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const crypto=require("node:crypto");
 const jwt=require("jsonwebtoken");
+const {requireLoopbackTestDatabase}=require("./fictionalPostgresGuard.cjs");
 const express=require("express");
 const bcrypt=require("bcryptjs");
 const authRoutes=require("../src/routes/authRoutes");
@@ -24,6 +25,9 @@ async function verify(token,locationId){
 }
 test("generated Prisma client preserves tenant, branch and instant permission revocation on a disposable PostgreSQL 17 database",async(t)=>{
  if(process.env.CHRIS_DISPOSABLE_PRISMA_INTEGRATION!=="true")return t.skip("Fictional disposable database required");
+ requireLoopbackTestDatabase(process.env.DATABASE_URL,"chris_auth_test");
+ const [{name}]=await prisma.$queryRawUnsafe("SELECT current_database() AS name");
+ assert.equal(name,"chris_auth_test");
  const id=crypto.randomUUID();
  const orgA=await prisma.organization.create({data:{id:crypto.randomUUID(),name:"Fictional A "+id,slug:"fictional-a-"+id}});
  const orgB=await prisma.organization.create({data:{id:crypto.randomUUID(),name:"Fictional B "+id,slug:"fictional-b-"+id}});

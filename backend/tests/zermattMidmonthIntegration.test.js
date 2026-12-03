@@ -1,6 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const url=process.env.CHRIS_MIDMONTH_TEST_DATABASE_URL;
+const {requireLoopbackTestDatabase}=require("./fictionalPostgresGuard.cjs");
 test('isolated PostgreSQL: activation, automatic salary allocation, approval, reconciliation and tenant isolation',{skip:!url},async()=>{
+ requireLoopbackTestDatabase(url,"chris_midmonth_test");
  // This test is destructive ONLY in its explicitly named disposable database.
  const {Pool}=require('pg');const pool=new Pool({connectionString:url});
  const identity=(await pool.query('select current_database() as name')).rows[0].name;

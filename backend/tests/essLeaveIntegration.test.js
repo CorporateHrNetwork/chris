@@ -1,10 +1,11 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const url=process.env.CHRIS_ESS_LEAVE_TEST_DATABASE_URL;
+const {requireLoopbackTestDatabase}=require("./fictionalPostgresGuard.cjs");
 
 // This uses a disposable CI database only. ESS can view its own leave records,
 // but cannot create, preview or approve leave, even with forged employee IDs.
 test('isolated PostgreSQL/HTTP: ESS read-only leave access and identity isolation',{skip:!url},async()=>{
- assert.equal(new URL(url).pathname,'/chris_ess_leave_test','Refuse any shared or live database');
+ requireLoopbackTestDatabase(url,"chris_ess_leave_test");
  process.env.DATABASE_URL=url;process.env.JWT_SECRET='synthetic-ess-leave-test-secret-only';
  const prisma=require('../src/config/prisma'),express=require('express'),jwt=require('jsonwebtoken');
  const current=(await prisma.$queryRawUnsafe('SELECT current_database() AS name'))[0].name;

@@ -243,7 +243,7 @@ jobs:
           npx prisma db push
           npx prisma generate
       - name: Verify real Prisma auth projections, scopes and revocation
-        run: node --test tests/authQueryPrismaIntegration.test.js
+        run: node --test tests/fictionalPostgresGuard.test.js tests/authQueryPrismaIntegration.test.js
 
   frontend-build:
     name: Frontend production build
