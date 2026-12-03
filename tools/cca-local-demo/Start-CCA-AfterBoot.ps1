@@ -7,14 +7,14 @@ $launcher = Join-Path $PSScriptRoot 'Start-CCA-Staging.ps1'
 $pgCtl = 'C:\Program Files\PostgreSQL\16\bin\pg_ctl.exe'
 $pgReady = 'C:\Program Files\PostgreSQL\16\bin\pg_isready.exe'
 . (Join-Path $PSScriptRoot 'Confirm-CCA-PersistentPostgresListener.ps1')
+. (Join-Path $PSScriptRoot 'Invoke-CCA-BoundedNative.ps1')
 $cluster = Join-Path $root 'cluster'
 if (!(Test-Path $metaPath) -or !(Test-Path $launcher) -or !(Test-Path $pgCtl)) {throw 'CCA_AUTOSTART_PREREQUISITES_MISSING'}
 $m = Get-Content $metaPath -Raw | ConvertFrom-Json
 if ($m.scope -ne 'FICTIONAL_STAGING_ONLY' -or $m.database -ne 'cca_fictional_services' -or $m.host -ne '127.0.0.1' -or $m.port -notin @(55451,55454)) {throw 'CCA_AUTOSTART_SCOPE_INVALID'}
 $port=[int]$m.port
 if (!(Confirm-CcaPersistentPostgresListener $cluster -Port $port -AllowAbsent)) {
-  & $pgCtl -D $cluster -l (Join-Path $root 'postgres.log') -o "-p $port -h 127.0.0.1" -w -t 20 start
-  if ($LASTEXITCODE -ne 0) {throw 'CCA_AUTOSTART_POSTGRES_FAILED'}
+  Invoke-CcaBoundedNative $pgCtl @('-D',$cluster,'-l',(Join-Path $root 'postgres.log'),'-o',"-p $port -h 127.0.0.1",'-w','-t','20','start') 30 CCA_AUTOSTART_POSTGRES
 }
 & $pgReady -h 127.0.0.1 -p $port -t 3 | Out-Null
 if ($LASTEXITCODE -ne 0) {throw 'CCA_AUTOSTART_POSTGRES_NOT_READY'}

@@ -1,5 +1,6 @@
 # CRNETWORK CCA isolated restore test: offsite CMS -> decrypted PG dump -> real temporary PG restore.
 # CCA fictional staging only. Never connects to Zermatt or active databases.
+param([string]$LocalManifest)
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'CRNETWORK-CCA-ManagedPostgres-Staging'
 $keys=Join-Path $env:LOCALAPPDATA 'CRNETWORK-CCA-Database-Staging\backup-keys'
@@ -9,7 +10,6 @@ $secret=Join-Path $keys 'recovery-passphrase.dpapi'
 $openssl=Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
 $pgBin='C:\Program Files\PostgreSQL\16\bin'
 $remote='cca_backup:CRNETWORK-CCA-Staging-Backups/Managed-Postgres-CCA'
-$rclone=(Get-Command rclone.exe -CommandType Application -ErrorAction Stop).Source
 $work=Join-Path $root ('isolated-restore-'+[guid]::NewGuid().ToString('N'))
 $data=Join-Path $work 'cluster'
 $pass=Join-Path $work 'recovery-passphrase.tmp'
@@ -23,14 +23,24 @@ foreach($file in @($cert,$key,$secret,$openssl,(Join-Path $root 'status.json')))
 if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){
  throw 'CCA_TEST_RESTORE_PORT_OCCUPIED'
 }
+$store=Join-Path $root 'encrypted-backups'
 $found=$null
-foreach($entry in @(Get-ChildItem (Join-Path $root 'encrypted-backups') -File -Filter 'cca-managed-postgres-*.json' | Sort-Object LastWriteTime -Descending)){
- $candidate=Get-Content $entry.FullName -Raw | ConvertFrom-Json
- if($candidate.offsiteUploaded -eq $true -and $candidate.scope -eq 'CCA_FICTIONAL_PERSISTENT_STAGING'){
-  $found=$candidate;break
+if($LocalManifest){
+ if($LocalManifest -notmatch '^cca-managed-postgres-\d{8}-\d{6}-[0-9a-f]{8}\.json$'){throw 'CCA_LOCAL_MANIFEST_NAME_INVALID'}
+ $found=Get-Content -LiteralPath (Join-Path $store $LocalManifest) -Raw | ConvertFrom-Json
+ if("$([IO.Path]::GetFileNameWithoutExtension($LocalManifest)).cms" -ne [string]$found.encryptedFile){
+  throw 'CCA_LOCAL_ARCHIVE_MANIFEST_MISMATCH'
+ }
+}else{
+ $rclone=(Get-Command rclone.exe -CommandType Application -ErrorAction Stop).Source
+ foreach($entry in @(Get-ChildItem $store -File -Filter 'cca-managed-postgres-*.json' | Sort-Object LastWriteTime -Descending)){
+  $candidate=Get-Content $entry.FullName -Raw | ConvertFrom-Json
+  if($candidate.offsiteUploaded -eq $true -and $candidate.scope -eq 'CCA_FICTIONAL_PERSISTENT_STAGING'){
+   $found=$candidate;break
+  }
  }
 }
-if(!$found){throw 'CCA_VERIFIED_OFFSITE_BACKUP_NOT_FOUND'}
+if(!$found -or $found.scope -ne 'CCA_FICTIONAL_PERSISTENT_STAGING'){throw 'CCA_RESTORE_MANIFEST_NOT_FOUND_OR_WRONG_SCOPE'}
 $name=[string]$found.encryptedFile
 if($name -notmatch '^cca-managed-postgres-\d{8}-\d{6}-[0-9a-f]{8}\.cms$' -or
  [string]$found.archiveSha256 -notmatch '^[0-9a-fA-F]{64}$' -or
@@ -38,9 +48,13 @@ if($name -notmatch '^cca-managed-postgres-\d{8}-\d{6}-[0-9a-f]{8}\.cms$' -or
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 try{
  $download=Join-Path $work $name
- & $rclone copyto ($remote+'/'+$name) $download --retries 3 --low-level-retries 5 --contimeout 15s --timeout 40s --log-level ERROR
- if($LASTEXITCODE -ne 0){throw 'CCA_OFFSITE_DOWNLOAD_FAILED'}
- if((Get-FileHash $download -Algorithm SHA256).Hash -ne $found.archiveSha256){throw 'CCA_OFFSITE_ARCHIVE_HASH_MISMATCH'}
+ if($LocalManifest){
+  Copy-Item -LiteralPath (Join-Path $store $name) -Destination $download
+ }else{
+  & $rclone copyto ($remote+'/'+$name) $download --retries 3 --low-level-retries 5 --contimeout 15s --timeout 40s --log-level ERROR
+  if($LASTEXITCODE -ne 0){throw 'CCA_OFFSITE_DOWNLOAD_FAILED'}
+ }
+ if((Get-FileHash $download -Algorithm SHA256).Hash -ne $found.archiveSha256){throw 'CCA_RESTORE_ARCHIVE_HASH_MISMATCH'}
  $secure=(Get-Content -LiteralPath $secret | ConvertTo-SecureString)
  $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
  try{[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) | Set-Content -LiteralPath $pass -Encoding ASCII}
@@ -91,7 +105,8 @@ COMMIT;
  if($LASTEXITCODE -ne 0){throw 'CCA_RECOVERED_RLS_QUERY_FAILED'}
  $counts=@($result | Where-Object {$_ -match '^\d+$'})
  if($count[-1].Trim() -ne '2' -or ($counts -join ',') -ne '0,1,1'){throw 'CCA_RESTORED_DATA_OR_ISOLATION_INVALID'}
- Write-Output 'PASS: Off-site CMS downloaded, SHA256 validated, decrypted with escrowed CCA recovery key, and PostgreSQL dump restored into independent isolated cluster.'
+ $source=if($LocalManifest){'Local'}else{'Off-site'}
+ Write-Output "PASS: $source CMS SHA256 validated, decrypted with escrowed CCA recovery key, and PostgreSQL dump restored into independent isolated cluster."
  Write-Output 'PASS: Two fictional requests recovered; RLS unscoped=0, Cedar=1, Atlas=1. No current database changed.'
 }finally{
  if($started){& (Join-Path $pgBin 'pg_ctl.exe') -D $data -m immediate -w stop | Out-Null}
