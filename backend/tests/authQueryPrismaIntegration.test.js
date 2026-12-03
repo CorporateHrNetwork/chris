@@ -112,6 +112,29 @@ test("generated Prisma client preserves tenant, branch and instant permission re
  await prisma.user.update({where:{id:u.id},data:{isActive:false}});
  const revoked=await verify(token);
  assert.equal(revoked.next,false);assert.equal(revoked.res.statusCode,401);
+ const linkingEmail="fictional-link-"+id+"@example.invalid";
+ const linkPassword="Fictional-ESS-Link-Only-930!";
+ const linkedEmployee=await prisma.employee.create({data:{
+  id:crypto.randomUUID(),organizationId:orgA.id,employeeNumber:"LINK-"+id,
+  firstName:"Fictional",lastName:"Link",email:linkingEmail,status:"ACTIVE",
+ }});
+ const unlinkedUser=await prisma.user.create({data:{
+  id:crypto.randomUUID(),organizationId:orgA.id,email:linkingEmail,
+  passwordHash:await bcrypt.hash("Fictional-HRIS-Only-931!",10),
+  essPasswordHash:await bcrypt.hash(linkPassword,10),
+ }});
+ const linkLogin=password=>fetch(root+"/api/ess/login",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({email:linkingEmail,password,organizationSlug:orgA.slug}),
+ });
+ assert.equal((await linkLogin("Fictional-HRIS-Only-931!")).status,401);
+ assert.equal((await prisma.user.findUnique({where:{id:unlinkedUser.id}})).employeeId,null);
+ const linkAudit={organizationId:orgA.id,actorUserId:unlinkedUser.id,action:"ESS_EMPLOYEE_LINK_AUTO_RECONCILED"};
+ assert.equal(await prisma.organizationAudit.count({where:linkAudit}),0);
+ assert.equal((await linkLogin(linkPassword)).status,200);
+ assert.equal((await prisma.user.findUnique({where:{id:unlinkedUser.id}})).employeeId,linkedEmployee.id);
+ assert.equal((await linkLogin(linkPassword)).status,200);
+ assert.equal(await prisma.organizationAudit.count({where:linkAudit}),1);
  const employee=await prisma.employee.create({data:{id:crypto.randomUUID(),organizationId:orgA.id,employeeNumber:"TEST-"+id,firstName:"Fictional",lastName:"Employee"}});
  const essUser=await prisma.user.create({data:{id:crypto.randomUUID(),organizationId:orgA.id,employeeId:employee.id,email:"fictional-ess-"+id+"@example.invalid",passwordHash:"FICTIONAL_ONLY"}});
  const temporaryEssPassword="Fictional-ESS-Login-Only-929!";
