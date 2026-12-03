@@ -12,10 +12,14 @@ function sqlIdentifier(value) {
 function fingerprint(value){
  return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
-async function captureInventory(client,{label}={}) {
+async function captureInventory(client,{label,exportedSnapshot}={}) {
  if(!/^(source|target)$/.test(label))throw Error("ZERMATT_INVENTORY_LABEL_REQUIRED");
+ if(exportedSnapshot!==undefined &&
+    (label!=="source" || typeof exportedSnapshot!=="string" || !/^[a-f0-9]{8}-[a-f0-9]{8}-[0-9]{1,10}$/i.test(exportedSnapshot)))
+  throw Error("ZERMATT_SOURCE_SNAPSHOT_INVALID");
  await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
  try {
+  if(exportedSnapshot)await client.query("SET TRANSACTION SNAPSHOT '"+exportedSnapshot+"'");
   const meta=await client.query(
    "SELECT current_setting('server_version_num')::int AS version_num, " +
    "pg_database_size(current_database())::bigint::text AS database_bytes"
@@ -50,6 +54,12 @@ async function captureInventory(client,{label}={}) {
    "JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace " +
    "WHERE n.nspname='public' AND NOT t.tgisinternal ORDER BY 1,2"
   );
+  const indexes=await client.query(
+   "SELECT t.relname AS table_name, c.relname AS index_name, i.indisvalid AS valid, i.indisready AS ready, " +
+   "pg_get_indexdef(i.indexrelid) AS definition FROM pg_index i " +
+   "JOIN pg_class t ON t.oid=i.indrelid JOIN pg_class c ON c.oid=i.indexrelid " +
+   "JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='public' ORDER BY 1,2"
+  );
   const inventory={
    schemaVersion:1,label,versionMajor:Math.floor(Number(meta.rows[0].version_num)/10000),
    databaseBytes:meta.rows[0].database_bytes,
@@ -57,6 +67,9 @@ async function captureInventory(client,{label}={}) {
    constraintsCount:constraints.rows.length,
    functionsCount:functions.rows.length,
    triggersCount:triggers.rows.length,
+   indexesCount:indexes.rows.length,
+   indexesSha256:fingerprint(indexes.rows),
+   invalidIndexes:indexes.rows.filter(index=>index.valid!==true || index.ready!==true).length,
    constraintsSha256:fingerprint(constraints.rows),
    functionsSha256:fingerprint(functions.rows),
    triggersSha256:fingerprint(triggers.rows),

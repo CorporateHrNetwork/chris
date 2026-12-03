@@ -26,7 +26,7 @@ async function main(){
  });
  try{
   await connection.connect();
-  const evidence=await captureInventory(connection,{label});
+  const evidence=await captureInventory(connection,{label,exportedSnapshot:process.env.ZERMATT_MIGRATION_EXPORTED_SNAPSHOT});
   fs.writeFileSync(out,JSON.stringify(evidence,null,2),{encoding:"utf8",flag:"wx",mode:0o600});
   console.log(JSON.stringify({status:"EVIDENCE_CAPTURED",label,
     tables:evidence.tableCounts.length,file:path.basename(out)}));
