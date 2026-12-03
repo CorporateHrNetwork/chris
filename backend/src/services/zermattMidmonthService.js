@@ -198,7 +198,7 @@ function createService(prisma, { benefitsOnly = false } = {}) {
    const current=await source(c,org,ym(run.periodMonth));
    if(current.sourceHash===run.sourceHash)return {runId,updated:0};
    const byEmployee=new Map(current.lines.map(l=>[l.employeeId,l]));
-   if(existing.length!==current.lines.length||existing.some(l=>!byEmployee.has(l.employeeId)))
+   if(existing.some(l=>!byEmployee.has(l.employeeId)))
     return {runId,updated:0,regenerationRequired:true};
    let updated=0;
    for(const line of existing){
@@ -211,9 +211,15 @@ function createService(prisma, { benefitsOnly = false } = {}) {
     await exec(c,'UPDATE public.zermatt_midmonth_lines SET snapshot=$3::jsonb,"netPay"=$4 WHERE "organizationId"=$1 AND id=$2',org,line.id,JSON.stringify(next),next.netPay);
     updated++;
    }
+   const existingEmployeeIds=new Set(existing.map(line=>line.employeeId));
+   const addedLines=current.lines.filter(line=>!existingEmployeeIds.has(line.employeeId));
+   for(const line of addedLines) {
+    await exec(c,`INSERT INTO public.zermatt_midmonth_lines(id,"organizationId","runId","employeeId",snapshot,"netPay")
+      VALUES($1,$2,$3,$4,$5::jsonb,$6)`,id(),org,runId,line.employeeId,JSON.stringify(line),line.netPay);
+   }
    await exec(c,'UPDATE public.zermatt_midmonth_runs SET "sourceHash"=$3,"updatedAt"=CURRENT_TIMESTAMP WHERE "organizationId"=$1 AND id=$2',org,runId,current.sourceHash);
-   await audit(c,org,user,runId,'DRAFT_SOURCE_REFRESHED',`Refreshed ${updated} existing register lines from current salary and benefit sources; saved adjustments and line IDs retained.`);
-   return {runId,updated};
+   await audit(c,org,user,runId,'DRAFT_SOURCE_REFRESHED',`Refreshed ${updated} existing lines and added ${addedLines.length} newly eligible lines from current sources; saved adjustments and line IDs retained.`);
+   return {runId,updated:updated+addedLines.length,added:addedLines.length};
   });
  }
  async function detail(org,user,runId,{useCurrentBankDetails=false,reviewExport=false}={}) {
