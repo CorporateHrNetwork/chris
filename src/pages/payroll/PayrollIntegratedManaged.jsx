@@ -295,6 +295,7 @@ function ExecuteIntegrated() {
       {message && <div style={infoStyle}>{message}</div>}
 
       <Panel title="Payroll Runs">
+        <p style={controlNote}>Draft and Submitted payroll affect Net Pay preview only. After reopening an approved run for correction, payroll must be recalculated, submitted and approved again before payout.</p>
         <DataTable loading={loading} columns={["Period", "Status", "Statutory", "Employees", "Gross", "Deductions", "Net", "Action"]}>
           {(runs || []).map((run) => (
             <tr key={run.id}>
