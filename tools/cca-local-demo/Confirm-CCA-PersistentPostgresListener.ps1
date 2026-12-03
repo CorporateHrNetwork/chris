@@ -1,8 +1,8 @@
 function Confirm-CcaPersistentPostgresListener {
- param([Parameter(Mandatory)][string]$Cluster,[switch]$AllowAbsent)
+ param([Parameter(Mandatory)][string]$Cluster,[ValidateSet(55451,55454)][int]$Port=55451,[switch]$AllowAbsent)
 
  $listeners=@(Get-NetTCPConnection -State Listen -ErrorAction Stop |
-  Where-Object {$_.LocalPort -eq 55451 -and $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::')})
+  Where-Object {$_.LocalPort -eq $Port -and $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::')})
  if(!$listeners.Count){
   if($AllowAbsent){return $false}
   throw 'CCA_PERSISTENT_POSTGRES_LISTENER_MISSING'

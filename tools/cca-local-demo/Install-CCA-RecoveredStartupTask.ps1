@@ -18,7 +18,7 @@ $p=[Security.Principal.WindowsPrincipal]::new($user)
 if (!$p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'CCA_AUTOSTART_ADMIN_REQUIRED'}
 if (!(Test-Path $script)) {throw 'CCA_AUTOSTART_SCRIPT_MISSING'}
 $metadata=Get-Content (Join-Path $env:LOCALAPPDATA 'CRNETWORK-CCA-ManagedPostgres-Staging\status.json') -Raw | ConvertFrom-Json
-if ($metadata.scope -ne 'FICTIONAL_STAGING_ONLY' -or $metadata.database -ne 'cca_fictional_services' -or $metadata.port -ne 55451) {throw 'CCA_AUTOSTART_SCOPE_INVALID'}
+if ($metadata.scope -ne 'FICTIONAL_STAGING_ONLY' -or $metadata.database -ne 'cca_fictional_services' -or $metadata.port -notin @(55451,55454)) {throw 'CCA_AUTOSTART_SCOPE_INVALID'}
 $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -File "'+$script+'"') -WorkingDirectory $PSScriptRoot
 $trigger=New-ScheduledTaskTrigger -AtStartup
 $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit ([timespan]::Zero) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 2)

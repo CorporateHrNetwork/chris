@@ -19,14 +19,14 @@ function createPersistentStagingPostgres({ password, clientRoot } = {}) {
     throw new Error("CCA_PERSISTENT_POSTGRES_DISABLED");
   }
   const status = JSON.parse(fs.readFileSync(path.join(expected, "status.json"), "utf8"));
-  if (status.scope !== "FICTIONAL_STAGING_ONLY" || status.port !== 55451 ||
+  if (status.scope !== "FICTIONAL_STAGING_ONLY" || ![55451, 55454].includes(status.port) ||
       status.host !== "127.0.0.1" || status.database !== "cca_fictional_services" ||
       status.role !== "cca_staging_reader") {
     throw new Error("CCA_PERSISTENT_POSTGRES_SCOPE_INVALID");
   }
   const { Pool } = require(path.join(expectedClient, "pg"));
   const pool = new Pool({
-    host: "127.0.0.1", port: 55451, user: "cca_staging_reader",
+    host: "127.0.0.1", port: status.port, user: "cca_staging_reader",
     database: "cca_fictional_services", password, ssl: false,
     max: 2, connectionTimeoutMillis: 3000, statement_timeout: 3000,
     idleTimeoutMillis: 15000, allowExitOnIdle: true,
@@ -45,7 +45,7 @@ function createPersistentStagingPostgres({ password, clientRoot } = {}) {
         if (result.rows.length !== 1 ||
             result.rows[0].role !== "cca_staging_reader" ||
             result.rows[0].database !== "cca_fictional_services" ||
-            result.rows[0].port !== 55451 ||
+            result.rows[0].port !== status.port ||
             result.rows[0].superuser !== false ||
             result.rows[0].bypass !== false) {
           throw new Error("CCA_PERSISTENT_POSTGRES_IDENTITY_INVALID");

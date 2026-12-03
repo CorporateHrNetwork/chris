@@ -27,8 +27,9 @@ try {
  $task=Get-ScheduledTask -TaskName 'CRNETWORK-CCA-ManagedPostgres-Backup' -ErrorAction Stop
  $actionOk=@($task.Actions | Where-Object {
   $_.Execute -match '(?i)powershell(\.exe)?$' -and
-  $_.Arguments -like '*Backup-CCA-PersistentPostgres-Staging.ps1*' -and
-  $_.Arguments -like '*-UploadOffsite*'
+  ($_.Arguments -like '*Backup-CCA-PersistentPostgres-Scheduled.ps1*' -or
+   ($_.Arguments -like '*Backup-CCA-PersistentPostgres-Staging.ps1*' -and
+    $_.Arguments -like '*-UploadOffsite*'))
  }).Count -eq 1
  $dailyOk=@($task.Triggers | Where-Object {
   $_.CimClass.CimClassName -eq 'MSFT_TaskDailyTrigger' -and $_.Enabled
@@ -43,12 +44,16 @@ if(!(Test-Path $statusFile)){
 }else{
  $meta=Get-Content $statusFile -Raw|ConvertFrom-Json
  if($meta.scope -ne 'FICTIONAL_STAGING_ONLY' -or
-    $meta.host -ne '127.0.0.1' -or $meta.port -ne 55451 -or
+    $meta.host -ne '127.0.0.1' -or $meta.port -notin @(55451,55454) -or
     $meta.database -ne 'cca_fictional_services'){
    $issues.Add('PERSISTENT_POSTGRES_SCOPE_INVALID')
  }
  try{
-  & $pgReady -h 127.0.0.1 -p 55451 -t 3 | Out-Null
+  if($issues.Contains('PERSISTENT_POSTGRES_SCOPE_INVALID')){throw 'PERSISTENT_POSTGRES_SCOPE_INVALID'}
+  $port=[int]$meta.port
+  . (Join-Path $PSScriptRoot 'Confirm-CCA-PersistentPostgresListener.ps1')
+  [void](Confirm-CcaPersistentPostgresListener (Join-Path $root 'cluster') -Port $port)
+  & $pgReady -h 127.0.0.1 -p $port -t 3 | Out-Null
   $pgHealthy=($LASTEXITCODE -eq 0)
  }catch{}
  if(!$pgHealthy){$issues.Add('PERSISTENT_POSTGRES_NOT_READY')}
