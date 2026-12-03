@@ -47,3 +47,10 @@ test("capture inventory runs in consistent READ ONLY transaction and returns met
 test("reconciliation rejects mislabeled evidence",()=>{
  assert.throws(()=>compareInventories(evidence("source"),evidence("source")),/ZERMATT_INVENTORY_SCOPE_INVALID/);
 });
+
+test("empty or duplicate evidence cannot reconcile even when both files agree",()=>{
+ for(const tableCounts of [[], [{table:"public.employees",rows:"1"},{table:"public.employees",rows:"1"}]]){
+  const result=compareInventories(evidence("source",{tableCounts}),evidence("target",{tableCounts}));
+  assert.deepEqual(result,{status:"BLOCKED",issues:["TABLE_INVENTORY_INCOMPLETE"]});
+ }
+});

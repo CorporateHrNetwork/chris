@@ -73,6 +73,14 @@ function compareInventories(source,target){
  if(source?.label!=="source" || target?.label!=="target" ||
     source.schemaVersion!==1 || target.schemaVersion!==1)
   throw Error("ZERMATT_INVENTORY_SCOPE_INVALID");
+ for(const evidence of [source,target]){
+  if(!Array.isArray(evidence.tableCounts) || !evidence.tableCounts.length ||
+     evidence.tableCounts.some(row=>typeof row?.table!=="string" ||
+      !/^public\.[A-Za-z_][A-Za-z0-9_]*$/.test(row.table) ||
+      typeof row.rows!=="string" || !/^\d+$/.test(row.rows)) ||
+     new Set(evidence.tableCounts.map(row=>row.table)).size!==evidence.tableCounts.length)
+   return {status:"BLOCKED",issues:["TABLE_INVENTORY_INCOMPLETE"]};
+ }
  const issues=[];
  if(source.versionMajor!==17 || target.versionMajor!==17)issues.push("POSTGRES_17_REQUIRED");
  const a=new Map(source.tableCounts.map(x=>[x.table,x.rows]));
