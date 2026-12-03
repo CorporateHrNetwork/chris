@@ -34,3 +34,10 @@ test("stale evidence and unknown states fail closed",()=>{
  assert.throws(()=>build(report(),{now:new Date("2026-11-21T08:00:00")}),/STALE/);
  assert.throws(()=>build(report(["SUSPICIOUS","FAILED"]),{now:fixed}),/UNKNOWN_STATUS/);
 });
+
+test("successful jobs completed after the window emit a warning",()=>{
+ const alert=build(report(["LATE_EXECUTION","EXECUTED_SUCCESSFULLY"]),{now:fixed});
+ assert.equal(alert.decision,"ALERT");
+ assert.equal(alert.severity,"warning");
+ assert.deepEqual(alert.issues.map(issue=>issue.status),["LATE_EXECUTION"]);
+});

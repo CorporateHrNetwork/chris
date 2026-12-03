@@ -1,0 +1,110 @@
+"use strict";
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { PERMISSIONS } = require("../src/cca/controlPlanePolicy");
+const { SERVICES } = require("../src/cca/serviceCataloguePolicy");
+const { createCommercialSandbox } = require("../src/cca/commercialSandbox");
+
+function actor(principalId, tenantId, ...grants) {
+  return {
+    accepted: true, platformIdentityVerified: true, platformScope: "CCA", principalId,
+    platformGrants: grants, tenantGrants: { [tenantId]: grants },
+  };
+}
+const tenant = "demo-chris";
+const manager = actor("manager", tenant, PERMISSIONS.LIFECYCLE_MANAGE, PERMISSIONS.LIFECYCLE_READ);
+const approver = actor("approver", tenant, PERMISSIONS.APPROVALS_GRANT);
+const billing = actor("billing", tenant, PERMISSIONS.BILLING_MANAGE, PERMISSIONS.BILLING_READ, PERMISSIONS.LIFECYCLE_READ);
+const auditor = actor("auditor", tenant, PERMISSIONS.AUDIT_READ);
+
+test("CHRiS is the first-party sandbox tenant and all eight services provision using simulation", () => {
+  assert.throws(() => createCommercialSandbox({ mode: "production" }), /SANDBOX_REQUIRED/);
+  const sandbox = createCommercialSandbox({ mode: "FICTIONAL" });
+  assert.equal(sandbox.customerDashboard(manager, tenant).tenant.firstParty, true);
+  for (const [index, code] of Object.keys(SERVICES).entries()) {
+    const key = "order-key-" + index;
+    const request = sandbox.requestSubscription(manager, tenant, code, key);
+    assert.deepEqual(sandbox.requestSubscription(manager, tenant, code, key), request);
+    const approved = sandbox.approveSubscription(approver, tenant, key);
+    assert.equal(approved.state, "SIMULATED_ACTIVE");
+    assert.match(approved.simulatedResourceId, /^demo-/);
+    assert.deepEqual(sandbox.approveSubscription(approver, tenant, key), approved);
+    const invoice = sandbox.issueInvoice(billing, tenant, approved.id, "2026-12");
+    assert.equal(invoice.payable, false);
+    assert.deepEqual(sandbox.issueInvoice(billing, tenant, approved.id, "2026-12"), invoice);
+  }
+  assert.equal(sandbox.customerDashboard(billing, tenant).invoices.length, 8);
+  assert.equal(sandbox.customerDashboard(manager, tenant).invoices.length, 0);
+  assert.equal(sandbox.administrativeActivity(auditor, tenant).length, 24);
+});
+
+test("fictional onboarding and billing enforce tenant scope and independent approval", () => {
+  const sandbox = createCommercialSandbox({ mode: "FICTIONAL" });
+  const other = "demo-cedar";
+  const cedar = actor("cedar", other, PERMISSIONS.LIFECYCLE_MANAGE, PERMISSIONS.LIFECYCLE_READ,
+    PERMISSIONS.APPROVALS_GRANT, PERMISSIONS.BILLING_MANAGE, PERMISSIONS.AUDIT_READ);
+  assert.equal(sandbox.registerTenant(cedar, other).firstParty, false);
+  assert.throws(() => sandbox.registerTenant(cedar, "live-tenant"), /FICTIONAL_TENANT_REQUIRED/);
+  const key = "same-order";
+  sandbox.requestSubscription(manager, tenant, "DNS_MANAGEMENT", key);
+  sandbox.requestSubscription(cedar, other, "MONITORING_SUPPORT", key);
+  assert.throws(() => sandbox.requestSubscription(cedar, other, "SSL_TLS_CERTIFICATE", key), /KEY_CONFLICT/);
+  assert.throws(() => sandbox.approveSubscription(cedar, other, key), /INDEPENDENT_APPROVAL/);
+  const service = sandbox.approveSubscription(approver, tenant, key);
+  assert.throws(() => sandbox.issueInvoice(cedar, other, service.id, "2026-12"), /INVOICE_INVALID/);
+  assert.throws(() => sandbox.customerDashboard(cedar, tenant), /SCOPE_DENIED/);
+  assert.throws(() => sandbox.administrativeActivity(cedar, tenant), /SCOPE_DENIED/);
+});
+
+test("loopback sandbox serves the commercial dashboard and rejects untrusted writes", async t => {
+  const { createServer } = require("../../tools/cca-local-demo/server");
+  const server = createServer();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const root = "http://127.0.0.1:" + server.address().port;
+  const action = (body, origin = root) => fetch(root + "/api/commercial", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ tenantId: tenant, ...body }),
+  });
+  assert.equal((await fetch(root + "/commercial")).status, 200);
+  assert.equal((await action({ action: "ONBOARD" }, "https://untrusted.example")).status, 403);
+  const requestKey = "dashboard-order";
+  assert.equal((await action({ action: "REQUEST", serviceCode: "BACKUP_RECOVERY", requestKey })).status, 200);
+  const pending = await (await fetch(root + "/api/commercial?tenant=" + tenant)).json();
+  assert.equal(pending.customer.pendingRequests[0].requestKey, requestKey);
+  const approved = await (await action({ action: "APPROVE", requestKey })).json();
+  assert.equal(approved.data.state, "SIMULATED_ACTIVE");
+  for (const health of ["UNAVAILABLE", "UNAVAILABLE", "HEALTHY"]) {
+    assert.equal((await action({ action: "HEALTH", subscriptionId: approved.data.id, health })).status, 200);
+  }
+  assert.equal((await action({ action: "INVOICE", subscriptionId: approved.data.id, period: "2026-12" })).status, 200);
+  const backup = await (await action({ action: "BACKUP", subscriptionId: approved.data.id })).json();
+  assert.equal(backup.data.verified, false);
+  assert.equal((await action({ action: "RESTORE", tenantId: "demo-cedar", backupId: backup.data.id })).status, 400);
+  const restore = await (await action({ action: "RESTORE", backupId: backup.data.id })).json();
+  assert.equal(restore.data.verified, true);
+  const dashboard = await (await fetch(root + "/api/commercial?tenant=" + tenant)).json();
+  assert.equal(dashboard.customer.pendingRequests.length, 0);
+  assert.equal(dashboard.customer.services[0].health, "HEALTHY");
+  assert.equal(dashboard.customer.invoices[0].payable, false);
+  assert.equal(dashboard.customer.recoveryExercises[0].verified, true);
+  assert.equal(dashboard.activity.filter(event => event.action === "SIMULATED_UNAVAILABLE").length, 1);
+  const unrelated = await (await fetch(root + "/api/commercial?tenant=demo-cedar")).json();
+  assert.equal(unrelated.code, "CCA_FICTIONAL_TENANT_NOT_ENROLLED");
+});
+
+test("managed PostgreSQL suspension, restoration and decommission enforce lifecycle approvals", () => {
+  const sandbox = createCommercialSandbox({ mode: "FICTIONAL" });
+  const order = sandbox.requestSubscription(manager, tenant, "MANAGED_POSTGRESQL", "postgres-lifecycle");
+  sandbox.approveSubscription(approver, tenant, "postgres-lifecycle");
+  const move = (actor, action) => sandbox.changeServiceState(actor, tenant, order.id, action);
+  assert.throws(() => move(manager, "SUSPEND"), /SCOPE_DENIED/);
+  assert.throws(() => move(approver, "DECOMMISSION"), /LIFECYCLE_INVALID/);
+  assert.equal(move(approver, "SUSPEND").state, "SIMULATED_SUSPENDED");
+  assert.throws(() => sandbox.issueInvoice(billing, tenant, order.id, "2026-12"), /INVOICE_INVALID/);
+  assert.equal(move(approver, "RESTORE_SERVICE").state, "SIMULATED_ACTIVE");
+  assert.equal(move(approver, "SUSPEND").state, "SIMULATED_SUSPENDED");
+  assert.equal(move(approver, "DECOMMISSION").state, "SIMULATED_DECOMMISSIONED");
+  assert.throws(() => move(approver, "RESTORE_SERVICE"), /LIFECYCLE_INVALID/);
+  assert.equal(sandbox.administrativeActivity(auditor, tenant).length, 6);
+});

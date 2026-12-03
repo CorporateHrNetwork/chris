@@ -1,7 +1,7 @@
 "use strict";
 // Private CCA fictional staging. Alert decisions only; never sends network requests.
 // A separately approved dispatcher may consume the returned sanitized payload.
-const ALLOWED = new Set(["MISCONFIGURED","FAILED","MISSED","TASK_UNAVAILABLE"]);
+const ALLOWED = new Set(["MISCONFIGURED","FAILED","MISSED","TASK_UNAVAILABLE","LATE_EXECUTION"]);
 const TASKS = new Set([
   "CRNETWORK-CCA-ManagedPostgres-Backup",
   "CRNETWORK-CCA-ManagedPostgres-Health-Audit"

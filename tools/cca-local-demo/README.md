@@ -81,3 +81,18 @@ triggers and principals. Backup and audit receive execution limits of 25 and
 5 minutes. Start and verify the managed cluster before running backup and audit,
 then run a separate isolated restore from the fresh offsite archive. Verify the
 unrelated CCA staging jobs retain their existing settings and results.
+
+### Commercial infrastructure sandbox
+
+Run `node tools/cca-local-demo/server.js` from the repository and open
+`/commercial` on its reported loopback URL. CHRiS is the first-party fixture.
+Register the fictional Cedar tenant to exercise the customer workflow.
+Request a priced subscription, use the independent-approval simulation,
+then inspect the customer dashboard, invoice, service health and audit trail.
+Managed PostgreSQL and the other catalogue entries can be suspended,
+reactivated and decommissioned in the simulation. A backup subscription also
+supports an encrypted fictional recovery exercise.
+
+Browser roles on this localhost demo are selected by the server for each
+exercise. Commercial state is in memory and clears on restart. No provider,
+payments, production connections or public routes are enabled by this demo.
