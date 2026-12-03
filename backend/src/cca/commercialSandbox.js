@@ -29,6 +29,7 @@ function createCommercialSandbox({ mode, now = () => new Date() } = {}) {
   const invoices = new Map();
   const events = [];
   const health = new Map();
+  const identities = new Map();
   const recoveryKey = randomBytes(32);
   const backups = new Map();
 
@@ -58,6 +59,36 @@ function createCommercialSandbox({ mode, now = () => new Date() } = {}) {
         record(actor, tenantId, "FICTIONAL_TENANT_REGISTERED", tenantId);
       }
       return structuredClone(tenants.get(tenantId));
+    },
+
+    inviteCustomer(actor, tenantId, alias) {
+      authorize(actor, tenantId, PERMISSIONS.LIFECYCLE_MANAGE);
+      requireTenant(tenantId);
+      if (typeof alias !== "string" || !/^demo-[a-z0-9-]{2,32}$/.test(alias)) {
+        throw Error("CCA_FICTIONAL_IDENTITY_REQUIRED");
+      }
+      const key = JSON.stringify([tenantId, alias]);
+      if (!identities.has(key)) {
+        const identity = { id: randomUUID(), tenantId, alias, createdBy: actor.principalId, state: "SIMULATED_INVITED" };
+        identities.set(key, identity);
+        record(actor, tenantId, "SIMULATED_IDENTITY_INVITED", identity.id);
+      }
+      const { createdBy, ...identity } = identities.get(key);
+      return structuredClone(identity);
+    },
+
+    changeCustomerAccess(actor, tenantId, alias, action) {
+      authorize(actor, tenantId, PERMISSIONS.APPROVALS_GRANT);
+      const identity = identities.get(JSON.stringify([tenantId, alias]));
+      if (!identity || identity.createdBy === actor.principalId) throw Error("CCA_INDEPENDENT_APPROVAL_REQUIRED");
+      const next = action === "CONFIRM_FICTIONAL_MFA" && identity.state === "SIMULATED_INVITED"
+        ? "SIMULATED_ACTIVE" : action === "REVOKE_CUSTOMER" && identity.state === "SIMULATED_ACTIVE"
+          ? "SIMULATED_REVOKED" : null;
+      if (!next) throw Error("CCA_FICTIONAL_IDENTITY_TRANSITION_INVALID");
+      identity.state = next;
+      record(actor, tenantId, action, identity.id);
+      const { createdBy, ...result } = identity;
+      return structuredClone(result);
     },
 
     requestSubscription(actor, tenantId, serviceCode, requestKey) {
@@ -197,6 +228,9 @@ function createCommercialSandbox({ mode, now = () => new Date() } = {}) {
       const visibleInvoices = canAccessTenantCase(actor, PERMISSIONS.BILLING_READ, tenantId);
       return structuredClone({
         mode: "FICTIONAL", tenant: tenants.get(tenantId),
+        identities: [...identities.values()]
+          .filter(item => item.tenantId === tenantId)
+          .map(({ id, alias, state }) => ({ id, alias, state })),
         pendingRequests: [...requests.values()]
           .filter(item => item.tenantId === tenantId && item.state === "AWAITING_APPROVAL")
           .map(({ id, serviceCode, requestKey }) => ({ id, serviceCode, requestKey })),

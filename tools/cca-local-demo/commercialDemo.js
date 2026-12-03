@@ -26,10 +26,16 @@ function createCommercialDemo() {
         activity: sandbox.administrativeActivity(auditor, tenantId),
       };
     },
-    act({ action, tenantId, serviceCode, requestKey, subscriptionId, period, health, backupId } = {}) {
+    act({ action, tenantId, serviceCode, requestKey, subscriptionId, period, health, backupId, alias } = {}) {
       switch (action) {
         case "ONBOARD":
           return sandbox.registerTenant(role("fictional-manager", tenantId, P.LIFECYCLE_MANAGE), tenantId);
+        case "INVITE_CUSTOMER":
+          return sandbox.inviteCustomer(role("fictional-manager", tenantId, P.LIFECYCLE_MANAGE), tenantId, alias);
+        case "CONFIRM_FICTIONAL_MFA":
+        case "REVOKE_CUSTOMER":
+          return sandbox.changeCustomerAccess(role("fictional-approver", tenantId, P.APPROVALS_GRANT),
+            tenantId, alias, action);
         case "REQUEST":
           return sandbox.requestSubscription(role("fictional-manager", tenantId, P.LIFECYCLE_MANAGE),
             tenantId, serviceCode, requestKey);

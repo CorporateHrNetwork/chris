@@ -15,6 +15,11 @@ table{width:100%;text-align:left;border-collapse:collapse}td,th{padding:9px;bord
 <label for="plan">Service</label><select id="plan" required></select>
 <button type="submit">Request subscription</button><button id="approve" type="button" disabled>Simulate independent approval</button>
 </form><p id="order-state"></p><ol id="activity"></ol></div>
+<div class="panel"><h2>Fictional customer identities</h2>
+<form id="identity-form" class="controls"><label for="alias">Fictional alias</label>
+<input id="alias" required pattern="demo-[a-z0-9\-]{2,32}" placeholder="demo-operator">
+<button type="submit">Simulate invitation</button></form>
+<ul id="identities"></ul></div>
 <div class="panel"><h2>Customer service dashboard</h2><div class="scroll"><table><thead><tr><th>Service</th><th>Resource status</th><th>Health</th><th>Billing and monitoring</th></tr></thead><tbody id="services"></tbody></table></div>
 <label for="period">Invoice period</label> <input id="period" type="month">
 <ul id="invoices"></ul><h3>Recovery exercises</h3><ul id="recovery"></ul></div>

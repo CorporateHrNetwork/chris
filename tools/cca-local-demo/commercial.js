@@ -46,6 +46,21 @@ async function refresh() {
     option.value = plan.code;
     return option;
   }));
+  ui.identities.replaceChildren(...state.customer.identities.map(identity => {
+    const row = el("li", identity.alias + " • " + identity.state);
+    const action = identity.state === "SIMULATED_INVITED" ? "CONFIRM_FICTIONAL_MFA"
+      : identity.state === "SIMULATED_ACTIVE" ? "REVOKE_CUSTOMER" : null;
+    if (action) {
+      const button = el("button", action === "CONFIRM_FICTIONAL_MFA" ? "Simulate MFA approval" : "Simulate revocation");
+      button.type = "button";
+      button.addEventListener("click", () => run(async () => {
+        await act(action, { alias: identity.alias }, tenantId);
+        await refresh();
+      }));
+      row.append(" ", button);
+    }
+    return row;
+  }));
   ui.activity.replaceChildren(...state.activity.map(event => el("li", event.action.replaceAll("_", " "))));
   ui.services.replaceChildren(...state.customer.services.map(service => {
     const row = el("tr", "");
@@ -117,6 +132,7 @@ async function run(operation) {
 }
 ui.tenant.addEventListener("change", () => {
   ui.activity.replaceChildren();
+  ui.identities.replaceChildren();
   ui.services.replaceChildren();
   ui.invoices.replaceChildren();
   ui.recovery.replaceChildren();
@@ -124,6 +140,14 @@ ui.tenant.addEventListener("change", () => {
   run(refresh);
 });
 ui.onboard.addEventListener("click", () => run(async () => { await act("ONBOARD"); await refresh(); }));
+ui["identity-form"].addEventListener("submit", event => {
+  event.preventDefault();
+  run(async () => {
+    await act("INVITE_CUSTOMER", { alias: ui.alias.value });
+    ui.alias.value = "";
+    await refresh();
+  });
+});
 ui.order.addEventListener("submit", event => {
   event.preventDefault();
   run(async () => {

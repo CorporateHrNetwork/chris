@@ -108,3 +108,19 @@ test("managed PostgreSQL suspension, restoration and decommission enforce lifecy
   assert.throws(() => move(approver, "RESTORE_SERVICE"), /LIFECYCLE_INVALID/);
   assert.equal(sandbox.administrativeActivity(auditor, tenant).length, 6);
 });
+
+test("fictional customer identity needs independent approval and cannot be reactivated after revocation", () => {
+  const sandbox = createCommercialSandbox({ mode: "FICTIONAL" });
+  const alias = "demo-customer-user";
+  const invite = sandbox.inviteCustomer(manager, tenant, alias);
+  assert.equal(invite.state, "SIMULATED_INVITED");
+  assert.deepEqual(sandbox.inviteCustomer(manager, tenant, alias), invite);
+  const conflicted = actor("manager", tenant, PERMISSIONS.APPROVALS_GRANT);
+  assert.throws(() => sandbox.changeCustomerAccess(conflicted, tenant, alias, "CONFIRM_FICTIONAL_MFA"), /INDEPENDENT_APPROVAL/);
+  assert.throws(() => sandbox.changeCustomerAccess(approver, tenant, alias, "REVOKE_CUSTOMER"), /TRANSITION_INVALID/);
+  assert.equal(sandbox.changeCustomerAccess(approver, tenant, alias, "CONFIRM_FICTIONAL_MFA").state, "SIMULATED_ACTIVE");
+  assert.equal(sandbox.changeCustomerAccess(approver, tenant, alias, "REVOKE_CUSTOMER").state, "SIMULATED_REVOKED");
+  assert.throws(() => sandbox.changeCustomerAccess(approver, tenant, alias, "CONFIRM_FICTIONAL_MFA"), /TRANSITION_INVALID/);
+  assert.equal(sandbox.customerDashboard(manager, tenant).identities[0].id, invite.id);
+  assert.equal(sandbox.administrativeActivity(auditor, tenant).length, 3);
+});
