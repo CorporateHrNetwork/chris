@@ -37,7 +37,7 @@ router.post("/login", async (req, res) => {
     const password = req.body?.password;
     const organizationSlug = String(req.body?.organizationSlug || "").trim().toLowerCase();
 
-    if (!email || !password || !organizationSlug) {
+    if (!email || typeof password !== "string" || !password || !organizationSlug) {
       return invalidCredentials(res);
     }
 
@@ -56,7 +56,11 @@ router.post("/login", async (req, res) => {
         email: { equals: email, mode: "insensitive" },
         isActive: true,
       },
-      include: {
+      select: {
+        id: true,
+        email: true,
+        essPasswordHash: true,
+        passwordHash: true,
         employee: {
           select: {
             id: true,
@@ -72,7 +76,7 @@ router.post("/login", async (req, res) => {
       },
     });
 
-    if (!user) {
+    if (!user || !await bcrypt.compare(password, user.essPasswordHash || user.passwordHash)) {
       return invalidCredentials(res);
     }
 
@@ -92,11 +96,12 @@ router.post("/login", async (req, res) => {
       }
 
       const linkedEmployee = matches[0];
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const linked = await prisma.$transaction(async (tx) => {
+        const result = await tx.user.updateMany({
+          where: { id: user.id, organizationId: organization.id, isActive: true, employeeId: null },
           data: { employeeId: linkedEmployee.id },
         });
+        if (result.count !== 1) return false;
         await tx.organizationAudit.create({
           data: {
             organizationId: organization.id,
@@ -112,17 +117,14 @@ router.post("/login", async (req, res) => {
             reason: "ESS login reconciled an active CHRiS account to a unique active employee with the same work email.",
           },
         });
+        return true;
       });
 
+      if (!linked) return invalidCredentials(res);
       user.employee = linkedEmployee;
     }
 
     if (!ESS_EMPLOYEE_STATUSES.has(user.employee.status)) {
-      return invalidCredentials(res);
-    }
-
-    const passwordMatches = await bcrypt.compare(password, user.essPasswordHash || user.passwordHash);
-    if (!passwordMatches) {
       return invalidCredentials(res);
     }
 
