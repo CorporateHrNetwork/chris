@@ -14,7 +14,7 @@ function Update-CcaManagedStatus([string]$StatusPath,[int]$Port,[bool]$RecordRes
  }
  $path=[IO.Path]::GetFullPath($target.FullName)
  $directory=[IO.Path]::GetDirectoryName($path)
- $status=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+ $status=Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
  if($status.scope -ne 'FICTIONAL_STAGING_ONLY' -or $status.host -ne '127.0.0.1' -or
     $status.database -ne 'cca_fictional_services' -or $status.port -notin @(55451,55454) -or
     $Port -ne 55454){throw 'CCA_STATUS_SCOPE_INVALID'}
