@@ -25,7 +25,17 @@ function createCcaHostedApp({ database, resolveOperatorSession } = {}) {
       typeof resolveOperatorSession !== "function") {
     throw new Error("CCA_HOSTED_APP_VERIFIED_DEPENDENCIES_REQUIRED");
   }
-  let ready = false;
+  let running = false;
+  let readinessProbe;
+  function verifyDatabaseReadiness() {
+    if (!readinessProbe) {
+      readinessProbe = Promise.resolve()
+        .then(() => database.verify())
+        .then(result => result === true, () => false)
+        .finally(() => { readinessProbe = undefined; });
+    }
+    return readinessProbe;
+  }
   const server = http.createServer({
     requestTimeout: 10000, headersTimeout: 5000,
     maxHeaderSize: 8192,
@@ -38,6 +48,7 @@ function createCcaHostedApp({ database, resolveOperatorSession } = {}) {
       return json(res, 200, {ok:true, service:"CCA", status:"alive"});
     }
     if (url.pathname === "/health/ready") {
+      const ready = running && await verifyDatabaseReadiness() && running;
       return json(res, ready ? 200 : 503, {ok:ready, service:"CCA",
         status:ready ? "ready" : "not_ready"});
     }
@@ -45,7 +56,7 @@ function createCcaHostedApp({ database, resolveOperatorSession } = {}) {
     if (!catalogueRequest && url.pathname !== "/api/cca/service-requests") {
       return json(res, 404, {ok:false, code:"NOT_FOUND"});
     }
-    if (!ready) return json(res, 503, {ok:false, code:"CCA_NOT_READY"});
+    if (!running) return json(res, 503, {ok:false, code:"CCA_NOT_READY"});
     if ([...url.searchParams].length || req.headers["x-tenant-id"] ||
         req.headers["x-user-id"] || req.headers["x-cca-user"]) {
       return json(res, 400, {ok:false, code:"CCA_CLIENT_SCOPE_DENIED"});
@@ -91,11 +102,11 @@ function createCcaHostedApp({ database, resolveOperatorSession } = {}) {
         server.once("listening", onListening);
         server.listen(port, host);
       });
-      ready = true;
+      running = true;
       return server.address();
     },
     async stop() {
-      ready = false;
+      running = false;
       if (server.listening) await new Promise(resolve => server.close(resolve));
       if (typeof database.close === "function") await database.close();
     },

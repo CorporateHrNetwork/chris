@@ -45,7 +45,7 @@ function buildCcaHostedPostgresOptions(env = process.env) {
     host, port, database: name, user, password,
     ssl: Object.freeze({ rejectUnauthorized: true, ca }),
     max: 5, connectionTimeoutMillis: 5000,
-    idleTimeoutMillis: 15000, statement_timeout: 5000,
+    idleTimeoutMillis: 15000, statement_timeout: 5000, query_timeout: 6000,
     application_name: "crnetwork_cca_hosted_reader"
   });
 }

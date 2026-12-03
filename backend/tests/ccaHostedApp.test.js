@@ -12,7 +12,7 @@ const context=Object.freeze({
 function makeApp({verified=true,session=null,readerError=false}={}) {
  const calls=[];
  const db={
-  verify:async()=>verified,
+  verify:typeof verified === "function" ? verified : async()=>verified,
   reader:{listServiceRequests:async opts=>{
    calls.push(opts);
    if(readerError)throw Error("PRIVATE_SQL_SECRET");
@@ -102,6 +102,28 @@ test("CCA private catalogue returns request-only services to verified tenant ope
       assert.equal(service.renewalAutomated, false);
     }
     assert.deepEqual(calls, []);
+  } finally {
+    await app.stop();
+  }
+});
+
+test("CCA readiness detects database outages and recovers without changing liveness", async () => {
+  let databaseAvailable = true;
+  const { app } = makeApp({ verified: async () => {
+    if (!databaseAvailable) throw new Error("PRIVATE_DATABASE_DETAIL");
+    return true;
+  }});
+  try {
+    const { port } = await app.start();
+    const get = path => fetch(`http://127.0.0.1:${port}${path}`);
+    assert.equal((await get("/health/ready")).status, 200);
+    databaseAvailable = false;
+    assert.equal((await get("/health/live")).status, 200);
+    const unavailable = await get("/health/ready");
+    assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), { ok: false, service: "CCA", status: "not_ready" });
+    databaseAvailable = true;
+    assert.equal((await get("/health/ready")).status, 200);
   } finally {
     await app.stop();
   }
