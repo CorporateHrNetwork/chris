@@ -6,16 +6,18 @@ $webRoot = Join-Path $env:LOCALAPPDATA 'CRNetwork-CCA-Stage4D-Recovered'
 $launcher = Join-Path $PSScriptRoot 'Start-CCA-Staging.ps1'
 $pgCtl = 'C:\Program Files\PostgreSQL\16\bin\pg_ctl.exe'
 $pgReady = 'C:\Program Files\PostgreSQL\16\bin\pg_isready.exe'
+. (Join-Path $PSScriptRoot 'Confirm-CCA-PersistentPostgresListener.ps1')
+$cluster = Join-Path $root 'cluster'
 if (!(Test-Path $metaPath) -or !(Test-Path $launcher) -or !(Test-Path $pgCtl)) {throw 'CCA_AUTOSTART_PREREQUISITES_MISSING'}
 $m = Get-Content $metaPath -Raw | ConvertFrom-Json
 if ($m.scope -ne 'FICTIONAL_STAGING_ONLY' -or $m.database -ne 'cca_fictional_services' -or $m.host -ne '127.0.0.1' -or $m.port -ne 55451) {throw 'CCA_AUTOSTART_SCOPE_INVALID'}
-& $pgReady -h 127.0.0.1 -p 55451 -t 3 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-  & $pgCtl -D (Join-Path $root 'cluster') -l (Join-Path $root 'postgres.log') -o '-p 55451 -h 127.0.0.1' -w start
+if (!(Confirm-CcaPersistentPostgresListener $cluster -AllowAbsent)) {
+  & $pgCtl -D $cluster -l (Join-Path $root 'postgres.log') -o '-p 55451 -h 127.0.0.1' -w start
   if ($LASTEXITCODE -ne 0) {throw 'CCA_AUTOSTART_POSTGRES_FAILED'}
 }
 & $pgReady -h 127.0.0.1 -p 55451 -t 3 | Out-Null
 if ($LASTEXITCODE -ne 0) {throw 'CCA_AUTOSTART_POSTGRES_NOT_READY'}
+[void](Confirm-CcaPersistentPostgresListener $cluster)
 try {
   $w = Invoke-WebRequest 'http://127.0.0.2:4184/' -UseBasicParsing -TimeoutSec 3
   if ($w.StatusCode -eq 200) { Write-Output 'PASS: CCA staging web already online'; exit 0 }

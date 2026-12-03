@@ -23,12 +23,16 @@ if(!(Test-Path (Join-Path $root 'status.json')) -or !(Test-Path $dpapiPath) -or
    !(Test-Path $cert) -or !(Test-Path $openssl)) {throw 'CCA_BACKUP_PREREQUISITE_MISSING'}
 $status=Get-Content (Join-Path $root 'status.json') -Raw | ConvertFrom-Json
 if($status.scope -ne 'FICTIONAL_STAGING_ONLY' -or $status.database -ne 'cca_fictional_services' -or
-   $status.port -ne 55451) { throw 'CCA_BACKUP_SCOPE_INVALID' }
+   $status.host -ne '127.0.0.1' -or $status.port -ne 55451) { throw 'CCA_BACKUP_SCOPE_INVALID' }
+. (Join-Path $PSScriptRoot 'Confirm-CCA-PersistentPostgresListener.ps1')
+[void](Confirm-CcaPersistentPostgresListener (Join-Path $root 'cluster'))
 if(!(Test-Path $store)){New-Item -ItemType Directory -Path $store -Force | Out-Null}
 New-Item -ItemType Directory -Path $working -Force | Out-Null
 $blob=[IO.File]::ReadAllBytes($dpapiPath)
 $plain=[Security.Cryptography.ProtectedData]::Unprotect($blob,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)
 $env:PGHOST='127.0.0.1';$env:PGPORT='55451';$env:PGUSER='cca_staging_admin'
+$previousConnectTimeout=$env:PGCONNECT_TIMEOUT
+$env:PGCONNECT_TIMEOUT='8'
 $env:PGPASSWORD=[Text.Encoding]::UTF8.GetString($plain)
 try {
  & (Join-Path $pgBin 'pg_dump.exe') -w -Fc -d cca_fictional_services -f $plaintext
@@ -74,5 +78,7 @@ try {
 }finally{
  [Array]::Clear($plain,0,$plain.Length)
  Remove-Item Env:PGPASSWORD,Env:PGUSER,Env:PGHOST,Env:PGPORT -ErrorAction SilentlyContinue
+ if($null -eq $previousConnectTimeout){Remove-Item Env:PGCONNECT_TIMEOUT -ErrorAction SilentlyContinue}
+ else{$env:PGCONNECT_TIMEOUT=$previousConnectTimeout}
  Remove-Item -LiteralPath $working -Recurse -Force -ErrorAction SilentlyContinue
 }
