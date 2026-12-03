@@ -158,3 +158,72 @@ test("encrypted SQLite state survives restart, retaining approval, invoice, audi
     assert.equal(restarted.administrativeActivity(auditor, tenant).length, 7);
   } finally { store.close(); }
 });
+
+test("commercial store rotates keys and restores an independently encrypted backup", t => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { openCommercialStore } = require("../src/cca/commercialStore");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "cca-commercial-recovery-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, "source");
+  const destination = path.join(root, "backup");
+  const oldKey = "a".repeat(64);
+  const newKey = "b".repeat(64);
+  const backupKey = "c".repeat(64);
+  const store = openCommercialStore({ directory: source, keyHex: oldKey });
+  try {
+    const sandbox = createCommercialSandbox({ mode: "FICTIONAL", store });
+    sandbox.inviteCustomer(manager, tenant, "demo-recovered-user");
+    store.backupTo({ directory: destination, keyHex: backupKey });
+    assert.throws(() => store.backupTo({ directory: destination, keyHex: backupKey }), { code: "EEXIST" });
+    store.rotateKey(newKey);
+    sandbox.inviteCustomer(manager, tenant, "demo-after-backup");
+  } finally {
+    store.close();
+  }
+
+  assert.throws(() => openCommercialStore({ directory: source, keyHex: oldKey }), /AUTHENTICATION_FAILED/);
+  assert.throws(() => openCommercialStore({ directory: destination, keyHex: newKey }), /AUTHENTICATION_FAILED/);
+  const reopened = openCommercialStore({ directory: source, keyHex: newKey });
+  const restored = openCommercialStore({ directory: destination, keyHex: backupKey });
+  try {
+    const live = createCommercialSandbox({ mode: "FICTIONAL", store: reopened });
+    const recovery = createCommercialSandbox({ mode: "FICTIONAL", store: restored });
+    assert.equal(live.customerDashboard(manager, tenant).identities.length, 2);
+    assert.deepEqual(recovery.customerDashboard(manager, tenant).identities.map(row => row.alias), ["demo-recovered-user"]);
+  } finally {
+    reopened.close();
+    restored.close();
+  }
+});
+
+test("fictional provider retries with one request ID and never bills a failed provision", () => {
+  const calls = [];
+  const sandbox = createCommercialSandbox({
+    mode: "FICTIONAL",
+    provider: { provision(input) {
+      assert.equal(input.mode, "FICTIONAL");
+      assert.equal(input.tenantId, tenant);
+      calls.push(input);
+      if (input.attempt === 1 || input.serviceCode === "DNS_MANAGEMENT") {
+        return { status: "RETRYABLE_FAILURE" };
+      }
+      return { status: "PROVISIONED", resourceId: "demo-" + input.requestId };
+    } },
+  });
+  const order = sandbox.requestSubscription(manager, tenant, "MANAGED_POSTGRESQL", "recover-order");
+  const active = sandbox.approveSubscription(approver, tenant, order.requestKey);
+  assert.equal(active.state, "SIMULATED_ACTIVE");
+  assert.deepEqual(calls.map(({ requestId, attempt }) => [requestId, attempt]), [[order.id, 1], [order.id, 2]]);
+  sandbox.approveSubscription(approver, tenant, order.requestKey);
+  assert.equal(calls.length, 2);
+  const doomed = sandbox.requestSubscription(manager, tenant, "DNS_MANAGEMENT", "failed-order");
+  const failed = sandbox.approveSubscription(approver, tenant, doomed.requestKey);
+  assert.equal(failed.state, "SIMULATED_PROVISIONING_FAILED");
+  assert.deepEqual(sandbox.approveSubscription(approver, tenant, doomed.requestKey), failed);
+  assert.equal(calls.length, 5);
+  assert.throws(() => sandbox.issueInvoice(billing, tenant, doomed.id, "2026-12"), /FICTIO.*INVOICE_INVALID/);
+  assert.equal(sandbox.administrativeActivity(auditor, tenant).filter(event =>
+    event.action === "SIMULATED_PROVISIONING_ATTEMPT_FAILED").length, 4);
+});

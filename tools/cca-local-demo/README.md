@@ -105,3 +105,21 @@ encrypted, including the fictional recovery fixture key. A wrong key or
 damaged state fails startup. Windows operators must choose a directory
 with ACLs restricted to their account. This remains the separate loopback
 demo, with server-selected fictional roles and simulated provider actions.
+
+The fictional store API supports `backupTo({ directory, keyHex })` for a
+committed-state snapshot encrypted into a new directory. Use a distinct backup
+key from the authorized local key store. An existing destination is rejected.
+Reopen the backup with its own key for recovery verification. Treat a failed
+backup directory as incomplete until it has been independently reopened and
+verified.
+
+`rotateKey(nextKeyHex)` rewrites the current state atomically. Stop other
+commercial-store users before rotating, retain both keys until the new-key
+reopen succeeds, and update the launch environment before restarting. Keep
+backup keys in custody for as long as their backups are retained. These methods
+are local operator APIs and have no HTTP endpoint.
+
+The fictional provider contract accepts a synchronous `provision` operation
+with a stable request ID. The sandbox retries explicit transient failures up
+to three attempts, audits failures, and rejects billing for failed requests.
+Adapters for real providers require a separate durable worker and approval.

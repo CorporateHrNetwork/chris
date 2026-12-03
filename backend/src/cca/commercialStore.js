@@ -8,10 +8,11 @@ const { serialize, deserialize } = require("node:v8");
 
 const associatedData = Buffer.from("CRNETWORK-CCA-FICTIONAL-COMMERCIAL-V1");
 const maxBytes = 2 * 1024 * 1024;
+const validKey = key => typeof key === "string" && /^[0-9a-f]{64}$/i.test(key);
 
 function openCommercialStore({ directory, keyHex }) {
   if (typeof directory !== "string" || !path.isAbsolute(directory) ||
-      typeof keyHex !== "string" || !/^[0-9a-f]{64}$/i.test(keyHex)) {
+      !validKey(keyHex)) {
     throw Error("CCA_COMMERCIAL_STORE_CONFIGURATION_REQUIRED");
   }
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -50,11 +51,11 @@ function openCommercialStore({ directory, keyHex }) {
         throw Error("CCA_COMMERCIAL_STORE_AUTHENTICATION_FAILED");
       }
     }
-    function encode(state) {
+    function encode(state, encryptionKey = key) {
       const plain = serialize(state);
       if (plain.length > maxBytes) throw Error("CCA_COMMERCIAL_STORE_CAPACITY");
       const iv = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", key, iv);
+      const cipher = createCipheriv("aes-256-gcm", encryptionKey, iv);
       cipher.setAAD(associatedData);
       const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]);
       return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
@@ -72,6 +73,44 @@ function openCommercialStore({ directory, keyHex }) {
         } catch (error) {
           db.exec("ROLLBACK");
           throw error;
+        }
+      },
+      rotateKey(nextKeyHex) {
+        if (!validKey(nextKeyHex)) throw Error("CCA_COMMERCIAL_STORE_CONFIGURATION_REQUIRED");
+        const nextKey = Buffer.from(nextKeyHex, "hex");
+        try {
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            const state = decode(get.get()?.payload);
+            if (state === null) throw Error("CCA_COMMERCIAL_STORE_EMPTY");
+            put.run(encode(state, nextKey));
+            db.exec("COMMIT");
+            nextKey.copy(key);
+          } catch (error) {
+            db.exec("ROLLBACK");
+            throw error;
+          }
+        } finally {
+          nextKey.fill(0);
+        }
+      },
+      backupTo({ directory: destination, keyHex: backupKeyHex }) {
+        if (typeof destination !== "string" || !path.isAbsolute(destination) ||
+            !validKey(backupKeyHex)) throw Error("CCA_COMMERCIAL_STORE_CONFIGURATION_REQUIRED");
+        // A single SELECT reads a committed SQLite snapshot. The destination
+        // is new and its payload is encrypted independently of the source.
+        const state = decode(get.get()?.payload);
+        if (state === null) throw Error("CCA_COMMERCIAL_STORE_EMPTY");
+        fs.mkdirSync(destination, { mode: 0o700 });
+        const backup = openCommercialStore({ directory: destination, keyHex: backupKeyHex });
+        try {
+          backup.transact(true, () => ({ next: state }));
+          backup.transact(false, restored => {
+            if (restored === null) throw Error("CCA_COMMERCIAL_STORE_BACKUP_EMPTY");
+            return {};
+          });
+        } finally {
+          backup.close();
         }
       },
       close() { db.close(); key.fill(0); },

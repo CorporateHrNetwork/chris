@@ -21,8 +21,15 @@ const prices = Object.freeze({
   MONITORING_SUPPORT: 900,
 });
 
-function createCommercialSandbox({ mode, now = () => new Date(), store } = {}) {
+const simulatedProvider = Object.freeze({
+  provision({ requestId }) {
+    return { status: "PROVISIONED", resourceId: "demo-" + requestId };
+  },
+});
+
+function createCommercialSandbox({ mode, now = () => new Date(), store, provider = simulatedProvider } = {}) {
   if (mode !== "FICTIONAL") throw Error("CCA_COMMERCIAL_SANDBOX_REQUIRED");
+  if (typeof provider?.provision !== "function") throw Error("CCA_FICTIONAL_PROVIDER_REQUIRED");
   function emptyState() {
     return {
       tenants: new Map([[firstParty.id, firstParty]]),
@@ -118,10 +125,29 @@ function createCommercialSandbox({ mode, now = () => new Date(), store } = {}) {
         throw Error("CCA_INDEPENDENT_APPROVAL_REQUIRED");
       }
       if (state.subscriptions.has(request.id)) return structuredClone(state.subscriptions.get(request.id));
+      if (request.state === "SIMULATED_PROVISIONING_FAILED") return structuredClone(request);
+      // Only synchronous fictional adapters are used here. The request ID is
+      // stable across retry attempts and reopening the store.
+      let outcome;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        outcome = provider.provision(Object.freeze({
+          mode: "FICTIONAL", tenantId, serviceCode: request.serviceCode, requestId: request.id, attempt,
+        }));
+        if (outcome?.status !== "RETRYABLE_FAILURE") break;
+        record(actor, tenantId, "SIMULATED_PROVISIONING_ATTEMPT_FAILED", request.id);
+      }
+      if (["RETRYABLE_FAILURE", "REJECTED"].includes(outcome?.status)) {
+        request.state = "SIMULATED_PROVISIONING_FAILED";
+        record(actor, tenantId, request.state, request.id);
+        return structuredClone(request);
+      }
+      if (outcome?.status !== "PROVISIONED" || outcome.resourceId !== "demo-" + request.id) {
+        throw Error("CCA_FICTIONAL_PROVIDER_RESULT_INVALID");
+      }
       const subscription = {
         id: request.id, tenantId, serviceCode: request.serviceCode,
         state: "SIMULATED_ACTIVE",
-        simulatedResourceId: "demo-" + randomUUID(),
+        simulatedResourceId: outcome.resourceId,
         monthlyPriceMinor: prices[request.serviceCode],
         currency: "USD",
       };
