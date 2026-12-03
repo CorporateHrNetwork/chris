@@ -289,6 +289,7 @@ export default function BulkEmployeeImport({ assignmentsOnly = false }) {
           assignment={assignment}
           setAssignment={setAssignment}
           assignmentNotice={assignmentNotice}
+          setAssignmentNotice={setAssignmentNotice}
           employeeSearch={employeeSearch}
           setEmployeeSearch={setEmployeeSearch}
           employeeMatches={employeeMatches}
@@ -393,6 +394,7 @@ function AssignmentWorkspace({
   assignment,
   setAssignment,
   assignmentNotice,
+  setAssignmentNotice,
   employeeSearch,
   setEmployeeSearch,
   employeeMatches,

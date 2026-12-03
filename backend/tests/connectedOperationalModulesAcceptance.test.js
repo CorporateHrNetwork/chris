@@ -1,3 +1,5 @@
+const { describe, test } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 
@@ -17,31 +19,31 @@ describe("connected operational modules", () => {
       "/billing", "/billing/current-plan", "/billing/subscription", "/billing/usage", "/billing/details", "/billing/history", "/billing/invoices",
       "/compensation", "/compensation/salary-structure", "/compensation/grades-levels", "/compensation/salary-bands", "/compensation/reviews", "/compensation/adjustments", "/compensation/promotions", "/compensation/bonuses-incentives", "/compensation/total-rewards",
     ];
-    for (const route of requiredPaths) expect(sidebar).toContain(`path:\"${route}\"`);
+    for (const route of requiredPaths) assert.equal((sidebar).includes(`path:\"${route}\"`), true);
   });
 
   test("legacy child routes are intercepted by live workspaces", () => {
     const workspace = read("src/pages/shared/PlannedWorkspace.jsx");
-    expect(workspace).toContain('module="ASSETS"');
-    expect(workspace).toContain('module="WORKFLOWS"');
-    expect(workspace).toContain('module="TRAINING"');
-    expect(workspace).toContain('module="REPORTS"');
-    expect(workspace).toContain('module="COMPENSATION"');
-    expect(workspace).toContain('module="BILLING"');
-    expect(workspace).toContain("SalaryReviewManagement");
-    expect(workspace).toContain("EmploymentTypeManagement");
+    assert.equal((workspace).includes('module="ASSETS"'), true);
+    assert.equal((workspace).includes('module="WORKFLOWS"'), true);
+    assert.equal((workspace).includes('module="TRAINING"'), true);
+    assert.equal((workspace).includes('module="REPORTS"'), true);
+    assert.equal((workspace).includes('module="COMPENSATION"'), true);
+    assert.equal((workspace).includes('module="BILLING"'), true);
+    assert.equal((workspace).includes("SalaryReviewManagement"), true);
+    assert.equal((workspace).includes("EmploymentTypeManagement"), true);
   });
 
   test("operational backend supports connected modules", () => {
     const routes = read("backend/src/routes/operationalControlRoutes.js");
     for (const moduleName of ["ASSETS", "WORKFLOWS", "TRAINING", "REPORTS", "COMPENSATION", "BILLING"]) {
-      expect(routes).toContain(`${moduleName}: new Set`);
+      assert.equal((routes).includes(`${moduleName}: new Set`), true);
     }
   });
 
   test("compensation reviews preserve the dedicated salary review control", () => {
     const workspace = read("src/pages/shared/PlannedWorkspace.jsx");
-    expect(workspace).toContain('pathname==="/compensation/reviews"');
-    expect(workspace).toContain("<SalaryReviewManagement/>");
+    assert.equal((workspace).includes('pathname==="/compensation/reviews"'), true);
+    assert.equal((workspace).includes("<SalaryReviewManagement/>"), true);
   });
 });

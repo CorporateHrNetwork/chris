@@ -1,3 +1,5 @@
+const { describe, test } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { buildCommercialAgentWorkflow } = require("../src/services/commercialAgentWorkflowService");
@@ -10,28 +12,28 @@ describe("CHRiS commercial demo intake pipeline", () => {
   test("public website requests create platform commercial leads instead of support tickets", () => {
     const service = read("backend/src/services/commercialLeadService.js");
     const routes = read("backend/src/routes/commercialDemoRoutes.js");
-    expect(service).toContain('const ENTITY_LEAD = "CommercialLead"');
-    expect(service).toContain('const PLATFORM_SLUG = "corporatehr-network"');
-    expect(routes).toContain('router.post("/public/demo-requests"');
-    expect(service).not.toContain('SupportTicket');
-    expect(routes).not.toContain('SupportTicket');
+    assert.equal((service).includes('const ENTITY_LEAD = "CommercialLead"'), true);
+    assert.equal((service).includes('const PLATFORM_SLUG = "corporatehr-network"'), true);
+    assert.equal((routes).includes('router.post("/public/demo-requests"'), true);
+    assert.equal((service).includes('SupportTicket'), false);
+    assert.equal((routes).includes('SupportTicket'), false);
   });
 
   test("intake requires consent and keeps CHRiS as system of record before workflow and email delivery", () => {
     const service = read("backend/src/services/commercialLeadService.js");
-    expect(service).toContain("DEMO_REQUEST_CONSENT_REQUIRED");
-    expect(service.indexOf('action: "COMMERCIAL_DEMO_REQUEST_CREATED"')).toBeLessThan(service.indexOf('action: "COMMERCIAL_AGENT_WORKFLOW_INITIALIZED"'));
-    expect(service.indexOf('action: "COMMERCIAL_AGENT_WORKFLOW_INITIALIZED"')).toBeLessThan(service.indexOf('type: "COMMERCIAL_INTERNAL_DEMO_ALERT"'));
-    expect(service).toContain('const DEFAULT_INBOX = "chris@crnetwork.com.ng"');
+    assert.equal((service).includes("DEMO_REQUEST_CONSENT_REQUIRED"), true);
+    assert.ok(((service.indexOf('action: "COMMERCIAL_DEMO_REQUEST_CREATED"')) < (service.indexOf('action: "COMMERCIAL_AGENT_WORKFLOW_INITIALIZED"'))));
+    assert.ok(((service.indexOf('action: "COMMERCIAL_AGENT_WORKFLOW_INITIALIZED"')) < (service.indexOf('type: "COMMERCIAL_INTERNAL_DEMO_ALERT"'))));
+    assert.equal((service).includes('const DEFAULT_INBOX = "chris@crnetwork.com.ng"'), true);
   });
 
   test("internal alert and prospect acknowledgement are separate auditable channels", () => {
     const service = read("backend/src/services/commercialLeadService.js");
-    expect(service).toContain("internalNotification");
-    expect(service).toContain("prospectAcknowledgement");
-    expect(service).toContain("COMMERCIAL_INTERNAL_NOTIFICATION_ATTEMPTED");
-    expect(service).toContain("COMMERCIAL_PROSPECT_ACKNOWLEDGEMENT_ATTEMPTED");
-    expect(service).toContain("COMMERCIAL_PROSPECT_ACKNOWLEDGEMENT");
+    assert.equal((service).includes("internalNotification"), true);
+    assert.equal((service).includes("prospectAcknowledgement"), true);
+    assert.equal((service).includes("COMMERCIAL_INTERNAL_NOTIFICATION_ATTEMPTED"), true);
+    assert.equal((service).includes("COMMERCIAL_PROSPECT_ACKNOWLEDGEMENT_ATTEMPTED"), true);
+    assert.equal((service).includes("COMMERCIAL_PROSPECT_ACKNOWLEDGEMENT"), true);
   });
 
   test("commercial agent routing creates auditable work items and preserves human approval gates", () => {
@@ -42,12 +44,12 @@ describe("CHRiS commercial demo intake pipeline", () => {
       "Sales / Business Development Agent",
       "Demo Coordination Agent",
       "Product / Solution Agent",
-    ]) expect(workflowService).toContain(agent);
-    expect(service).toContain("COMMERCIAL_AGENT_WORKFLOW_INITIALIZED");
-    expect(workflowService).toContain("FINAL_PRICING");
-    expect(workflowService).toContain("CONTRACTUAL_COMMITMENT");
-    expect(workflowService).toContain("MAJOR_CUSTOMIZATION");
-    expect(workflowService).toContain("no direct database writes");
+    ]) assert.equal((workflowService).includes(agent), true);
+    assert.equal((service).includes("COMMERCIAL_AGENT_WORKFLOW_INITIALIZED"), true);
+    assert.equal((workflowService).includes("FINAL_PRICING"), true);
+    assert.equal((workflowService).includes("CONTRACTUAL_COMMITMENT"), true);
+    assert.equal((workflowService).includes("MAJOR_CUSTOMIZATION"), true);
+    assert.equal((workflowService).includes("no direct database writes"), true);
   });
 
   test("qualified leads are handed from qualification to sales, demo coordination and solution preparation", () => {
@@ -68,15 +70,15 @@ describe("CHRiS commercial demo intake pipeline", () => {
       commercialPriority: "HIGH",
     });
 
-    expect(workflow.state).toBe("QUALIFICATION_COMPLETE");
-    expect(workflow.currentAgent).toBe("Sales / Business Development Agent");
-    expect(workflow.tasks).toHaveLength(4);
-    expect(workflow.tasks[0].status).toBe("COMPLETED");
-    expect(workflow.tasks[1].status).toBe("READY");
-    expect(workflow.tasks[2].status).toBe("READY");
-    expect(workflow.tasks[3].status).toBe("READY");
-    expect(workflow.approvalGates.find((gate) => gate.type === "DEMO_COMMITMENT").status).toBe("PENDING");
-    expect(workflow.controls.humanApprovalRequiredFor).toContain("final pricing");
+    assert.equal(workflow.state, "QUALIFICATION_COMPLETE");
+    assert.equal(workflow.currentAgent, "Sales / Business Development Agent");
+    assert.equal((workflow.tasks).length, 4);
+    assert.equal(workflow.tasks[0].status, "COMPLETED");
+    assert.equal(workflow.tasks[1].status, "READY");
+    assert.equal(workflow.tasks[2].status, "READY");
+    assert.equal(workflow.tasks[3].status, "READY");
+    assert.equal(workflow.approvalGates.find((gate) => gate.type === "DEMO_COMMITMENT").status, "PENDING");
+    assert.equal((workflow.controls.humanApprovalRequiredFor).includes("final pricing"), true);
   });
 
   test("low-confidence leads remain under qualification review instead of being auto-progressed", () => {
@@ -90,31 +92,31 @@ describe("CHRiS commercial demo intake pipeline", () => {
       commercialPriority: "STANDARD",
     });
 
-    expect(workflow.state).toBe("QUALIFICATION_REVIEW_REQUIRED");
-    expect(workflow.currentAgent).toBe("Lead Qualification Agent");
-    expect(workflow.tasks[1].status).toBe("REVIEW_REQUIRED");
-    expect(workflow.tasks[2].status).toBe("BLOCKED");
-    expect(workflow.tasks[3].status).toBe("BLOCKED");
+    assert.equal(workflow.state, "QUALIFICATION_REVIEW_REQUIRED");
+    assert.equal(workflow.currentAgent, "Lead Qualification Agent");
+    assert.equal(workflow.tasks[1].status, "REVIEW_REQUIRED");
+    assert.equal(workflow.tasks[2].status, "BLOCKED");
+    assert.equal(workflow.tasks[3].status, "BLOCKED");
   });
 
   test("won opportunities create a controlled implementation handoff without automatic tenant creation", () => {
     const service = read("backend/src/services/commercialLeadService.js");
-    expect(service).toContain('next.status === "WON"');
-    expect(service).toContain("Implementation / Client Onboarding Agent");
-    expect(service).toContain("Customer Success Agent");
-    expect(service).toContain("COMMERCIAL_IMPLEMENTATION_HANDOFF_CREATED");
-    expect(service).toContain("does not create a tenant automatically");
+    assert.equal((service).includes('next.status === "WON"'), true);
+    assert.equal((service).includes("Implementation / Client Onboarding Agent"), true);
+    assert.equal((service).includes("Customer Success Agent"), true);
+    assert.equal((service).includes("COMMERCIAL_IMPLEMENTATION_HANDOFF_CREATED"), true);
+    assert.equal((service).includes("does not create a tenant automatically"), true);
   });
 
   test("commercial activity history is exposed internally", () => {
     const service = read("backend/src/services/commercialLeadService.js");
     const routes = read("backend/src/routes/commercialDemoRoutes.js");
-    expect(service).toContain("listLeadActivity");
-    expect(routes).toContain('/internal/leads/:leadNumber/activity');
+    assert.equal((service).includes("listLeadActivity"), true);
+    assert.equal((routes).includes('/internal/leads/:leadNumber/activity'), true);
   });
 
   test("commercial routes are mounted separately from support desk", () => {
     const app = read("backend/src/app.js");
-    expect(app).toContain('app.use("/api/commercial", commercialDemoRoutes)');
+    assert.equal((app).includes('app.use("/api/commercial", commercialDemoRoutes)'), true);
   });
 });

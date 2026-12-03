@@ -6,12 +6,14 @@ import {
   FaCalendarCheck,
   FaCheck,
   FaFileSignature,
+  FaHandshake,
   FaPlus,
   FaSyncAlt,
   FaUserCheck,
   FaUsers,
 } from "react-icons/fa";
 import { apiRequest } from "../services/api";
+import { formatDate } from "../utils/dateFormat";
 import useAuthorization from "../hooks/useAuthorization";
 
 const STAGE_ACTIONS = {
