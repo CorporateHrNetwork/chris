@@ -17,6 +17,7 @@ const workspaces=[
  ['transport-run','Manage Run'],
  ['transport-export','Export Excel'],
 ];
+const filterKey=value=>String(value??'').trim().replace(/\s+/g,' ').toLowerCase();
 const moneyColumns=new Set(['Gross Salary','End of the Month','Mid-Month','Bonus','Overtime Pay','Public Holiday Pay','Previous Month Short Payment','Previous Month Outstanding','Previous Month Overpayment','Net']);
 export default function TransportSupportPayroll() {
  const navigate=useNavigate();
@@ -72,7 +73,7 @@ export default function TransportSupportPayroll() {
   if(!confirm){setWorkedPreview(r.data);return;}
   await load();await open(detail.run.id);setMessage(`Worked days imported and Net recalculated for ${r.data.updated} employee(s).`);
  }
- async function open(id,{preserveFilters=false}={}){
+ async function open(id){
   setWorkedFile(null);setWorkedPreview(null);setWorkedReason('');
   let r=await apiRequest(`${api}/runs/${id}`);
   let needsRegeneration=false;
@@ -82,7 +83,7 @@ export default function TransportSupportPayroll() {
    if(refresh.data.updated>0){r=await apiRequest(`${api}/runs/${id}`);await load();setMessage(`Register synchronized: ${refresh.data.updated} employee line(s) refreshed. Review before approval.`);}
    if(needsRegeneration)setMessage('Employee coverage changed. Regenerate the draft to update the register.');
   }
-  setDetail(r.data);setRecoveryRequired(needsRegeneration);if(!preserveFilters)setRegisterFilters({});setMonth(String(r.data.run.periodMonth).slice(0,7));
+  setDetail(r.data);setRecoveryRequired(needsRegeneration);setMonth(String(r.data.run.periodMonth).slice(0,7));
   setReceipts(Object.fromEntries(r.data.lines.map(l=>[l.id,{actualPaid:l.actualPaid??'',reference:l.paymentReference||''}])));setNotes('');setEditor(null);setExportColumns(r.data.register.headers.map((_,i)=>i));return r.data;
  }
  async function act(fn){setBusy(true);setError('');setMessage('');try{await fn();}catch(e){setError(e.message||'Unable to complete benefit operation.');if(/source records changed|salary, employee or carry-forward records changed/i.test(e.message||''))setRecoveryRequired(true);}finally{setBusy(false);}}
@@ -101,12 +102,16 @@ export default function TransportSupportPayroll() {
  const [employeeQuery,setEmployeeQuery]=useState('');
  const searchWords=employeeQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
  const registerRows=detail?.register.rows||[];
- const filterColumns=[[1,'Branch'],[5,'Department'],[4,'Designation']];
- const filteredRows=registerRows.filter(row=>{
-  const employee=`${row[2]} ${row[3]}`.toLowerCase();
-  return searchWords.every(word=>employee.includes(word))&&filterColumns.every(([index])=>!registerFilters[index]||row[index]===registerFilters[index]);
- });
  const registerHeaders=detail?.register.headers||state?.registerHeaders||[];
+ const locationColumn=registerHeaders.indexOf('Location');
+ const activeBranch=state?.activeBranch;
+ const scopedRows=activeBranch?registerRows.filter(row=>filterKey(row[locationColumn])===filterKey(activeBranch)):registerRows;
+ const filterColumns=[[locationColumn,'Branch'],[registerHeaders.indexOf('Department'),'Department'],[registerHeaders.indexOf('Position'),'Designation']]
+  .filter(([index,label])=>index>=0&&!(label==='Branch'&&activeBranch));
+ const filteredRows=scopedRows.filter(row=>{
+  const employee=`${row[2]} ${row[3]}`.toLowerCase();
+  return searchWords.every(word=>employee.includes(word))&&filterColumns.every(([index])=>!registerFilters[index]||filterKey(row[index])===registerFilters[index]);
+ });
  const canPay=detail?.run.status==='APPROVED'&&roles.includes('CHIEF_ACCOUNTANT');
  const externalReady=detail&&['APPROVED','PAID'].includes(detail.run.status);
  const editable=detail&&['DRAFT','REJECTED'].includes(detail.run.status);
@@ -115,7 +120,7 @@ export default function TransportSupportPayroll() {
   if(!window.confirm('Regenerate this draft from current source records? Previously saved adjustments are reused by the server. Unsaved employee edits will be retained for review, not automatically saved. Review the recalculated register before approval.'))return;
   const month=String(detail.run.periodMonth).slice(0,7);
   const pending=editor?{employeeNumber:detail.lines.find(l=>l.id===editor.lineId)?.snapshot.employeeNumber,inputs:{...editor.inputs},reason:adjustmentReason}:null;
-  await act(async()=>{const r=await apiRequest(`${api}/runs`,{method:'POST',body:{periodMonth:month}});await load();const refreshed=await open(r.data.runId,{preserveFilters:true});const matching=pending?.employeeNumber?refreshed.lines.find(l=>l.snapshot.employeeNumber===pending.employeeNumber):null;if(matching){setEditor({lineId:matching.id,inputs:pending.inputs});setAdjustmentReason(pending.reason);setMessage('Draft regenerated. Unsaved employee adjustments retained. Review and save them explicitly.');}else if(pending){setEditor({lineId:'',inputs:pending.inputs});setAdjustmentReason(pending.reason);setMessage('Draft regenerated, but the previous employee could not be matched. Unsaved inputs retained for review; do not save against another employee.');}else setMessage('Draft regenerated. Review recalculated amounts before approval.');showWorkspace('transport-register');});
+  await act(async()=>{const r=await apiRequest(`${api}/runs`,{method:'POST',body:{periodMonth:month}});await load();const refreshed=await open(r.data.runId);const matching=pending?.employeeNumber?refreshed.lines.find(l=>l.snapshot.employeeNumber===pending.employeeNumber):null;if(matching){setEditor({lineId:matching.id,inputs:pending.inputs});setAdjustmentReason(pending.reason);setMessage('Draft regenerated. Unsaved employee adjustments retained. Review and save them explicitly.');}else if(pending){setEditor({lineId:'',inputs:pending.inputs});setAdjustmentReason(pending.reason);setMessage('Draft regenerated, but the previous employee could not be matched. Unsaved inputs retained for review; do not save against another employee.');}else setMessage('Draft regenerated. Review recalculated amounts before approval.');showWorkspace('transport-register');});
  }
  function openSalaryCorrection(){
   const line=detail?.lines.find(l=>l.id===editor?.lineId);
@@ -274,11 +279,12 @@ export default function TransportSupportPayroll() {
    {registerHeaders.length>0&&<details><summary>All register columns</summary><ul style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,180px),1fr))',gap:8}}>{registerHeaders.map(label=><li key={label}>{label}</li>)}</ul></details>}
    {detail&&<div style={{display:'flex',gap:12,flexWrap:'wrap',marginBlock:12}}>
     <label>Employee <input type="search" placeholder="Name or employee number" value={employeeQuery} onChange={event=>setEmployeeQuery(event.target.value)}/></label>
+    {activeBranch&&<span>Branch: <strong>{activeBranch}</strong></span>}
     <details><summary>Filters</summary><div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'end'}}>{filterColumns.map(([index,label])=><label key={index}>{label} <select value={registerFilters[index]||''} onChange={event=>setRegisterFilters(current=>({...current,[index]:event.target.value}))}>
      <option value="">All</option>
-     {[...new Set(registerRows.map(row=>row[index]).filter(Boolean))].sort().map(value=><option key={value}>{value}</option>)}
+     {[...new Map(scopedRows.map(row=>[filterKey(row[index]),String(row[index]??'').trim()])).entries()].filter(([key])=>key).sort(([,a],[,b])=>a.localeCompare(b)).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </select></label>)}</div></details>
-    <span role="status">{filteredRows.length} of {registerRows.length} employees</span>
+    <span role="status">{filteredRows.length} of {scopedRows.length} employees</span>
    </div>}
    {detail&&!filteredRows.length&&<p>No employees match the current filters.</p>}
    <p>Scroll horizontally to see all columns. Export selections apply only to the Excel file.</p>
