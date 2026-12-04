@@ -28,7 +28,11 @@ test("ZERMATT R1 persists authoritative Employment Type + Cost Centre without re
     designation: {
       findFirst: async ({ where }) => {
         assert.equal(where.organizationId, "zermatt-org");
-        assert.equal(where.departmentId, "department-ops");
+        assert.equal(where.isActive, true);
+        assert.deepEqual(where.OR, [
+          { departmentId: "department-ops" },
+          { departmentEligibility: { some: { departmentId: "department-ops", organizationId: "zermatt-org" } } },
+        ]);
         return {
           id: "designation-1",
           name: "Operations Officer",
