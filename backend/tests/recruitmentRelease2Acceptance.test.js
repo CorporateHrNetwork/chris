@@ -28,7 +28,7 @@ for (const table of [
   "recruitment_interviews",
   "recruitment_offers",
 ]) {
-  expect(migration, `CREATE TABLE \"${table}\"`, `${table} table is missing.`);
+  expect(migration, `CREATE TABLE "${table}"`, `${table} table is missing.`);
 }
 expect(migration, 'CREATE UNIQUE INDEX "recruitment_candidates_org_email_key"', "Candidate email uniqueness is missing.");
 expect(migration, 'LOWER("email")', "Candidate duplicate protection is not case-insensitive.");
@@ -64,7 +64,7 @@ expect(app, 'app.use("/api/recruitment", recruitmentTalentRoutes);', "Release-2 
 
 expect(frontendApp, 'import RecruitmentTalentWorkspace from "./pages/RecruitmentTalentWorkspace";', "Release-2 frontend workspace is not imported.");
 for (const route of ["candidates", "interviews", "offers", "ats", "talent-pool"]) {
-  expect(frontendApp, `path=\"/recruitment/${route}\"`, `${route} route is not active.`);
+  expect(frontendApp, `path="/recruitment/${route}"`, `${route} route is not active.`);
 }
 for (const [label, route] of [
   ["Candidates", "/recruitment/candidates"],

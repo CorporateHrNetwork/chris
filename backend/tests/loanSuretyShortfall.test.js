@@ -9,7 +9,7 @@ function fixture({type='Full-time',amount=200000,committed=false,cover=300000,su
   if(sql.includes('JOIN LATERAL') && params[1]==='A' && appGuarantee) return [{id:'guaranteed',outstandingAmount:appGuarantee,assessment:{surety:{coveredAmount:appGuarantee}}}];
   if(sql.includes('JOIN LATERAL')) return committed && params[1]==='S' ? [{id:'other',outstandingAmount:1000,assessment:{surety:{coveredAmount:1000}}}]:[];
   if(sql.includes('payroll_salary_rates'))return employees.map(e=>({employeeId:e.id,amount:(e.id==='app'?own:cover)/(.075*(2492/30)),effectiveFrom:'2010-01-01'}));
-  if(sql.includes('SELECT \"outstandingAmount\"')) return [{outstandingAmount:currentLoan}];
+  if(sql.includes('SELECT "outstandingAmount"')) return [{outstandingAmount:currentLoan}];
   if(sql.includes('payroll_loans'))return totalExposure ? [{employeeId:'app',status:'ACTIVE',outstandingAmount:totalExposure}] : [];
   throw Error(sql);
  }};

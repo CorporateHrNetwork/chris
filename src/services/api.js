@@ -220,7 +220,7 @@ export async function apiDownload(endpoint, options = {}) {
   }
   const blob = await response.blob();
   const disposition = response.headers.get("content-disposition") || "";
-  const match = disposition.match(/filename="?([^\"]+)"?/i);
+  const match = disposition.match(/filename="?([^"]+)"?/i);
   return { blob, fileName: match?.[1] || "download.xlsx" };
 }
 

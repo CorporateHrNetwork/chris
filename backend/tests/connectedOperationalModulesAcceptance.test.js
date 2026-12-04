@@ -19,7 +19,7 @@ describe("connected operational modules", () => {
       "/billing", "/billing/current-plan", "/billing/subscription", "/billing/usage", "/billing/details", "/billing/history", "/billing/invoices",
       "/compensation", "/compensation/salary-structure", "/compensation/grades-levels", "/compensation/salary-bands", "/compensation/reviews", "/compensation/adjustments", "/compensation/promotions", "/compensation/bonuses-incentives", "/compensation/total-rewards",
     ];
-    for (const route of requiredPaths) assert.equal((sidebar).includes(`path:\"${route}\"`), true);
+    for (const route of requiredPaths) assert.equal((sidebar).includes(`path:"${route}"`), true);
   });
 
   test("legacy child routes are intercepted by live workspaces", () => {

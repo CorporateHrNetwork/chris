@@ -28,7 +28,7 @@ test("ZERMATT loans expose zero-interest profiles, amortization and individual/b
     "Marriage Loan",
     "Education Loan",
   ]) {
-    assert.ok(policies.includes(`\"${name}\"`), `missing ZERMATT loan policy: ${name}`);
+    assert.ok(policies.includes(`"${name}"`), `missing ZERMATT loan policy: ${name}`);
   }
   assert.ok(policies.includes("interestRatePercent: 0"), "ZERMATT loan policy catalogue must be zero-interest");
   assert.ok(policies.includes("INVALID_ZERMATT_LOAN_POLICY"), "ZERMATT loan purposes must be server-validated");

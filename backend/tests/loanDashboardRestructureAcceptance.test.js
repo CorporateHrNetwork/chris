@@ -18,7 +18,7 @@ test("Loans dashboard reflects the revised Zermatt payroll-recovery operating mo
     "Zermatt Loan Control",
     "Recording Rule",
   ]) {
-    assert.ok(loansUi.includes(`title=\"${title}\"`), `missing revised loan dashboard section: ${title}`);
+    assert.ok(loansUi.includes(`title="${title}"`), `missing revised loan dashboard section: ${title}`);
   }
 
   assert.ok(loansUi.includes("metricsColumns={4}"), "revised loan KPI layout must use four management cards");

@@ -82,7 +82,7 @@ async function aiKpis({ title, department, level }) {
     if (!response.ok) throw new Error("OpenAI KPI generation failed.");
     const body = await response.json();
     const raw = body.output_text || body.output?.flatMap((item) => item.content || []).find((part) => part.type === "output_text")?.text || "";
-    const parsed = JSON.parse(raw.replace(/\`\`\`json|\`\`\`/g, "").trim());
+    const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
     if (!Array.isArray(parsed.kpis) || parsed.kpis.length < 3) throw new Error("Invalid KPI response.");
     return { source: "AI_AGENT", kpis: parsed.kpis.slice(0, 6) };
   } catch (error) {
