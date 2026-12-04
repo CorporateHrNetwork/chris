@@ -51,10 +51,10 @@ assert.match(provisioning, /leavePolicyAudit\.create/);
 assert.match(provisioning, /ENTITLEMENT_PROVISIONING/);
 assert.match(provisioning, /POLICY_CONFLICT/);
 assert.match(provisioning, /MULTIPLE_POLICIES_FOR_LEAVE_TYPE/);
-assert.match(operational, /status:"ACTIVE",isActive:true/);
+assert.match(operational, /where:\s*\{\s*organizationId,\s*status:\s*"ACTIVE",\s*isActive:\s*true/);
 assert.match(
   operational,
-  /provisioningStatus:projection\.hasEntitlement\?"PROVISIONED":"NOT_PROVISIONED"/
+  /provisioningStatus:\s*projection\.hasEntitlement\s*\?\s*"PROVISIONED"\s*:\s*"NOT_PROVISIONED"/
 );
 assert.match(adjustments, /ENTITLEMENT_NOT_PROVISIONED/);
 assert.doesNotMatch(
