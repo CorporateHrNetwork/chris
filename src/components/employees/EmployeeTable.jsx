@@ -28,6 +28,12 @@ import {
 
 import useAuthorization from "../../hooks/useAuthorization";
 
+const EXITED_STATUSES = [
+  "Resigned",
+  "Terminated",
+  "Retired",
+];
+
 function EmployeeTable() {
   const navigate =
     useNavigate();
@@ -238,6 +244,11 @@ function EmployeeTable() {
   ============================================================
   */
 
+  const showError = useCallback((message) => {
+    setError(message);
+    setTimeout(() => setError(""), 5000);
+  }, []);
+
   const fetchEmployees =
     useCallback(
       async () => {
@@ -378,7 +389,7 @@ function EmployeeTable() {
           setLoading(false);
         }
       },
-      []
+      [showError]
     );
 
   useEffect(() => {
@@ -415,7 +426,7 @@ function EmployeeTable() {
           );
         }
       },
-      []
+      [showError]
     );
 
   useEffect(() => {
@@ -482,7 +493,7 @@ function EmployeeTable() {
           );
         }
       },
-      []
+      [showError]
     );
 
   useEffect(() => {
@@ -501,12 +512,6 @@ function EmployeeTable() {
   employment status is RESIGNED, TERMINATED or RETIRED.
   ============================================================
   */
-
-  const EXITED_STATUSES = [
-    "Resigned",
-    "Terminated",
-    "Retired",
-  ];
 
   const currentEmployees =
     useMemo(
@@ -799,24 +804,6 @@ function EmployeeTable() {
       setTimeout(() => {
         setSuccess("");
       }, 4000);
-    };
-
-
-  /*
-  ============================================================
-  ERROR MESSAGE
-  ============================================================
-  */
-
-  const showError =
-    (message) => {
-      setError(
-        message
-      );
-
-      setTimeout(() => {
-        setError("");
-      }, 5000);
     };
 
   /*

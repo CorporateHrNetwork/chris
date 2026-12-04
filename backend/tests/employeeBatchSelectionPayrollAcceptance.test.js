@@ -25,8 +25,8 @@ test("employee selection is reusable and payroll supports search, checkboxes, vi
 
   assert.ok(payroll.includes('import EmployeeBatchSelector from "../../components/EmployeeBatchSelector"'), "payroll must use the reusable employee batch selector");
   assert.ok(payroll.includes("Employee Payroll Calculation"), "payroll employee calculation section must remain available");
-  assert.ok(payroll.includes('columns={["Select", "Employee"'), "payroll lines must expose an individual checkbox column");
-  assert.ok(payroll.includes("Batch View Selected Payslips"), "payslips must expose a batch view action");
+  assert.match(payroll, /const columns = \[\s*"Select", "Employee"[\s\S]*?<DataTable columns=\{columns\}/, "payroll lines must expose an individual checkbox column");
+  assert.match(payroll, /onClick=\{\(\) => setSelectedOnly\(true\)\}>Batch View Selected<\/button>/, "payslips must expose a batch view action");
   assert.ok(payroll.includes("Selected batch:"), "payroll selection must expose batch totals for review");
   assert.ok(payroll.includes("searchPlaceholder=\"Search employee number, name, employment type or cost centre\""), "payroll employee search must support useful employee context");
   assert.ok(payroll.includes("aria-label={`Select ${row.employeeNumber} ${row.employeeName}`}"), "individual payroll employee checkboxes must be accessible");
