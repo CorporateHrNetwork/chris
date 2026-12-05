@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
@@ -63,12 +63,12 @@ export default function LeaveRequests() {
   const [calculation, setCalculation] = useState(null);
 
   const [balance, setBalance] = useState(null);
-  const [projectedBalance, setProjectedBalance] = useState(null);
+  const [projection, setProjection] = useState(null);
   const [recordedUsedDays, setRecordedUsedDays] = useState(null);
   const [usedDaysToDate, setUsedDaysToDate] = useState("");
   const [usageSaving, setUsageSaving] = useState(false);
-  const [balanceLoading, setBalanceLoading] = useState(false);
-  const [balanceError, setBalanceError] = useState("");
+  const [initialBalanceLoading, setBalanceLoading] = useState(false);
+  const [requestBalanceError, setBalanceError] = useState("");
 
   const [open, setOpen] = useState(false);
   const [requests, setRequests] = useState([]);
@@ -90,49 +90,35 @@ export default function LeaveRequests() {
     return raw;
   };
 
-  const loadRequests = async () => {
-    setRequestsLoading(true);
-    setRequestsError("");
-    try {
-      const response = await apiRequest("/api/leave/requests");
+  const fetchRequests = useCallback(() => apiRequest("/api/leave/requests")
+    .then((response) => {
       if (!Array.isArray(response.data)) throw new Error("Unable to read the request register response.");
       setRequests(response.data);
-    } catch (requestError) {
-      setRequestsError(requestError.message || "Unable to load leave requests.");
-    } finally {
-      setRequestsLoading(false);
-    }
-  };
+    })
+    .catch((error) => setRequestsError(error.message || "Unable to load leave requests."))
+    .finally(() => setRequestsLoading(false)), []);
 
-  const loadReferenceData = async () => {
-    try {
-      setEmployeeLoading(true);
-
-      const [policyResponse, employeeResponse] = await Promise.all([
-        apiRequest("/api/leave/policies"),
-        apiRequest("/api/employees"),
-      ]);
-
-      setPolicies(
-        (policyResponse.data || []).filter(
-          (item) =>
-            item.status === "ACTIVE" &&
-            item.isActive !== false
-        )
-      );
-
-      setEmployees(normalizeEmployees(employeeResponse));
-    } catch (loadError) {
-      setError(loadError.message);
-    } finally {
-      setEmployeeLoading(false);
-    }
+  const loadRequests = () => {
+    setRequestsLoading(true);
+    setRequestsError("");
+    return fetchRequests();
   };
 
   useEffect(() => {
-    loadRequests();
-    loadReferenceData();
-  }, []);
+    let active = true;
+    fetchRequests();
+    Promise.all([apiRequest("/api/leave/policies"), apiRequest("/api/employees")])
+      .then(([policyResponse, employeeResponse]) => {
+        if (!active) return;
+        setPolicies((policyResponse.data || []).filter((item) =>
+          item.status === "ACTIVE" && item.isActive !== false
+        ));
+        setEmployees(normalizeEmployees(employeeResponse));
+      })
+      .catch((error) => { if (active) setError(error.message); })
+      .finally(() => { if (active) setEmployeeLoading(false); });
+    return () => { active = false; };
+  }, [fetchRequests]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -146,6 +132,23 @@ export default function LeaveRequests() {
   }, [open]);
 
   function updateForm(patch) {
+    const next = { ...form, ...patch };
+    if (next.employeeNumber !== form.employeeNumber ||
+        next.leavePolicyId !== form.leavePolicyId ||
+        next.leaveYear !== form.leaveYear) {
+      setBalance(null);
+      setProjection(null);
+      setRecordedUsedDays(null);
+      setUsedDaysToDate("");
+      setBalanceError("");
+      setBalanceLoading(Boolean(next.employeeNumber && next.leavePolicyId));
+    }
+    if (next.employeeNumber !== form.employeeNumber ||
+        next.leavePolicyId !== form.leavePolicyId ||
+        next.leaveTypeId !== form.leaveTypeId ||
+        next.startDate !== form.startDate || next.endDate !== form.endDate) {
+      setCalculation(null);
+    }
     setForm((current) => ({
       ...current,
       ...patch,
@@ -156,7 +159,7 @@ export default function LeaveRequests() {
     setForm(emptyForm);
     setCalculation(null);
     setBalance(null);
-    setProjectedBalance(null);
+    setProjection(null);
     setRecordedUsedDays(null);
     setUsedDaysToDate("");
     setUsageSaving(false);
@@ -170,24 +173,8 @@ export default function LeaveRequests() {
   }
 
   useEffect(() => {
-    if (!form.employeeNumber || !form.leavePolicyId) {
-      setBalance(null);
-      setProjectedBalance(null);
-      setRecordedUsedDays(null);
-      setUsedDaysToDate("");
-      setBalanceError("");
-      setBalanceLoading(false);
-      return;
-    }
-
+    if (!form.employeeNumber || !form.leavePolicyId) return;
     let live = true;
-
-    setBalance(null);
-    setProjectedBalance(null);
-    setRecordedUsedDays(null);
-    setUsedDaysToDate("");
-    setBalanceError("");
-    setBalanceLoading(true);
 
     const query = new URLSearchParams({
       leavePolicyId: form.leavePolicyId,
@@ -204,7 +191,6 @@ export default function LeaveRequests() {
 
         const loadedBalance = response.data;
         setBalance(loadedBalance);
-        setProjectedBalance(loadedBalance);
         setRecordedUsedDays(Number(loadedBalance.used || 0));
         setUsedDaysToDate(String(loadedBalance.used || 0));
         setBalanceError("");
@@ -213,7 +199,7 @@ export default function LeaveRequests() {
         if (!live) return;
 
         setBalance(null);
-        setProjectedBalance(null);
+        setProjection(null);
         setBalanceError(
           balanceLoadError.message ||
             "Unable to load leave balance."
@@ -230,90 +216,49 @@ export default function LeaveRequests() {
     };
   }, [form.employeeNumber, form.leavePolicyId, form.leaveYear]);
 
+  const parsedUsedDays = Number(usedDaysToDate);
+  const canProject = Boolean(balance?.supportsManualUsedDays &&
+    canManageUsedDays && recordedUsedDays !== null);
+  let usageValidationError = "";
+  if (canProject) {
+    if (!String(usedDaysToDate).trim()) {
+      usageValidationError = "Enter the employee's total used days to calculate the correct balance.";
+    } else if (parsedUsedDays < recordedUsedDays) {
+      usageValidationError = `Total used days cannot be lower than the ${recordedUsedDays} days already recorded by CHRiS.`;
+    } else if (!Number.isFinite(parsedUsedDays) ||
+        Math.round(parsedUsedDays * 100) / 100 !== parsedUsedDays) {
+      usageValidationError = "Enter a valid used-days figure with no more than two decimal places.";
+    }
+  }
+
+  const projectionUrl = canProject && !usageValidationError && parsedUsedDays !== recordedUsedDays
+    ? `/api/leave/employees/${encodeURIComponent(form.employeeNumber)}/policy-balance?${new URLSearchParams({
+        leavePolicyId: form.leavePolicyId,
+        leaveYear: String(form.leaveYear),
+        usedDaysToDate: String(parsedUsedDays),
+      })}`
+    : null;
+
   useEffect(() => {
-    if (
-      !balance ||
-      !balance.supportsManualUsedDays ||
-      !canManageUsedDays ||
-      recordedUsedDays === null
-    ) {
-      setProjectedBalance(balance);
-      return;
-    }
-
-    const rawUsedDays = String(usedDaysToDate).trim();
-    if (!rawUsedDays) {
-      setProjectedBalance(null);
-      setBalanceError("Enter the employee's total used days to calculate the correct balance.");
-      setBalanceLoading(false);
-      return;
-    }
-
-    const parsedUsedDays = Number(rawUsedDays);
-    if (
-      !Number.isFinite(parsedUsedDays) ||
-      parsedUsedDays < recordedUsedDays ||
-      Math.round(parsedUsedDays * 100) / 100 !== parsedUsedDays
-    ) {
-      setProjectedBalance(null);
-      setBalanceError(
-        parsedUsedDays < recordedUsedDays
-          ? `Total used days cannot be lower than the ${recordedUsedDays} days already recorded by CHRiS.`
-          : "Enter a valid used-days figure with no more than two decimal places."
-      );
-      setBalanceLoading(false);
-      return;
-    }
-
-    if (parsedUsedDays === recordedUsedDays) {
-      setProjectedBalance(balance);
-      setBalanceError("");
-      setBalanceLoading(false);
-      return;
-    }
-
+    if (!projectionUrl) return;
     let live = true;
-    setBalanceLoading(true);
-    const query = new URLSearchParams({
-      leavePolicyId: form.leavePolicyId,
-      leaveYear: String(form.leaveYear),
-      usedDaysToDate: String(parsedUsedDays),
-    }).toString();
-
-    apiRequest(
-      `/api/leave/employees/${encodeURIComponent(
-        form.employeeNumber
-      )}/policy-balance?${query}`
-    )
+    apiRequest(projectionUrl)
       .then((response) => {
-        if (!live) return;
-        setProjectedBalance(response.data);
-        setBalanceError("");
+        if (live) setProjection({ url: projectionUrl, data: response.data });
       })
-      .catch((projectionError) => {
-        if (!live) return;
-        setProjectedBalance(null);
-        setBalanceError(
-          projectionError.message ||
-            "Unable to calculate the adjusted leave balance."
-        );
-      })
-      .finally(() => {
-        if (live) setBalanceLoading(false);
+      .catch((error) => {
+        if (live) setProjection({
+          url: projectionUrl,
+          error: error.message || "Unable to calculate the adjusted leave balance.",
+        });
       });
+    return () => { live = false; };
+  }, [projectionUrl]);
 
-    return () => {
-      live = false;
-    };
-  }, [
-    balance,
-    canManageUsedDays,
-    form.employeeNumber,
-    form.leavePolicyId,
-    form.leaveYear,
-    recordedUsedDays,
-    usedDaysToDate,
-  ]);
+  const currentProjection = projection?.url === projectionUrl ? projection : null;
+  const projectedBalance = projectionUrl ? currentProjection?.data : balance;
+  const balanceLoading = initialBalanceLoading || Boolean(projectionUrl && !currentProjection);
+  const balanceError = usageValidationError || currentProjection?.error || requestBalanceError;
 
   useEffect(() => {
     if (
@@ -321,10 +266,7 @@ export default function LeaveRequests() {
       !form.leavePolicyId ||
       !form.startDate ||
       !form.endDate
-    ) {
-      setCalculation(null);
-      return;
-    }
+    ) return;
 
     let live = true;
 
@@ -366,7 +308,6 @@ export default function LeaveRequests() {
   const requestedUnits = Number(
     calculation?.requestedUnits || 0
   );
-  const parsedUsedDays = Number(usedDaysToDate);
   const usageInputInvalid =
     canEditUsedDays &&
     Boolean(balance?.hasEntitlement) &&
@@ -426,7 +367,7 @@ export default function LeaveRequests() {
 
       const savedProjection = response.data.projection;
       setBalance(savedProjection);
-      setProjectedBalance(savedProjection);
+      setProjection(null);
       setRecordedUsedDays(Number(savedProjection.used || 0));
       setUsedDaysToDate(String(savedProjection.used || 0));
       setBalanceError("");
@@ -852,13 +793,6 @@ export default function LeaveRequests() {
                 loading={employeeLoading}
                 value={form.employeeNumber}
                 onChange={(employeeNumber) => {
-                  setBalance(null);
-                  setProjectedBalance(null);
-                  setRecordedUsedDays(null);
-                  setUsedDaysToDate("");
-                  setBalanceError("");
-                  setCalculation(null);
-
                   updateForm({
                     employeeNumber,
                   });
@@ -885,13 +819,6 @@ export default function LeaveRequests() {
                       (item) =>
                         item.id === event.target.value
                     );
-
-                    setBalance(null);
-                    setProjectedBalance(null);
-                    setRecordedUsedDays(null);
-                    setUsedDaysToDate("");
-                    setBalanceError("");
-                    setCalculation(null);
 
                     updateForm({
                       leavePolicyId: event.target.value,
@@ -920,7 +847,7 @@ export default function LeaveRequests() {
 
               <label className="leave-field">
                 <span>Leave Year *</span>
-                <select style={styles.input} value={form.leaveYear} onChange={(event) => { setBalance(null); setProjectedBalance(null); setRecordedUsedDays(null); setUsedDaysToDate(""); setCalculation(null); updateForm({ leaveYear: Number(event.target.value) }); }} required>
+                <select style={styles.input} value={form.leaveYear} onChange={(event) => { updateForm({ leaveYear: Number(event.target.value) }); }} required>
                   {[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((year) => <option key={year} value={year}>{year}</option>)}
                 </select>
               </label>
@@ -1030,6 +957,7 @@ export default function LeaveRequests() {
                       step="0.01"
                       value={usedDaysToDate}
                       onChange={(event) => {
+                        setBalanceError("");
                         setUsedDaysToDate(event.target.value);
                         setError("");
                       }}

@@ -12,6 +12,19 @@ export default function AccountantPayroll() {
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState('');
   const [search,setSearch]=useState('');
   const requestVersion=useRef(0);
+  const changeScope = (next) => {
+    if (next === scope) return;
+    requestVersion.current++;
+    setScope(next);
+    setLoading(true);
+    setDetail(null);
+    setRuns([]);
+    setError('');
+    setNotice('');
+    setSearch('');
+    setBusy('');
+  };
+
   useEffect(()=>{
     let active=true;
     apiRequest('/api/payroll/accountant/access').then(r=>{if(active){setAccess(r.data);setScope(r.data.defaultScope);}})
@@ -21,12 +34,12 @@ export default function AccountantPayroll() {
   useEffect(()=>{
     if(!scope)return;
     const version=++requestVersion.current;
-    setLoading(true);setDetail(null);setRuns([]);setError('');setNotice('');setSearch('');
+    let active = true;
     apiRequest(`/api/payroll/accountant/runs?scope=${encodeURIComponent(scope)}`)
-      .then(r=>{if(version===requestVersion.current)setRuns(r.data || []);})
-      .catch(e=>{if(version===requestVersion.current)setError(e.message);})
-      .finally(()=>{if(version===requestVersion.current)setLoading(false);});
-    return ()=>{requestVersion.current++;};
+      .then(r=>{if(active && version===requestVersion.current)setRuns(r.data || []);})
+      .catch(e=>{if(active && version===requestVersion.current)setError(e.message);})
+      .finally(()=>{if(active && version===requestVersion.current)setLoading(false);});
+    return () => { active = false; };
   },[scope]);
   const view=async run=>{
     const version=++requestVersion.current;
@@ -52,7 +65,7 @@ export default function AccountantPayroll() {
     <p>View and export payroll within your assigned access. Head Office is the consolidated company payroll.</p>
     <div style={panel}>
       <label htmlFor="accountant-payroll-scope">Payroll scope </label>
-      <select id="accountant-payroll-scope" value={scope} disabled={Boolean(busy)} onChange={e=>setScope(e.target.value)} style={{...button,marginLeft:10,maxWidth:'100%'}}>
+      <select id="accountant-payroll-scope" value={scope} disabled={Boolean(busy)} onChange={e=>changeScope(e.target.value)} style={{...button,marginLeft:10,maxWidth:'100%'}}>
         {(access?.scopes || []).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
       <p style={{color:'#B6CDBF',fontSize:13}}>Read-only reports. Payroll preparation, approvals and the Chief Accountant payout workflow remain with their assigned roles.</p>

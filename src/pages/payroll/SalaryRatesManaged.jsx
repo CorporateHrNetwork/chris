@@ -48,24 +48,26 @@ export default function SalaryRatesManaged() {
   const [importResult, setImportResult] = useState(null);
   const [busy, setBusy] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [response, capabilityResponse] = await Promise.all([
-        apiRequest("/api/payroll/salary-rates"),
-        apiRequest("/api/payroll/hr-input-capabilities").catch(() => ({ data: {} })),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/payroll/salary-rates"),
+    apiRequest("/api/payroll/hr-input-capabilities").catch(() => ({ data: {} })),
+  ])
+    .then(([response, capabilityResponse]) => {
       setRates(response?.data || []);
       setCapabilities((current) => ({ ...current, ...(capabilityResponse?.data || {}) }));
       setError("");
-    } catch (requestError) {
+    })
+    .catch((requestError) => {
       setError(requestError?.message || "Unable to load salary rates.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, [load]);
+  const load = () => {
+    setLoading(true);
+    return fetchData();
+  };
+
+  useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => {
     if (!message) return undefined;
     const timer = window.setTimeout(() => setMessage(""), 5000);

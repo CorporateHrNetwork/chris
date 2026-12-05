@@ -1,6 +1,6 @@
 import { formatEmployeeStatus } from "../../utils/employeeStatus";
 import EmployeeStatusBadge from "../common/StatusBadge";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useNavigate,
   useParams,
@@ -414,29 +414,20 @@ function EmployeeProfile() {
   };
 
 
-  const loadProfile = async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const [
-        result,
-        lineManagerResult,
-        levelResult,
-      ] = await Promise.all([
+  const fetchProfile = useCallback((signal) => Promise.all([
         apiRequest(
           `/api/employees/${encodeURIComponent(
             employeeNumber
-          )}`
+          )}`, { signal }
         ),
         apiRequest(
-          `/api/line-managers/employees/${encodeURIComponent(employeeNumber)}`
+          `/api/line-managers/employees/${encodeURIComponent(employeeNumber)}`, { signal }
         ),
         apiRequest(
-          `/api/employees/${encodeURIComponent(employeeNumber)}/employment-level`
+          `/api/employees/${encodeURIComponent(employeeNumber)}/employment-level`, { signal }
         ).catch(() => ({ data: null })),
-      ]);
-
+  ]).then(([result, lineManagerResult, levelResult]) => {
+      if (signal?.aborted) return;
       const employee =
         result.data;
 
@@ -544,9 +535,9 @@ function EmployeeProfile() {
           const match = (onboardingResult?.data || []).find(
             (record) => record.employee?.employeeNumber === employeeNumber
           );
-          setOnboardingRecord(match || null);
+          if (!signal?.aborted) setOnboardingRecord(match || null);
         })
-        .catch(() => setOnboardingRecord(null));
+        .catch(() => { if (!signal?.aborted) setOnboardingRecord(null); });
 
       setFormData({
         name:
@@ -593,109 +584,73 @@ function EmployeeProfile() {
           ),
       });
       return levelResult?.data || null;
-    } catch (err) {
-      console.error(
-        "Employee profile error:",
-        err
-      );
+  }).catch((error) => {
+    if (signal?.aborted) return;
+    console.error("Employee profile error:", error);
+    setError(error.message || "CHRIS could not load the employee profile.");
+  }).finally(() => {
+    if (!signal?.aborted) setLoading(false);
+  }), [employeeNumber, setProfile, setOnboardingRecord, setFormData, setLoading]);
 
-      setError(
-        err.message ||
-          "CHRIS could not load the employee profile."
-      );
-    } finally {
-      setLoading(false);
-    }
+  const fetchLifecycleHistory = useCallback((signal) =>
+    apiRequest(`/api/employees/${encodeURIComponent(employeeNumber)}/lifecycle`, { signal })
+      .then((result) => {
+        if (!signal?.aborted) setLifecycleHistory(result.data || []);
+      })
+      .catch((error) => {
+        if (!signal?.aborted) {
+          console.error("Employee lifecycle history error:", error);
+          setLifecycleError(error.message || "CHRIS could not load employment history.");
+        }
+      })
+      .finally(() => { if (!signal?.aborted) setLifecycleLoading(false); }),
+    [employeeNumber]
+  );
+
+  const fetchEmploymentEpisodes = useCallback((signal) =>
+    apiRequest(`/api/employees/${encodeURIComponent(employeeNumber)}/employment-episodes`, { signal })
+      .then((result) => {
+        if (!signal?.aborted) setEmploymentEpisodes(result.data || []);
+      })
+      .catch((error) => {
+        if (!signal?.aborted) {
+          console.error("Employee employment episodes error:", error);
+          setEpisodesError(error.message || "CHRIS could not load employment episodes.");
+        }
+      })
+      .finally(() => { if (!signal?.aborted) setEpisodesLoading(false); }),
+    [employeeNumber]
+  );
+
+  const loadProfile = () => {
+    setLoading(true);
+    setError("");
+    return fetchProfile();
   };
-  /*
-  ============================================================
-  LOAD EMPLOYMENT HISTORY
-  ============================================================
-  */
+  const loadLifecycleHistory = () => {
+    setLifecycleLoading(true);
+    setLifecycleError("");
+    return fetchLifecycleHistory();
+  };
+  const [previousEmployeeNumber, setPreviousEmployeeNumber] = useState(employeeNumber);
+  if (previousEmployeeNumber !== employeeNumber) {
+    setPreviousEmployeeNumber(employeeNumber);
+    setLoading(true);
+    setLifecycleLoading(true);
+    setEpisodesLoading(true);
+    setError("");
+    setLifecycleError("");
+    setEpisodesError("");
+  }
 
-  const loadLifecycleHistory =
-    async () => {
-      try {
-        setLifecycleLoading(
-          true
-        );
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchProfile(controller.signal);
+    fetchLifecycleHistory(controller.signal);
+    fetchEmploymentEpisodes(controller.signal);
+    return () => controller.abort();
+  }, [fetchProfile, fetchLifecycleHistory, fetchEmploymentEpisodes]);
 
-        setLifecycleError("");
-
-        const result =
-          await apiRequest(
-            `/api/employees/${encodeURIComponent(
-              employeeNumber
-            )}/lifecycle`
-          );
-
-        setLifecycleHistory(
-          result.data || []
-        );
-      } catch (err) {
-        console.error(
-          "Employee lifecycle history error:",
-          err
-        );
-
-        setLifecycleError(
-          err.message ||
-            "CHRIS could not load employment history."
-        );
-      } finally {
-        setLifecycleLoading(
-          false
-        );
-      }
-    };
-
-    /*
-  ============================================================
-  LOAD EMPLOYMENT EPISODES
-  ============================================================
-  */
-
-  const loadEmploymentEpisodes =
-    async () => {
-      try {
-        setEpisodesLoading(
-          true
-        );
-
-        setEpisodesError("");
-
-        const result =
-          await apiRequest(
-            `/api/employees/${encodeURIComponent(
-              employeeNumber
-            )}/employment-episodes`
-          );
-
-        setEmploymentEpisodes(
-          result.data || []
-        );
-      } catch (err) {
-        console.error(
-          "Employee employment episodes error:",
-          err
-        );
-
-        setEpisodesError(
-          err.message ||
-            "CHRIS could not load employment episodes."
-        );
-      } finally {
-        setEpisodesLoading(
-          false
-        );
-      }
-    };
-
-useEffect(() => {
-    loadProfile();
-    loadLifecycleHistory();
-    loadEmploymentEpisodes();
-  }, [employeeNumber]);
   const handleChange = (
     event
   ) => {

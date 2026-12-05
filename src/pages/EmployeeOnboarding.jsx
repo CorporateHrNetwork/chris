@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -386,13 +387,7 @@ function EmployeeOnboarding({
     return () => window.clearTimeout(timer);
   }, [startError]);
 
-  async function load() {
-    setLoading(true);
-    setEmployeeLoadError("");
-    setTemplateLoadError("");
-    setStatusLoadError("");
-
-    const results = await loadOnboardingPageResources({
+  const fetchResources = useCallback(() => loadOnboardingPageResources({
       apiRequest,
       onEmployees: (items) => {
         setEmployees(items);
@@ -400,8 +395,7 @@ function EmployeeOnboarding({
       },
       onTemplates: setTemplates,
       onRecords: setRecords,
-    });
-
+    }).then((results) => {
     if (!results.employees.ok) {
       setEmployeesLoaded(false);
       setEmployeeLoadError(
@@ -419,11 +413,17 @@ function EmployeeOnboarding({
       );
     }
     setLoading(false);
-  }
+  }), []);
 
-  useEffect(() => {
-    load();
-  }, []);
+  const load = () => {
+    setLoading(true);
+    setEmployeeLoadError("");
+    setTemplateLoadError("");
+    setStatusLoadError("");
+    return fetchResources();
+  };
+
+  useEffect(() => { fetchResources(); }, [fetchResources]);
   useEffect(() => () => personalDetailsRequest.current?.abort(), []);
   /*
   AUTO-CLEAR ONBOARDING FEEDBACK
