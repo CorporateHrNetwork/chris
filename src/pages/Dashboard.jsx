@@ -5,6 +5,7 @@ import {
   useState,
 } from "react";
 
+import BranchContextSelector from "../components/BranchContextSelector";
 import DashboardHeader from "../components/dashboard/DashboardHeader";
 import KpiCard from "../components/dashboard/KpiCard";
 import AttendanceChart from "../components/dashboard/AttendanceChart";
@@ -217,13 +218,8 @@ function Dashboard() {
       }}
     >
       <DashboardHeader />
-      {profile?.organization?.slug === "zermatt-liquor-limited" && (
-        <p role="status">
-          {profile.activeLocationId
-            ? profile.availableLocations?.find(location => location.id === profile.activeLocationId)?.name || "Selected branch"
-            : profile.consolidatedHeadOffice ? "Head Office · All branches" : "Assigned locations"}
-        </p>
-      )}
+      {profile?.organization?.slug === "zermatt-liquor-limited" &&
+        profile.locationScope === "ALL_LOCATIONS" && <BranchContextSelector showStatus />}
 
       <WorkforceKpis />
 
