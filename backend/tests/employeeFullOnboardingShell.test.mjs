@@ -11,7 +11,7 @@ const onboarding = read("backend/src/routes/onboardingRoutes.js");
 const app = read("src/App.jsx");
 const orchestration = read("src/utils/fullOnboardingOrchestration.js");
 
-assert.match(entry, /mode === "full"[\s\S]*<FullOnboardingWizard/);
+assert.match(entry, /return <FullOnboardingWizard\s*\/>/);
 for (const step of [
   "Personal Information", "Employment Information", "Organization Placement",
   "Compensation / Payment Setup", "Statutory Information", "Documents",
@@ -41,12 +41,14 @@ assert.match(shell, /<OnboardingSectionDataForm sectionKey="payment-details"/);
 assert.match(shell, /<OnboardingSectionDataForm sectionKey="statutory-details"/);
 assert.match(orchestration, /\/sections\/\$\{encodeURIComponent\(key\)\}/);
 assert.match(orchestration, /new FormData\(\)[\s\S]*\/documents`/);
-assert.doesNotMatch(shell, /basicSalary|grossSalary|salaryRate|allowance|deduction/i);
+assert.match(shell, /zermattTenant && \(!Number\.isFinite\(Number\(form\.grossSalary\)\) \|\| Number\(form\.grossSalary\) <= 0\)/);
+assert.match(shell, /zermattTenant && !form\.salaryEffectiveFrom/);
 
 // Backend remains tenant scoped and blocks duplicate active onboarding.
 assert.match(onboarding, /employeeOnboarding\.findFirst\([\s\S]*organizationId[\s\S]*status:\s*\{[\s\S]*not: "COMPLETED"/);
 assert.match(onboarding, /ACTIVE_ONBOARDING_REUSED/);
 assert.match(app, /path="\/employees\/:employeeNumber\/onboarding"/);
-assert.match(shell, /`\/employees\/\$\{encodeURIComponent\(createdEmployee\.employeeNumber\)\}\/onboarding`/);
+assert.match(shell, /follow\(`\/employees\/\$\{encodeURIComponent\(completionEmployee\.employeeNumber\)\}`\)/);
+assert.match(shell, /follow\("\/employees\/onboarding"\)/);
 
 console.log("PASS: Full Onboarding shell and retry-safe orchestration contracts passed.");

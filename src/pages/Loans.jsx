@@ -91,7 +91,6 @@ function repaymentPlan(terms, startMonth) {
 function Loans({ completedOnly = false }) {
   const navigate = useNavigate();
   const formRef = useRef(null);
-  const [summary, setSummary] = useState({});
   const [loans, setLoans] = useState([]);
   const [recoveries, setRecoveries] = useState([]);
   const [loanPolicies, setLoanPolicies] = useState([]);
@@ -122,14 +121,12 @@ function Loans({ completedOnly = false }) {
     try {
       setLoading(true);
       setError("");
-      const [summaryResult, loansResult, recoveryResult, policyResult, capabilityResult] = await Promise.all([
-        apiRequest("/api/loans/summary"),
+      const [loansResult, recoveryResult, policyResult, capabilityResult] = await Promise.all([
         apiRequest("/api/loans"),
         apiRequest("/api/loans/recoveries"),
         apiRequest("/api/loans/policies"),
         apiRequest("/api/payroll/hr-input-capabilities").catch(() => ({ data: {} })),
       ]);
-      setSummary(summaryResult?.data || {});
       setLoans(loansResult?.data || []);
       setRecoveries(recoveryResult?.data || []);
       setLoanPolicies(policyResult?.data?.policies || []);

@@ -100,7 +100,7 @@ test("ZERMATT Loans and Salary Advances use external approval/payment with branc
   assert.ok(revisedMount < legacyLoanMount);
 
   requireText(loansPage, [
-    'title="Loans Dashboard"',
+    'title={completedOnly ? "Completed Loans" : "Active Loans"}',
     "Record Approved & Disbursed Loan",
     "approved manually by the GM",
     "paid outside CHRiS by Accounts",

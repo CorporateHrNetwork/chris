@@ -39,7 +39,7 @@ test("ZERMATT loans expose zero-interest profiles, amortization and individual/b
     "buildAmortizationSchedule",
     "interestRatePercent: 0",
     "totalInterest: 0",
-    "APPROVED_PAYROLL_ONLY",
+    "APPROVED_PAYROLL_OR_RECORDED_EXTERNAL_SETTLEMENT",
     "MONTH_END_FROM_RECOVERY_START",
     "historicalRecoveriesImmutable: true",
     'FROM "payroll_loan_recoveries"',
@@ -115,12 +115,12 @@ test("ZERMATT loans expose zero-interest profiles, amortization and individual/b
   }
 
   assert.ok(loansUi.includes("Loan Policy / Purpose"), "Loans form must expose controlled loan policy selection");
-  assert.ok(loansUi.includes("Select loan policy"), "Loans form must not rely on free-typed purpose");
-  assert.ok(loansUi.includes(">Profile<"), "Loan Register must expose a clickable Profile action");
-  assert.ok(loansUi.includes("Export XLSX"), "Loan Register must expose bulk XLSX export");
+  assert.match(loansUi, /<select[^>]*value=\{form\.purpose\}[^>]*required>[\s\S]*loanPolicies\.map\(/, "Loans form must require a purpose from its policy selector");
+  assert.match(loansUi, /onClick=\{\(\) => setSelectedLoanProfile\(loan\.id\)\}>View Profile</);
+  assert.match(loansUi, /onClick=\{\(\) => exportBulk\("xlsx"\)\}/, "Loan Register must expose bulk XLSX export");
   assert.ok(loansUi.includes("Export CSV"), "Loan Register must expose bulk CSV export");
   assert.ok(loansUi.includes("Export PDF"), "Loan Register must expose bulk PDF export");
-  assert.ok(loansUi.includes("apiDownload(`/api/loans/reports/export?format=${format}`)"), "bulk loan report download wiring missing");
+  assert.ok(loansUi.includes("apiDownload(`/api/loans/reports/export?format=${format}&view=${completedOnly ? \"completed\" : \"active\"}`)"), "bulk loan exports must preserve the current register");
 
   assert.ok(profileUi.includes("Loan Amortization Schedule"), "individual profile must display amortization schedule");
   assert.ok(profileUi.includes("Repayment History"), "individual profile must display repayment history");
