@@ -1,4 +1,4 @@
-import {
+import { useCallback,
   useEffect,
   useMemo,
   useState,
@@ -184,19 +184,7 @@ function Designations() {
   ============================================================
   */
 
-  const loadData =
-    async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const [
-          departmentResult,
-          designationResult,
-          templateResult,
-          levelResult,
-        ] =
-          await Promise.all([
+  const fetchLoadData = useCallback(() => Promise.all([
             apiRequest(
               "/api/employees/career/departments"
             ),
@@ -212,7 +200,8 @@ function Designations() {
             apiRequest(
               "/api/employees/career/levels"
             ),
-          ]);
+          ])
+    .then(([departmentResult, designationResult, templateResult, levelResult]) => {
 
         const nextDepartments =
           departmentResult.data ||
@@ -271,7 +260,8 @@ function Designations() {
             );
           }
         );
-      } catch (err) {
+          })
+    .catch((err) => {
         console.error(
           "Organization structure load error:",
           err
@@ -281,15 +271,18 @@ function Designations() {
           err.message ||
             "Unable to load organization structure."
         );
-      } finally {
-        setLoading(false);
-      }
-    };
+          })
+    .finally(() => setLoading(false)), []);
 
+  const loadData = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchLoadData();
+  }, [fetchLoadData]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    fetchLoadData();
+  }, [fetchLoadData]);
 
 
   /*

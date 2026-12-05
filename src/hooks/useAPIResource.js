@@ -3,7 +3,7 @@ import { apiRequest } from "../services/api";
 
 const emptyList = [];
 
-export default function usePayrollResource(path, initial = emptyList) {
+export default function useAPIResource(path, initial = emptyList) {
   const [result, setResult] = useState(null);
   const request = useRef(null);
   const activePath = useRef(null);

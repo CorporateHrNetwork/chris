@@ -18,10 +18,10 @@ export default function PerformanceEvaluationWorkspace({essRequest,children=null
   const priority=r=>r.actions.includes("manager")?0:r.actions.some(a=>["self","finalise","appeal","assign-appeal","acknowledge","dispute"].includes(a))?1:completedStatuses.has(r.status)?3:2;
   const reviews=(data?.reviews||[]).filter(r=>showCompleted||!completedStatuses.has(r.status)).sort((a,b)=>priority(a)-priority(b)||String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const request=essRequest||apiRequest;
-  const load=useCallback(async()=>{
-    try{const result=await request(base+(essRequest?"/ess":"/workspace"));setData(result.data);setError("");}
-    catch(e){setError(e.message||"Unable to load performance evaluation.");}
-  },[request,essRequest]);
+  const load = useCallback(() => request(base + (essRequest ? "/ess" : "/workspace"))
+    .then((result) => { setData(result.data); setError(""); })
+    .catch((error) => setError(error.message || "Unable to load performance evaluation.")),
+  [request, essRequest]);
   useEffect(()=>{load();},[load]);
   async function perform(path,body={},method="POST"){
     setBusy(true);setError("");

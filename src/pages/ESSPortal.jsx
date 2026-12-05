@@ -74,8 +74,19 @@ function Statutory({data}){const s=data.statutory.registered||{};return <Page h=
 function Payroll({data}){const p=data.payment||{},latest=data.payroll.latestCalculation||data.payroll.latestPayslip;return <Page h="Payment & Payroll" s="Your registered payment instructions and latest payroll information."><Card t="Payment information"><Info items={[["Bank Name",p.bankName],["Account Name",p.accountName],["Account Number",p.accountNumber],["Bank Code",p.bankCode],["Payment Method",p.paymentMethod],["Payroll Currency",p.payrollCurrency]]}/></Card><Card t="Payroll summary"><Info items={[["Approved Payslips",data.payroll.payslips.length],["Payroll Previews",(data.payroll.previews||[]).length],["Latest Gross Pay",latest?money(latest.grossPay,latest.currency):"—"],["Latest Net Pay",latest?money(latest.netPreview,latest.currency):"—"],["Payroll Status",latest?title(latest.runStatus):"—"],["Latest Pay Date",date(latest?.payDate)]]}/>{latest&&latest.runStatus!=="APPROVED"&&<p className="muted">Preview only — awaiting payroll approval. These figures may change.</p>}</Card></Page>}
 
 function RunningLoans(){
- const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[revision,setRevision]=useState(0);
- useEffect(()=>{let active=true;setLoading(true);setError("");setRows([]);essRequest("/api/ess/loans").then(r=>{if(active)setRows(r.data||[])}).catch(e=>{if(active)setError(e.message||"Unable to load your loan summary.")}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[revision]);
+ const [result, setResult] = useState(null);
+ const [revision, setRevision] = useState(0);
+ const current = result?.revision === revision ? result : null;
+ const rows = current?.rows || [];
+ const loading = !current;
+ const error = current?.error;
+ useEffect(() => {
+  let active = true;
+  essRequest("/api/ess/loans")
+   .then((response) => { if (active) setResult({ revision, rows: response.data || [] }); })
+   .catch((error) => { if (active) setResult({ revision, error: error.message || "Unable to load your loan summary." }); });
+  return () => { active = false; };
+ }, [revision]);
  const monthLabel=value=>value?new Date(value+"-01T00:00:00Z").toLocaleDateString("en-NG",{month:"long",year:"numeric",timeZone:"UTC"}):"—";
  return <Page h="Running Loan Summary" s="Your own loan balances and repayment schedule."><Card t="My loans" a="Refresh" click={()=>setRevision(v=>v+1)}>
  <p className="muted">Total paid includes recorded opening repayments, posted payroll recoveries and recorded external settlements. Reversed recoveries are excluded. Expected final deduction months follow the current schedule and may change after pauses or corrections. Loan recovery is through end-of-month payroll; no loan deduction is made from Mid-month Transport Support Pay.</p>

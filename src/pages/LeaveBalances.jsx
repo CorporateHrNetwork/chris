@@ -16,8 +16,13 @@ export default function LeaveBalances() {
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [previousContext, setPreviousContext] = useState({ employeeNumber, year });
+  if (previousContext.employeeNumber !== employeeNumber || previousContext.year !== year) {
+    setPreviousContext({ employeeNumber, year });
+    setPolicyId("");
+    setResult(null);
+  }
   const [error, setError] = useState("");
   const [showRegister, setShowRegister] = useState(false);
   const [register, setRegister] = useState([]);
@@ -35,30 +40,33 @@ export default function LeaveBalances() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    setPolicyId("");
-    setData(null);
-    if (!employeeNumber) return;
-    setLoading(true);
-    setError("");
-    apiRequest(`/api/leave/employees/${employeeNumber}/ledger?leaveYear=${year}`)
-      .then((response) => setData(response.data))
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setLoading(false));
-  }, [employeeNumber, year]);
+  const query = new URLSearchParams({ leaveYear: String(year) });
+  if (policyId) query.set("leavePolicyId", policyId);
+  const ledgerUrl = employeeNumber
+    ? `/api/leave/employees/${encodeURIComponent(employeeNumber)}/ledger?${query}`
+    : null;
+  const current = result?.url === ledgerUrl ? result : null;
+  const data = current?.data || (result?.data ? { ...result.data, ledger: null } : null);
+  const loading = Boolean(ledgerUrl && !current);
+  const ledgerError = current?.error;
 
   useEffect(() => {
-    if (!employeeNumber || !policyId) {
-      setData((current) => current ? { ...current, ledger: null } : current);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    apiRequest(`/api/leave/employees/${employeeNumber}/ledger?leaveYear=${year}&leavePolicyId=${policyId}`)
-      .then((response) => setData(response.data))
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setLoading(false));
-  }, [employeeNumber, policyId, year]);
+    if (!ledgerUrl) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiRequest(ledgerUrl, { signal })
+      .then((response) => {
+        if (!signal.aborted) setResult({ url: ledgerUrl, data: response.data });
+      })
+      .catch((error) => {
+        if (!signal.aborted) setResult((previous) => ({
+          url: ledgerUrl,
+          data: previous?.data ? { ...previous.data, ledger: null } : null,
+          error: error.message,
+        }));
+      });
+    return () => controller.abort();
+  }, [ledgerUrl]);
 
   const filtered = useMemo(() => {
     const query = search.toLowerCase().trim();
@@ -122,7 +130,7 @@ export default function LeaveBalances() {
   const actions = <><button style={styles.button} onClick={toggleRegister}>{showRegister ? "Hide" : "View"} Organization Register</button>{ledger && <><button style={styles.button} onClick={() => printLedgerReport(report)}>Print</button><details className="leave-ledger-export"><summary style={styles.primary}>Export ▾</summary><div className="leave-ledger-export-menu"><button type="button" onClick={() => exportLedgerXlsx(report, reportRows)}>Excel (.xlsx)</button><button type="button" onClick={() => exportLedgerPdf(report)}>PDF</button><button type="button" onClick={() => exportLedgerCsv(report, reportRows)}>CSV</button></div></details></>}</>;
 
   return <LeavePage title="Employee Leave Ledger" description="Authoritative employee + policy leave projection. Committed means PENDING only." actions={actions}>
-    {error && <Notice error>{error}</Notice>}
+    {(ledgerError || error) && <Notice error>{ledgerError || error}</Notice>}
     <Panel title="Select employee and governing policy"><div className="leave-ledger-selectors">
       <label className="leave-ledger-field">Leave Year<input className="leave-ledger-control" style={styles.input} type="number" value={year} onChange={(event) => setYear(Number(event.target.value))}/></label>
       <label className="leave-ledger-field leave-ledger-search">Search Employee<input className="leave-ledger-control" style={styles.input} value={search} onChange={(event) => { setSearch(event.target.value); setSearchOpen(true); setActiveSuggestion(0); }} onFocus={() => setSearchOpen(true)} onBlur={() => setTimeout(() => setSearchOpen(false), 120)} onKeyDown={searchKeyDown} placeholder="Number, first name, surname or full name" role="combobox" aria-autocomplete="list" aria-expanded={searchOpen && Boolean(search.trim())} aria-controls="leave-ledger-employee-suggestions"/>{searchOpen && search.trim() && <div id="leave-ledger-employee-suggestions" className="leave-ledger-suggestions" role="listbox">{filtered.length ? filtered.map((employee, index) => <button type="button" role="option" aria-selected={index === activeSuggestion} className={`leave-ledger-suggestion${index === activeSuggestion ? " is-active" : ""}`} key={employee.id} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseEmployee(employee)}><strong>{employee.employeeNumber} — {employeeName(employee)}</strong><span>{employee.designation?.name || "No designation"}{employee.department?.name ? ` · ${employee.department.name}` : ""}</span></button>) : <div className="leave-ledger-no-results">No matching employees found.</div>}</div>}</label>

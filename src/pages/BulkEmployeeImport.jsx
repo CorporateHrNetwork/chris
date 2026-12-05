@@ -21,8 +21,7 @@ export default function BulkEmployeeImport({ assignmentsOnly = false }) {
   const [assignmentNotice, setAssignmentNotice] = useState("");
   const assignmentSuccessTimer = useRef(null);
   const [employeeSearch, setEmployeeSearch] = useState("");
-  const [employeeMatches, setEmployeeMatches] = useState([]);
-  const [employeeSearchBusy, setEmployeeSearchBusy] = useState(false);
+  const [employeeMatchResult, setEmployeeMatchResult] = useState(null);
   const [selectedAssignmentEmployee, setSelectedAssignmentEmployee] = useState(null);
   const [assignmentFile, setAssignmentFile] = useState(null);
   const [assignmentPreview, setAssignmentPreview] = useState(null);
@@ -49,42 +48,30 @@ export default function BulkEmployeeImport({ assignmentsOnly = false }) {
     };
   }, [mode]);
 
+  const selectedLabel = selectedAssignmentEmployee
+    ? `${selectedAssignmentEmployee.employeeNumber} — ${selectedAssignmentEmployee.employeeName}`
+    : "";
+  const searchTerm = employeeSearch.trim();
+  const query = mode === "assign" && searchTerm.length >= 2 && searchTerm !== selectedLabel ? searchTerm : "";
+  const employeeMatches = query && employeeMatchResult?.query === query ? employeeMatchResult.rows : [];
+  const employeeSearchBusy = Boolean(query && employeeMatchResult?.query !== query);
   useEffect(() => {
-    if (mode !== "assign") return undefined;
-    const query = employeeSearch.trim();
-    const selectedLabel = selectedAssignmentEmployee
-      ? `${selectedAssignmentEmployee.employeeNumber} — ${selectedAssignmentEmployee.employeeName}`
-      : "";
-
-    if (query.length < 2 || query === selectedLabel) {
-      setEmployeeMatches([]);
-      setEmployeeSearchBusy(false);
-      return undefined;
-    }
-
-    let cancelled = false;
-    setEmployeeSearchBusy(true);
+    if (!query) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = window.setTimeout(() => {
-      apiRequest(`/api/employee-assignments/employees/search?q=${encodeURIComponent(query)}`)
+      apiRequest(`/api/employee-assignments/employees/search?q=${encodeURIComponent(query)}`, { signal })
         .then((response) => {
-          if (!cancelled) setEmployeeMatches(response.data || []);
+          if (!signal.aborted) setEmployeeMatchResult({ query, rows: response.data || [] });
         })
-        .catch((err) => {
-          if (!cancelled) {
-            setEmployeeMatches([]);
-            setError(err.message || "Unable to search employees.");
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setEmployeeSearchBusy(false);
+        .catch((error) => {
+          if (signal.aborted) return;
+          setEmployeeMatchResult({ query, rows: [] });
+          setError(error.message || "Unable to search employees.");
         });
     }, 250);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [mode, employeeSearch, selectedAssignmentEmployee]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [query]);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
@@ -92,7 +79,7 @@ export default function BulkEmployeeImport({ assignmentsOnly = false }) {
     setAssignmentNotice("");
     if (nextMode !== "assign") {
       setEmployeeSearch("");
-      setEmployeeMatches([]);
+      setEmployeeMatchResult(null);
       setSelectedAssignmentEmployee(null);
     }
   };
@@ -100,7 +87,7 @@ export default function BulkEmployeeImport({ assignmentsOnly = false }) {
   const selectAssignmentEmployee = (employee) => {
     setSelectedAssignmentEmployee(employee);
     setEmployeeSearch(`${employee.employeeNumber} — ${employee.employeeName}`);
-    setEmployeeMatches([]);
+    setEmployeeMatchResult(null);
     setAssignment((current) => ({
       ...current,
       employeeNumber: employee.employeeNumber,
@@ -182,7 +169,7 @@ export default function BulkEmployeeImport({ assignmentsOnly = false }) {
       );
       setAssignmentNotice(response.message || "Employee assignment saved.");
       setEmployeeSearch("");
-      setEmployeeMatches([]);
+      setEmployeeMatchResult(null);
       setSelectedAssignmentEmployee(null);
       setAssignment({
         employeeNumber: "",

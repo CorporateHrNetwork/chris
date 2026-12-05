@@ -12,7 +12,7 @@ export default function LeaveActive(){
       if(!Array.isArray(result.data))throw new Error("Unable to read active leave requests.");
       if(active){setRows(activeLeaves(result.data,new Date(),getStoredOrganization()?.timezone||"Africa/Lagos"));setError("");}
     }).catch(err=>{if(active)setError(err.message)}).finally(()=>{if(active)setLoading(false)});
-    setLoading(true);load();window.addEventListener("focus",load);
+    load();window.addEventListener("focus",load);
     const timer=window.setInterval(load,60000);
     return()=>{active=false;window.removeEventListener("focus",load);window.clearInterval(timer)};
   },[revision]);
@@ -27,7 +27,7 @@ export default function LeaveActive(){
     {key:"department",label:"Department",render:r=>r.employee?.department?.name||"-"},
     {key:"action",label:"Action",render:r=><button style={styles.primary} onClick={()=>nav(r.status==="ACTIVE"?"/leave/returns":"/leave/requests")}>{r.status==="ACTIVE"?"Return to Work":"View Approved Request"}</button>},
   ];
-  return <LeavePage title="Active Leave" description="Approved leave in effect today and commenced leave awaiting return. Future approvals appear as upcoming." actions={<button style={styles.button} disabled={loading} onClick={()=>setRevision(v=>v+1)}>Refresh</button>}>
+  return <LeavePage title="Active Leave" description="Approved leave in effect today and commenced leave awaiting return. Future approvals appear as upcoming." actions={<button style={styles.button} disabled={loading} onClick={() => { setLoading(true); setRevision(v => v + 1); }}>Refresh</button>}>
     {error&&<Notice error>{error}</Notice>}
     <Panel>{loading?<p role="status">Loading active leave…</p>:!error&&<Table rows={rows} columns={columns} empty="No approved leave is in effect today and no commenced leave is awaiting return."/>}</Panel>
   </LeavePage>;

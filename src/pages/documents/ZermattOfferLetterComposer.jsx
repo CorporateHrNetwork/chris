@@ -85,22 +85,39 @@ function createPrintDocument({ values, sections, brandingLogo, signatureDataUrl 
 }
 export default function ZermattOfferLetterComposer() {
   const [employeeNameSearch, setEmployeeNameSearch] = useState("");
-  const [matches, setMatches] = useState([]);
-  const [searchLoading, setSearchLoading] = useState(false);
+  const [employeeResults, setEmployeeResults] = useState(null);
   const [selectedEmployeeNumber, setSelectedEmployeeNumber] = useState("");
   const [terms, setTerms] = useState(null);
-  const [values, setValues] = useState(initial);
+  const [draftValues, setValues] = useState(initial);
   const [overrides, setOverrides] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [editClauses, setEditClauses] = useState(false);
   const [managerSearch, setManagerSearch] = useState("");
-  const [managerMatches, setManagerMatches] = useState([]);
+  const [managerResults, setManagerResults] = useState(null);
   const [selectedManagerId, setSelectedManagerId] = useState("");
-  const [managerSearching, setManagerSearching] = useState(false);
-  const [referenceLoading, setReferenceLoading] = useState(false);
+  const [referenceResult, setReferenceResult] = useState(null);
   const [signatureDataUrl, setSignatureDataUrl] = useState("");
   const [signatureAuthorized, setSignatureAuthorized] = useState(false);
+  const employeeQuery = !selectedEmployeeNumber && employeeNameSearch.trim().length >= 2
+    ? employeeNameSearch.trim() : "";
+  const managerQuery = !selectedManagerId && terms && managerSearch.trim().length >= 2
+    ? managerSearch.trim() : "";
+  const referenceDate = draftValues.letter_date;
+  const referenceKey = selectedEmployeeNumber && referenceDate
+    ? JSON.stringify([selectedEmployeeNumber, referenceDate]) : "";
+  const matches = employeeQuery && employeeResults?.query === employeeQuery ? employeeResults.rows : [];
+  const searchLoading = Boolean(employeeQuery && employeeResults?.query !== employeeQuery);
+  const matchingManagerResults = managerQuery && managerResults?.query === managerQuery &&
+    managerResults.employeeNumber === selectedEmployeeNumber ? managerResults : null;
+  const managerMatches = matchingManagerResults?.rows || [];
+  const managerSearching = Boolean(managerQuery && !matchingManagerResults);
+  const referenceLoading = Boolean(referenceKey && referenceResult?.key !== referenceKey);
+  const values = useMemo(() => ({
+    ...draftValues,
+    offer_reference_number: referenceKey && referenceResult?.key === referenceKey ? referenceResult.value : "",
+  }), [draftValues, referenceKey, referenceResult]);
+
   const resolved = useMemo(() => ({
     ...values,
     annual_leave_days: terms?.annualLeaveDays ?? "[authoritative entitlement required]",
@@ -110,56 +127,70 @@ export default function ZermattOfferLetterComposer() {
   const sections = useMemo(() => clauses.map(([heading, text], i) => [heading, overrides[i] ?? fill(text, resolved)]), [overrides, resolved]);
   const missing = required.filter(key => !String(values[key] || "").trim());
   useEffect(() => {
-    const name = employeeNameSearch.trim();
-    if (selectedEmployeeNumber || name.length < 2) { setMatches([]); setSearchLoading(false); return; }
-    let active = true;
-    setSearchLoading(true);
+    if (!employeeQuery) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = window.setTimeout(() => {
-      apiRequest(`/api/zermatt/offer-terms/search?name=${encodeURIComponent(name)}`)
-        .then(result => { if (active) setMatches(result.data || []); })
-        .catch(err => { if (active) { setMatches([]); setError(err.message || "Employee name search failed."); } })
-        .finally(() => { if (active) setSearchLoading(false); });
+      apiRequest(`/api/zermatt/offer-terms/search?name=${encodeURIComponent(employeeQuery)}`, { signal })
+        .then((result) => {
+          if (!signal.aborted) setEmployeeResults({ query: employeeQuery, rows: result.data || [] });
+        })
+        .catch((error) => {
+          if (signal.aborted) return;
+          setEmployeeResults({ query: employeeQuery, rows: [] });
+          setError(error.message || "Employee name search failed.");
+        });
     }, 300);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [employeeNameSearch, selectedEmployeeNumber]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [employeeQuery]);
+
   useEffect(() => {
-    const query = managerSearch.trim();
-    if (selectedManagerId || !terms || query.length < 2) { setManagerMatches([]); setManagerSearching(false); return; }
-    let active = true;
+    if (!managerQuery) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = window.setTimeout(() => {
-      setManagerSearching(true);
-      apiRequest(`/api/zermatt/offer-terms/managers/search?name=${encodeURIComponent(query)}`)
-        .then(result => { if (active) setManagerMatches((result.data || []).filter(row => row.employeeNumber !== selectedEmployeeNumber)); })
-        .catch(err => { if (active) { setManagerMatches([]); setError(err.message || "Unable to search reporting managers."); } })
-        .finally(() => { if (active) setManagerSearching(false); });
+      apiRequest(`/api/zermatt/offer-terms/managers/search?name=${encodeURIComponent(managerQuery)}`, { signal })
+        .then((result) => {
+          if (signal.aborted) return;
+          const rows = (result.data || []).filter((row) => row.employeeNumber !== selectedEmployeeNumber);
+          setManagerResults({ query: managerQuery, employeeNumber: selectedEmployeeNumber, rows });
+        })
+        .catch((error) => {
+          if (signal.aborted) return;
+          setManagerResults({ query: managerQuery, employeeNumber: selectedEmployeeNumber, rows: [] });
+          setError(error.message || "Unable to search reporting managers.");
+        });
     }, 300);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [managerSearch, selectedManagerId, terms, selectedEmployeeNumber]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [managerQuery, selectedEmployeeNumber]);
+
   useEffect(() => {
-    if (!selectedEmployeeNumber || !values.letter_date) return;
+    if (!referenceKey) return;
     let active = true;
-    setReferenceLoading(true);
-    setValues(v => ({ ...v, offer_reference_number: "" }));
     apiRequest("/api/zermatt/offer-terms/reference", {
-      method: "POST", body: { employeeNumber: selectedEmployeeNumber, letterDate: values.letter_date },
-    }).then(result => { if (active) setValues(v => ({ ...v, offer_reference_number: result.data.reference })); })
-      .catch(err => { if (active) setError(err.message || "Unable to create an offer reference."); })
-      .finally(() => { if (active) setReferenceLoading(false); });
+      method: "POST", body: { employeeNumber: selectedEmployeeNumber, letterDate: referenceDate },
+    }).then((result) => {
+      if (active) setReferenceResult({ key: referenceKey, value: result.data.reference });
+    }).catch((error) => {
+      if (!active) return;
+      setReferenceResult({ key: referenceKey, value: "" });
+      setError(error.message || "Unable to create an offer reference.");
+    });
     return () => { active = false; };
-  }, [selectedEmployeeNumber, values.letter_date]);
+  }, [referenceKey, selectedEmployeeNumber, referenceDate]);
 
   async function load(employeeNumber) {
     try {
-      setLoading(true); setError(""); setTerms(null); setOverrides({});
+      setLoading(true); setError(""); setTerms(null); setOverrides({}); setReferenceResult(null);
       if (!employeeNumber) throw new Error("Select an employee from the matching names.");
       const result = await apiRequest(`/api/zermatt/offer-terms/${encodeURIComponent(employeeNumber)}`);
       const detail = result.data;
-      setManagerSearch(""); setSelectedManagerId(""); setManagerMatches([]);
+      setManagerSearch(""); setSelectedManagerId(""); setManagerResults(null);
       setSignatureDataUrl(""); setSignatureAuthorized(false);
       setTerms(detail);
       setSelectedEmployeeNumber(employeeNumber);
       setEmployeeNameSearch(detail.employeeName || "");
-      setMatches([]);
+      setEmployeeResults(null);
       const firstName = String(detail.employeeName || "").split(" ")[0];
       setValues({ ...initial, employee_full_name: detail.employeeName || "", employee_salutation_name: firstName,
         job_title: detail.designation || "", branch_name: detail.branch || "",
@@ -214,7 +245,7 @@ export default function ZermattOfferLetterComposer() {
         <input id="offer-reporting-manager" aria-label="Reports to — search by name"
           placeholder="Type reporting manager's first name or surname"
           value={managerSearch} onChange={e => {
-            setManagerSearch(e.target.value); setSelectedManagerId(""); setManagerMatches([]);
+            setManagerSearch(e.target.value); setSelectedManagerId(""); setManagerResults(null);
             setValues(v => ({ ...v, reporting_manager_or_department: "" }));
           }} />
         {managerSearching && <p role="status">Searching reporting managers…</p>}
@@ -222,7 +253,7 @@ export default function ZermattOfferLetterComposer() {
           {managerMatches.map(person => <button key={person.employeeNumber} type="button"
             style={{ display:"block", width:"100%", padding:8, textAlign:"left", marginBottom:4 }}
             onClick={() => { setSelectedManagerId(person.id); setManagerSearch(person.name);
-              setManagerMatches([]); setValues(v => ({ ...v, reporting_manager_or_department: `${person.name} — ${person.designation}` })); }}>
+              setManagerResults(null); setValues(v => ({ ...v, reporting_manager_or_department: `${person.name} — ${person.designation}` })); }}>
             {person.name} · {person.designation} · {person.branch}
           </button>)}
         </div>}

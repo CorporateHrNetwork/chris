@@ -58,12 +58,14 @@ export default function OnboardingTaskChecklist({ record, onSaved }) {
     return () => { active = false; };
   }, [record?.id]);
 
-  useEffect(() => {
+  const [previousRecord, setPreviousRecord] = useState(null);
+  if (previousRecord?.id !== record?.id || previousRecord?.tasks !== record?.tasks) {
+    setPreviousRecord({ id: record?.id, tasks: record?.tasks });
     setPersistedTasks(record?.tasks || []);
     setDrafts({});
     setFeedback(null);
     setRecentlySavedId("");
-  }, [record?.id, record?.tasks]);
+  }
 
   useEffect(() => {
     if (feedback?.type !== "success") return undefined;
@@ -89,18 +91,6 @@ export default function OnboardingTaskChecklist({ record, onSaved }) {
       inProgress: tasks.filter((task) => task.status === "IN_PROGRESS").length,
     }));
   }, [persistedTasks]);
-
-  useEffect(() => {
-    setExpanded((current) => {
-      const next = { ...current };
-      groups.forEach((group, index) => {
-        if (!(group.category in next)) {
-          next[group.category] = group.overdue > 0 || group.inProgress > 0 || index === 0;
-        }
-      });
-      return next;
-    });
-  }, [record?.id, groups]);
 
   const draft = (task) => drafts[task.id] || {
     status: task.status,
@@ -184,17 +174,19 @@ export default function OnboardingTaskChecklist({ record, onSaved }) {
     </div>
     {ownerError && <div className="onboarding-task-feedback is-error" role="alert">{ownerError}</div>}
     {feedback && <div className={`onboarding-task-feedback ${feedback.type === "error" ? "is-error" : ""}`} role={feedback.type === "error" ? "alert" : "status"}>{feedback.message}</div>}
-    {groups.map((group) => <div className="onboarding-task-group" key={group.category}>
+    {groups.map((group, index) => {
+      const isExpanded = expanded[group.category] ?? (group.overdue > 0 || group.inProgress > 0 || index === 0);
+      return <div className="onboarding-task-group" key={group.category}>
       <button
         type="button"
         className="onboarding-task-group__toggle"
-        aria-expanded={expanded[group.category] === true}
-        onClick={() => setExpanded((current) => ({ ...current, [group.category]: !current[group.category] }))}
+        aria-expanded={isExpanded}
+        onClick={() => setExpanded((current) => ({ ...current, [group.category]: !isExpanded }))}
       >
         <span><strong>{group.category}</strong><small>{group.completed}/{group.tasks.length} complete</small></span>
-        <span>{group.overdue ? `${group.overdue} overdue · ` : ""}{expanded[group.category] ? "Collapse" : "Expand"}</span>
+        <span>{group.overdue ? `${group.overdue} overdue · ` : ""}{isExpanded ? "Collapse" : "Expand"}</span>
       </button>
-      {expanded[group.category] ? <div className="onboarding-task-group__items">
+      {isExpanded ? <div className="onboarding-task-group__items">
         {group.tasks.map((task) => { const value = draft(task); const dirty = Boolean(drafts[task.id]); return <article key={task.id} className={task.isOverdue ? "is-overdue" : ""}>
           <header><div><strong>{task.title}</strong><small>{task.isRequired ? "Required" : "Optional"}{task.completionSource === "SECTION_INFERRED" ? " · Satisfied by completed onboarding section" : task.completionSource === "OPTIONAL_SECTION_INFERRED" ? " · Optional after workflow completion" : ""}</small></div>{task.isOverdue && <b>Overdue</b>}</header>
           <div className="onboarding-task-grid">
@@ -207,6 +199,6 @@ export default function OnboardingTaskChecklist({ record, onSaved }) {
           <button type="button" disabled={busy === task.id || !dirty} onClick={() => save(task)}>{busy === task.id ? "Saving…" : dirty ? "Save Task" : recentlySavedId === task.id ? "Saved" : "No changes"}</button>
         </article>; })}
       </div> : null}
-    </div>)}
+    </div>; })}
   </section>;
 }

@@ -80,42 +80,35 @@ function Payroll() {
       .catch(() => { if(active) setAccessProfile(null); });
     return () => { active = false; };
   }, []);
-  const [readiness, setReadiness] = useState(null);
-  const [compliance, setCompliance] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [dashboard, setDashboard] = useState(null);
+  const showDashboard = !WORKSPACES.has(workspace);
+  const [previousWorkspace, setPreviousWorkspace] = useState(workspace);
+  if (previousWorkspace !== workspace) {
+    setPreviousWorkspace(workspace);
+    setDashboard(null);
+  }
+  const readiness = dashboard?.readiness ?? null;
+  const compliance = dashboard?.compliance ?? null;
+  const loading = showDashboard && !dashboard;
+  const error = dashboard?.error || "";
 
   useEffect(() => {
-    let active = true;
-    if (WORKSPACES.has(workspace)) {
-      setLoading(false);
-      setError("");
-      return () => { active = false; };
-    }
-
-    setLoading(true);
+    if (!showDashboard) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     Promise.all([
-      apiRequest("/api/payroll/readiness"),
-      apiRequest("/api/payroll/compliance-policy").catch(() => null),
-    ])
-      .then(([readinessResult, complianceResult]) => {
-        if (active) {
-          setReadiness(readinessResult?.data || null);
-          setCompliance(complianceResult?.data || null);
-          setError("");
-        }
-      })
-      .catch((requestError) => {
-        if (active) {
-          setReadiness(null);
-          setError(requestError?.message || "Unable to load payroll readiness.");
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+      apiRequest("/api/payroll/readiness", { signal }),
+      apiRequest("/api/payroll/compliance-policy", { signal }).catch(() => null),
+    ]).then(([readinessResult, complianceResult]) => {
+      if (!signal.aborted) setDashboard({
+        readiness: readinessResult?.data,
+        compliance: complianceResult?.data,
       });
-    return () => { active = false; };
-  }, [workspace]);
+    }).catch((error) => {
+      if (!signal.aborted) setDashboard({ error: error.message || "Unable to load payroll readiness." });
+    });
+    return () => controller.abort();
+  }, [showDashboard, workspace]);
 
   if (accessProfile === undefined) return <PayrollWorkspaceLoading />;
   if (accessProfile?.organization?.slug === 'zermatt-liquor-limited' &&

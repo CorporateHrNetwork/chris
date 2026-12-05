@@ -12,7 +12,7 @@ const source = fs.readFileSync(
 test("successful employee assignment resets the form for the next employee", () => {
   for (const expected of [
     'setEmployeeSearch("");',
-    "setEmployeeMatches([]);",
+    "setEmployeeMatchResult(null);",
     "setSelectedAssignmentEmployee(null);",
     'employeeNumber: ""',
     'employmentType: ""',

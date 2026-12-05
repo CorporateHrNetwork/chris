@@ -18,18 +18,18 @@ export default function StatutoryRecords({ type, title }) {
   const { profile } = useAuthorization();
   const branchId = profile?.activeLocationId;
   const linkStyle = ({ isActive }) => ({ ...(isActive ? styles.primary : styles.button), textDecoration: "none" });
-  const [records, setRecords] = useState(null);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
+  const current = result?.type === type && result?.branchId === branchId ? result : null;
+  const records = current?.records;
+  const error = current?.error;
   const [period, setPeriod] = useState("");
   useEffect(() => {
     let active = true;
-    setRecords(null);
-    setError("");
     const query = new URLSearchParams();
     if (type) query.set("obligationType", type === "NSITF" ? "NSITF_ECS" : type);
     apiRequest(`/api/compliance/obligations?${query}`)
-      .then(result => { if (active) setRecords(result.data); })
-      .catch(error => { if (active) setError(error.message || "Unable to load statutory records."); });
+      .then(result => { if (active) setResult({ type, branchId, records: result.data }); })
+      .catch(error => { if (active) setResult({ type, branchId, error: error.message || "Unable to load statutory records." }); });
     return () => { active = false; };
   }, [type, branchId]);
 

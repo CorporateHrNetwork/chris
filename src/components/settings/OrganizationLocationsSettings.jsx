@@ -100,48 +100,25 @@ function OrganizationLocationsSettings() {
     setStatusUpdatingId,
   ] = useState(null);
 
-  const loadLocations =
-    useCallback(
-      async () => {
-        if (!canView) {
-          setLoading(false);
-          return;
-        }
+  const fetchLocations = useCallback(() => {
+    if (!canView) return Promise.resolve();
+    return apiRequest("/api/locations")
+      .then((result) => setLocations(result.data || []))
+      .catch((error) => {
+        console.error("CHRIS locations load error:", error);
+        setError(error.message || "Unable to load organization locations.");
+      })
+      .finally(() => setLoading(false));
+  }, [canView]);
 
-        try {
-          setLoading(true);
-          setError("");
+  const loadLocations = () => {
+    if (!canView) return;
+    setLoading(true);
+    setError("");
+    return fetchLocations();
+  };
 
-          const result =
-            await apiRequest(
-              "/api/locations"
-            );
-
-          setLocations(
-            result.data || []
-          );
-        } catch (
-          requestError
-        ) {
-          console.error(
-            "CHRIS locations load error:",
-            requestError
-          );
-
-          setError(
-            requestError.message ||
-              "Unable to load organization locations."
-          );
-        } finally {
-          setLoading(false);
-        }
-      },
-      [canView]
-    );
-
-  useEffect(() => {
-    loadLocations();
-  }, [loadLocations]);
+  useEffect(() => { fetchLocations(); }, [fetchLocations]);
 
   const totals =
     useMemo(

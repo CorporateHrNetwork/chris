@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 import { useNavigate } from "react-router-dom";
 
@@ -87,62 +87,20 @@ function AttendanceManagement({
     notes: "",
   });
 
-  async function loadShifts() {
-    setShiftError("");
+  const fetchShifts = useCallback(() => apiRequest("/api/attendance/shifts")
+    .then((result) => { setShifts(result.data || []); setShiftError(""); })
+    .catch((error) => setShiftError(error.message || "Unable to load work shifts.")), []);
 
-    try {
-      const result =
-        await apiRequest(
-          "/api/attendance/shifts"
-        );
+  const fetchReport = useCallback(() => apiRequest("/api/attendance/report")
+    .then((result) => { setReport(result.data || null); setReportError(""); })
+    .catch((error) => setReportError(error.message || "Unable to load attendance report.")), []);
 
-      setShifts(
-        result.data || []
-      );
-    } catch (error) {
-      setShiftError(
-        error.message ||
-          "Unable to load work shifts."
-      );
-    }
-  }
-
-  async function loadReport() {
-    setReportError("");
-
-    try {
-      const result =
-        await apiRequest(
-          "/api/attendance/report"
-        );
-
-      setReport(
-        result.data || null
-      );
-    } catch (error) {
-      setReportError(
-        error.message ||
-          "Unable to load attendance report."
-      );
-    }
-  }
+  const loadShifts = () => { setShiftError(""); return fetchShifts(); };
 
   useEffect(() => {
-    if (
-      view ===
-        "dashboard" ||
-      view === "shifts"
-    ) {
-      loadShifts();
-    }
-
-    if (
-      view ===
-      "dashboard"
-    ) {
-      loadReport();
-    }
-  }, [view]);
+    if (view === "dashboard" || view === "shifts") fetchShifts();
+    if (view === "dashboard") fetchReport();
+  }, [view, fetchShifts, fetchReport]);
 
   async function createShift(
     event

@@ -138,92 +138,50 @@ function UsersRolesSettings() {
   LOAD USERS
   ============================================================
   */
-  const loadUsers =
-    useCallback(
-      async () => {
-        if (!canViewUsers) {
-          setUsersLoading(false);
-          return;
-        }
+  const fetchUsers = useCallback(() => {
+    if (!canViewUsers) return Promise.resolve();
+    return apiRequest("/api/users")
+      .then((result) => setUsers(result.data || []))
+      .catch((error) => {
+        console.error("CHRIS users settings error:", error);
+        setUsersError(error.message || "Unable to load CHRIS users.");
+      })
+      .finally(() => setUsersLoading(false));
+  }, [canViewUsers]);
 
-        try {
-          setUsersLoading(true);
-          setUsersError("");
-
-          const result =
-            await apiRequest(
-              "/api/users"
-            );
-
-          setUsers(
-            result.data || []
-          );
-        } catch (error) {
-          console.error(
-            "CHRIS users settings error:",
-            error
-          );
-
-          setUsersError(
-            error.message ||
-              "Unable to load CHRIS users."
-          );
-        } finally {
-          setUsersLoading(false);
-        }
-      },
-      [canViewUsers]
-    );
+  const loadUsers = () => {
+    if (!canViewUsers) return;
+    setUsersLoading(true);
+    setUsersError("");
+    return fetchUsers();
+  };
 
   /*
   ============================================================
   LOAD ROLES
   ============================================================
   */
-  const loadRoles =
-    useCallback(
-      async () => {
-        if (!canViewRoles) {
-          setRolesLoading(false);
-          return;
-        }
+  const fetchRoles = useCallback(() => {
+    if (!canViewRoles) return Promise.resolve();
+    return apiRequest("/api/roles")
+      .then((result) => setRoles(result.data || []))
+      .catch((error) => {
+        console.error("CHRIS roles settings error:", error);
+        setRolesError(error.message || "Unable to load CHRIS roles.");
+      })
+      .finally(() => setRolesLoading(false));
+  }, [canViewRoles]);
 
-        try {
-          setRolesLoading(true);
-          setRolesError("");
+  const loadRoles = () => {
+    if (!canViewRoles) return;
+    setRolesLoading(true);
+    setRolesError("");
+    return fetchRoles();
+  };
 
-          const result =
-            await apiRequest(
-              "/api/roles"
-            );
+  useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
-          setRoles(
-            result.data || []
-          );
-        } catch (error) {
-          console.error(
-            "CHRIS roles settings error:",
-            error
-          );
-
-          setRolesError(
-            error.message ||
-              "Unable to load CHRIS roles."
-          );
-        } finally {
-          setRolesLoading(false);
-        }
-      },
-      [canViewRoles]
-    );
-
-  useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
-
-  useEffect(() => {
-    loadRoles();
-  }, [loadRoles]);
+  useEffect(() => { fetchRoles(); }, [fetchRoles]);
 
   /*
   ============================================================

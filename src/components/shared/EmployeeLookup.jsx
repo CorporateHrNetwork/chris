@@ -6,14 +6,13 @@ function EmployeeLookup({ value, onSelect, disabled = false, placeholder = "Sear
   const [employees, setEmployees] = useState([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setLoading(true);
       try {
         const result = await apiRequest("/api/employees");
         if (!cancelled) setEmployees(result.data || []);
@@ -34,14 +33,13 @@ function EmployeeLookup({ value, onSelect, disabled = false, placeholder = "Sear
     return () => document.removeEventListener("mousedown", outside);
   }, []);
 
-  useEffect(() => {
-    if (!value) {
-      setQuery("");
-      return;
-    }
-    const selected = employees.find((e) => e.employeeNumber === value);
-    setQuery(selected ? formatSelected(selected) : value);
-  }, [value, employees]);
+  const selected = employees.find((employee) => employee.employeeNumber === value);
+  const selectedLabel = selected ? formatSelected(selected) : value || "";
+  const [previousSelection, setPreviousSelection] = useState(null);
+  if (previousSelection?.value !== value || previousSelection?.label !== selectedLabel) {
+    setPreviousSelection({ value, label: selectedLabel });
+    setQuery(selectedLabel);
+  }
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();

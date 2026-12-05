@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import EmployeeSearchSelect from "../EmployeeSearchSelect";
 import { apiRequest } from "../../services/api";
 
@@ -13,30 +13,35 @@ export default function EmployeeLeaveProfileSelector() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const request = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
+
   const loadProfile = async (number, nextPolicyId = "") => {
+    request.current?.abort();
     if (!number) {
+      setLoading(false);
       setProfile(null);
       setPolicyId("");
       return;
     }
+    const controller = new AbortController();
+    request.current = controller;
     try {
       setLoading(true);
       setError("");
       const query = nextPolicyId ? `?policyId=${encodeURIComponent(nextPolicyId)}` : "";
-      const result = await apiRequest(`/api/zermatt/leave-profile/${encodeURIComponent(number)}${query}`);
+      const result = await apiRequest(`/api/zermatt/leave-profile/${encodeURIComponent(number)}${query}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setProfile(result?.data || null);
       setPolicyId(result?.data?.selectedPolicy?.id || nextPolicyId || "");
     } catch (requestError) {
+      if (controller.signal.aborted) return;
       setProfile(null);
       setError(requestError?.message || "Unable to load employee leave profile.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (employeeNumber) loadProfile(employeeNumber);
-  }, [employeeNumber]);
 
   const selectedPolicy = useMemo(() => {
     if (!profile) return null;
@@ -58,7 +63,7 @@ export default function EmployeeLeaveProfileSelector() {
           endpoint="/api/zermatt/employee-options"
           label="Employee"
           value={employeeNumber}
-          onChange={(next) => { setEmployeeNumber(next); setError(""); }}
+          onChange={(next) => { setEmployeeNumber(next); setError(""); loadProfile(next); }}
           placeholder="Search employee number or name"
         />
         <label style={fieldStyle}>

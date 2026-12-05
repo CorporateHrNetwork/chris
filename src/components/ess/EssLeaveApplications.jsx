@@ -4,12 +4,14 @@ import {essRequest} from '../../services/essApi';
 // ESS displays approved leave and historical records; all applications and
 // approvals take place outside CHRiS and are recorded by authorized HR.
 export default function EssLeaveApplications(){
- const [data,setData]=useState(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+ const [result, setResult] = useState(null);
+ const [revision, setRevision] = useState(0);
+ const data = result?.revision === revision ? result.data : null;
+ const error = result?.revision === revision ? result.error : '';
  useEffect(()=>{
   let active=true;
-  setData(null);setError('');
-  essRequest('/api/ess/leave/applications').then(r=>{if(active)setData(r.data)})
-   .catch(e=>{if(active)setError(e.message||'Unable to load leave records.')});
+  essRequest('/api/ess/leave/applications').then(r=>{if(active)setResult({ revision, data: r.data })})
+   .catch(e=>{if(active)setResult({ revision, error: e.message || 'Unable to load leave records.' })});
   return ()=>{active=false};
  },[revision]);
  const policies=data?.policies||[];

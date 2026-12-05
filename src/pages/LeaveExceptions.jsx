@@ -11,7 +11,17 @@ export default function LeaveExceptions() {
   const { hasPermission } = useAuthorization(), canManage = hasPermission("leave.manage");
   const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(initialForm),[error,setError]=useState(""),[message,setMessage]=useState(""),[saving,setSaving]=useState(false);
   const timer=useRef(null),reviewPanelRef=useRef(null);
-  const load=useCallback(async()=>{try{const response=await apiRequest("/api/leave/exceptions");setRows(response.data||[]);setError("");return response.data||[]}catch(requestError){setError(requestError.message||"Unable to load Leave Exceptions.");return[]}},[]);
+  const load = useCallback(() => apiRequest("/api/leave/exceptions")
+    .then((response) => {
+      const records = response.data || [];
+      setRows(records);
+      setError("");
+      return records;
+    })
+    .catch((error) => {
+      setError(error.message || "Unable to load leave exceptions.");
+      return [];
+    }), []);
   useEffect(()=>{load()},[load]);
   useEffect(()=>()=>{if(timer.current)window.clearTimeout(timer.current)},[]);
   useEffect(()=>{if(!selected)return undefined;const frame=window.requestAnimationFrame(()=>{const panel=reviewPanelRef.current;if(!panel)return;const safeTop=Number.parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--chris-operational-panel-safe-top"))||90;const bounds=panel.getBoundingClientRect();if(bounds.top<safeTop||bounds.bottom>window.innerHeight-12)panel.scrollIntoView({behavior:"smooth",block:"nearest"})});return()=>window.cancelAnimationFrame(frame)},[selected]);

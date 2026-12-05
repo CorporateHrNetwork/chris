@@ -30,7 +30,7 @@ export default function TransportSupportPayroll() {
  const [workedPreview,setWorkedPreview]=useState(null);
  const [workedReason,setWorkedReason]=useState('');
  const [exportColumns,setExportColumns]=useState([]);
- const [basisReadiness,setBasisReadiness]=useState(null);
+ const [basisResult, setBasisResult] = useState(null);
  const [state,setState]=useState(null),[detail,setDetail]=useState(null),[periodMonth,setMonth]=useState(''),[notes,setNotes]=useState('');
  const [receipts,setReceipts]=useState({}),[editor,setEditor]=useState(null),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const roles=state?.responsibilities||[],head=roles.includes('HEAD_HR'),ready=state?.releaseReady===true;
@@ -43,14 +43,15 @@ export default function TransportSupportPayroll() {
    if(latest)await open(latest.id);
   });
  },[]);
+ const basisReadiness = basisResult?.month === periodMonth ? basisResult.data : null;
  async function loadReadiness(){
   if(!periodMonth||!head||state?.settings?.enabled)return;
-  const r=await apiRequest(`${api}/readiness?periodMonth=${encodeURIComponent(periodMonth)}`);setBasisReadiness(r.data);
+  const r=await apiRequest(`${api}/readiness?periodMonth=${encodeURIComponent(periodMonth)}`);setBasisResult({ month: periodMonth, data: r.data });
  }
  useEffect(()=>{
-  let active=true;setBasisReadiness(null);
+  let active=true;
   if(periodMonth&&head&&!state?.settings?.enabled){
-   apiRequest(`${api}/readiness?periodMonth=${encodeURIComponent(periodMonth)}`).then(r=>{if(active)setBasisReadiness(r.data);}).catch(e=>{if(active)setError(e.message||'Unable to check benefit preparation coverage.');});
+   apiRequest(`${api}/readiness?periodMonth=${encodeURIComponent(periodMonth)}`).then(r=>{if(active)setBasisResult({ month: periodMonth, data: r.data });}).catch(e=>{if(active)setError(e.message||'Unable to check benefit preparation coverage.');});
   }
   return()=>{active=false;};
  },[periodMonth,head,state?.settings?.enabled]);

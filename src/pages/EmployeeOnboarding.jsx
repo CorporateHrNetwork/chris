@@ -262,10 +262,11 @@ function EmployeeOnboarding({
     [zermattTenant]
   );
   const navigate = useNavigate();
-  const continuationOpenedFor = useRef("");
+  const [continuationOpenedFor, setContinuationOpenedFor] = useState("");
+  const [previousRouteEmployee, setPreviousRouteEmployee] = useState(routeEmployeeNumber);
   const sectionEditorRef = useRef(null);
   const workflowCompletionRef = useRef(null);
-  const personalDetailsRequest = useRef(null);
+  const [sectionLoad, setSectionLoad] = useState(null);
   const [tab, setTab] =
     useState(routeEmployeeNumber ? "STATUS" : initialTab);
 
@@ -424,7 +425,6 @@ function EmployeeOnboarding({
   };
 
   useEffect(() => { fetchResources(); }, [fetchResources]);
-  useEffect(() => () => personalDetailsRequest.current?.abort(), []);
   /*
   AUTO-CLEAR ONBOARDING FEEDBACK
   */
@@ -706,36 +706,15 @@ function EmployeeOnboarding({
     );
   }
 
-  async function openSection(
-    record,
-    section
-  ) {
-    personalDetailsRequest.current?.abort();
-    personalDetailsRequest.current = null;
+  function openSection(record, section) {
+    setSectionLoad({ record, section });
     setPersonalDetailsStatus(section.key === "personal-details" ? "loading" : "idle");
     setSectionForm(EMPTY_PERSONAL_FORM);
     setError("");
     setFieldErrors([]);
     setWorkflowCompleteRecordId("");
     setSelectedRecord(record);
-    setSelectedSectionKey(
-      section.key
-    );
-
-    /*
-    Bring the active data-entry workspace into view after
-    the selected section has rendered.
-    */
-    window.setTimeout(() => {
-      const editor = sectionEditorRef.current;
-      if (editor) {
-        editor.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-        editor.focus({ preventScroll: true });
-      }
-    }, 80);
+    setSelectedSectionKey(section.key);
 
     const progress =
       record.sectionProgress?.[
@@ -778,13 +757,20 @@ function EmployeeOnboarding({
         ] || {}
       );
     }
-    if (
-      section.key ===
-      "personal-details"
-    ) {
-      const request = new AbortController();
-      personalDetailsRequest.current = request;
-      try {
+  }
+
+  useEffect(() => {
+    if (!sectionLoad) return;
+    const scrollTimer = window.setTimeout(() => {
+      const editor = sectionEditorRef.current;
+      editor?.scrollIntoView({ behavior: "smooth", block: "start" });
+      editor?.focus({ preventScroll: true });
+    }, 80);
+    const { record, section } = sectionLoad;
+    const request = new AbortController();
+    if (section.key === "personal-details") {
+      (async () => {
+        try {
         const employeeResult =
           await apiRequest(
             `/api/employees/${encodeURIComponent(
@@ -917,12 +903,16 @@ function EmployeeOnboarding({
             "Unable to load employee personal details."
         );
       }
+      })();
     }
-  }
+    return () => {
+      request.abort();
+      window.clearTimeout(scrollTimer);
+    };
+  }, [sectionLoad]);
 
   function clearSectionEditor() {
-    personalDetailsRequest.current?.abort();
-    personalDetailsRequest.current = null;
+    setSectionLoad(null);
     setPersonalDetailsStatus("idle");
     setSelectedSectionKey("");
     setSectionItems([]);
@@ -961,40 +951,26 @@ function EmployeeOnboarding({
     }, 80);
   }
 
-  useEffect(() => {
-    if (!routeEmployeeNumber) {
-      continuationOpenedFor.current = "";
-      return;
+  if (previousRouteEmployee !== routeEmployeeNumber) {
+    setPreviousRouteEmployee(routeEmployeeNumber);
+    setContinuationOpenedFor("");
+    if (routeEmployeeNumber) {
+      setTab("STATUS");
+      setEmployeeNumber(routeEmployeeNumber);
     }
+  }
 
-    setTab("STATUS");
-    setEmployeeNumber(routeEmployeeNumber);
-
-    const record = records.find(
-      (item) =>
-        item.employee?.employeeNumber ===
-        routeEmployeeNumber
-    );
-
-    if (
-      !record ||
-      continuationOpenedFor.current === routeEmployeeNumber
-    ) {
-      return;
-    }
-
-    continuationOpenedFor.current = routeEmployeeNumber;
-    const sections = record.template?.sections || [];
-    const nextSection =
-      sections.find(
-        (section) =>
-          record.sectionProgress?.[section.key]?.completed !== true
+  if (routeEmployeeNumber && continuationOpenedFor !== routeEmployeeNumber) {
+    const record = records.find((item) => item.employee?.employeeNumber === routeEmployeeNumber);
+    if (record) {
+      setContinuationOpenedFor(routeEmployeeNumber);
+      const sections = record.template?.sections || [];
+      const nextSection = sections.find(
+        (section) => record.sectionProgress?.[section.key]?.completed !== true
       ) || sections[0];
-
-    if (nextSection) {
-      openSection(record, nextSection);
+      if (nextSection) openSection(record, nextSection);
     }
-  }, [records, routeEmployeeNumber]);
+  }
 
   function handleSectionFormChange(
     event
@@ -1304,7 +1280,7 @@ function EmployeeOnboarding({
       setWorkflowCompleteRecordId("");
       setEmployeeNumber("");
       setTemplateId("");
-      continuationOpenedFor.current = "";
+      setContinuationOpenedFor("");
 
       setCompletionError("");
       setMessage(

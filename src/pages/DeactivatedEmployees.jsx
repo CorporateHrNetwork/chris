@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { apiRequest } from "../services/api";
+import useAPIResource from "../hooks/useAPIResource";
 import EmployeeStatusBadge from "../components/common/StatusBadge";
 
 const nameOf = (employee) => [employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(" ");
@@ -11,25 +11,10 @@ export default function DeactivatedEmployees() {
   const exited = params.get("archive") === "exited";
   const archive = exited ? "exited" : "deactivated";
   const title = exited ? "Exited Employees Archive" : "Deactivated Employees Archive";
-  const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const result = await apiRequest(`/api/employees?archive=${archive}`);
-      setEmployees(result.data || []);
-    } catch (requestError) {
-      setError(requestError.message || "Unable to load the employee archive.");
-    } finally {
-      setLoading(false);
-    }
-  }, [archive]);
+  const { data: employees, error, loading, load } = useAPIResource(`/api/employees?archive=${archive}`);
   useEffect(() => {
-    load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
   }, [load]);

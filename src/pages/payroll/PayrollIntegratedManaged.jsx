@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import usePayrollResource from "../../hooks/usePayrollResource";
+import useAPIResource from "../../hooks/useAPIResource";
 import PayrollColumnExport from '../../components/payroll/PayrollColumnExport';
 import { useNavigate } from "react-router-dom";
 import {
@@ -76,11 +76,11 @@ export default function PayrollIntegratedManaged({ mode }) {
 }
 
 function ExecuteIntegrated() {
-  const { data: periods, error: periodsError } = usePayrollResource("/api/payroll/periods");
-  const { data: runs, loading, error, setError, load } = usePayrollResource("/api/payroll/runs");
-  const { data: policyData, loading: policyLoading } = usePayrollResource("/api/payroll/compliance-policy", {});
-  const { data: profile } = usePayrollResource("/api/auth/me", {});
-  const { data: manualPayments, load: reloadManualPayments } = usePayrollResource("/api/payroll/runs/manual-payment-status", {});
+  const { data: periods, error: periodsError } = useAPIResource("/api/payroll/periods");
+  const { data: runs, loading, error, setError, load } = useAPIResource("/api/payroll/runs");
+  const { data: policyData, loading: policyLoading } = useAPIResource("/api/payroll/compliance-policy", {});
+  const { data: profile } = useAPIResource("/api/auth/me", {});
+  const { data: manualPayments, load: reloadManualPayments } = useAPIResource("/api/payroll/runs/manual-payment-status", {});
   const [paymentEditor, setPaymentEditor] = useState(null);
   const [periodId, setPeriodId] = useState("");
   const [lines, setLines] = useState([]);
@@ -679,8 +679,8 @@ function PayrollLines({ rows, onViewPayslip }) {
 }
 
 function ApprovedPayslips() {
-  const { data: rows, loading, error } = usePayrollResource("/api/payroll/payslips");
-  const { data: profile } = usePayrollResource("/api/auth/me", {});
+  const { data: rows, loading, error } = useAPIResource("/api/payroll/payslips");
+  const { data: profile } = useAPIResource("/api/auth/me", {});
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -1057,7 +1057,7 @@ async function printPayslip(row, organization = {}) {
 }
 
 function StatutoryCatalogue() {
-  const { data, loading, error } = usePayrollResource("/api/payroll/statutory-catalogue", {});
+  const { data, loading, error } = useAPIResource("/api/payroll/statutory-catalogue", {});
   const items = data?.items || [];
   return (
     <>

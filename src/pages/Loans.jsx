@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FaBalanceScale,
@@ -112,38 +112,40 @@ function Loans({ completedOnly = false }) {
   const [editingLoan, setEditingLoan] = useState(null);
   const [form, setForm] = useState(emptyForm());
   const [collateralResult, setCollateralResult] = useState(null);
-  const [suretyCheck, setSuretyCheck] = useState(null);
+  const [suretyResult, setSuretyCheck] = useState(null);
   const collateralEmployee = editingLoan ? "" : topUpParent?.employeeNumber || form.employeeNumber;
   const collateral = collateralResult?.employeeNumber === collateralEmployee ? collateralResult.statement : null;
   const collateralLoading = Boolean(collateralEmployee && collateralResult?.employeeNumber !== collateralEmployee);
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [loansResult, recoveryResult, policyResult, capabilityResult] = await Promise.all([
+  const fetchLoad = useCallback(() => Promise.all([
         apiRequest("/api/loans"),
         apiRequest("/api/loans/recoveries"),
         apiRequest("/api/loans/policies"),
         apiRequest("/api/payroll/hr-input-capabilities").catch(() => ({ data: {} })),
-      ]);
+      ])
+    .then(([loansResult, recoveryResult, policyResult, capabilityResult]) => {
       setLoans(loansResult?.data || []);
       setRecoveries(recoveryResult?.data || []);
       setLoanPolicies(policyResult?.data?.policies || []);
       setCapabilities((current) => ({ ...current, ...(capabilityResult?.data || {}) }));
-    } catch (requestError) {
+        })
+    .catch((requestError) => {
       setError(requestError?.message || "Unable to load Loans.");
-    } finally {
-      setLoading(false);
-    }
-  };
+        })
+    .finally(() => setLoading(false)), []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchLoad();
+  }, [fetchLoad]);
 
   useEffect(() => {
-    load();
+    fetchLoad();
     const refresh = () => load();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, []);
+  }, [fetchLoad, load]);
 
   const registerLoans = useMemo(() => loans.filter((loan) => completedOnly ? loan.status === "COMPLETED" : ["ACTIVE", "PAUSED"].includes(loan.status)), [loans, completedOnly]);
   const visibleRecoveries = useMemo(() => {
@@ -170,21 +172,28 @@ function Loans({ completedOnly = false }) {
     return () => controller.abort();
   }, [collateralEmployee]);
 
+  const suretyUrl = !editingLoan && !topUpParent && form.employeeNumber &&
+    form.suretyEmployeeNumber && Number(form.approvedAmount) > 0
+    ? `/api/eosb/collateral/${encodeURIComponent(form.employeeNumber)}?${new URLSearchParams({
+        validate: "true", requestedAmount: form.approvedAmount, suretyEmployeeNumber: form.suretyEmployeeNumber,
+      })}`
+    : null;
+  const suretyCheck = suretyResult?.url === suretyUrl ? suretyResult : null;
   useEffect(() => {
-    setSuretyCheck(null);
-    if (editingLoan || topUpParent || !form.employeeNumber || !form.suretyEmployeeNumber || !(Number(form.approvedAmount) > 0)) return undefined;
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ validate: "true", requestedAmount: form.approvedAmount, suretyEmployeeNumber: form.suretyEmployeeNumber });
-        const result = await apiRequest(`/api/eosb/collateral/${encodeURIComponent(form.employeeNumber)}?${params}`);
-        if (active) setSuretyCheck({ assessment: result?.data?.assessment });
-      } catch (error) {
-        if (active) setSuretyCheck({ error: error?.message || "Surety validation failed." });
-      }
+    if (!suretyUrl) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(() => {
+      apiRequest(suretyUrl, { signal })
+        .then((result) => {
+          if (!signal.aborted) setSuretyCheck({ url: suretyUrl, assessment: result?.data?.assessment });
+        })
+        .catch((error) => {
+          if (!signal.aborted) setSuretyCheck({ url: suretyUrl, error: error.message || "Surety validation failed." });
+        });
     }, 300);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [form.employeeNumber, form.suretyEmployeeNumber, form.approvedAmount, editingLoan, topUpParent]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [suretyUrl]);
 
   const setField = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));

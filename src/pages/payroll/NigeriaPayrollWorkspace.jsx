@@ -1,5 +1,5 @@
 import { useState } from "react";
-import usePayrollResource from "../../hooks/usePayrollResource";
+import useAPIResource from "../../hooks/useAPIResource";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../../services/api";
 
@@ -39,7 +39,7 @@ export default function NigeriaPayrollWorkspace({ mode }) {
 
 function StatutoryWorkspace() {
   const navigate = useNavigate();
-  const { data, loading, error } = usePayrollResource("/api/payroll/compliance-policy", {});
+  const { data, loading, error } = useAPIResource("/api/payroll/compliance-policy", {});
   const policy = data?.policy;
   if (loading) return <Panel title="Nigeria Payroll Policy"><div style={loadingStyle}>Loading policy…</div></Panel>;
   if (error) return <Feedback error={error} />;
@@ -104,7 +104,7 @@ function StatutoryWorkspace() {
 
 function RentReliefWorkspace() {
   const year = new Date().getFullYear();
-  const { data: rows, loading, error, setError, load } = usePayrollResource(`/api/payroll/tax-reliefs?taxYear=${year}`);
+  const { data: rows, loading, error, setError, load } = useAPIResource(`/api/payroll/tax-reliefs?taxYear=${year}`);
   const [form, setForm] = useState({ employeeNumber: "", taxYear: String(Math.max(2026, year)), annualRentPaid: "", evidenceReference: "", notes: "" });
   const [busy, setBusy] = useState("");
 
@@ -159,9 +159,9 @@ function RentReliefWorkspace() {
 }
 
 function ExecuteNigeriaWorkspace() {
-  const { data: periods, error: periodsError } = usePayrollResource("/api/payroll/periods");
-  const { data: runs, loading, error, setError, load } = usePayrollResource("/api/payroll/runs");
-  const { data: policyData } = usePayrollResource("/api/payroll/compliance-policy", {});
+  const { data: periods, error: periodsError } = useAPIResource("/api/payroll/periods");
+  const { data: runs, loading, error, setError, load } = useAPIResource("/api/payroll/runs");
+  const { data: policyData } = useAPIResource("/api/payroll/compliance-policy", {});
   const [periodId, setPeriodId] = useState("");
   const [lines, setLines] = useState([]);
   const [busy, setBusy] = useState("");
