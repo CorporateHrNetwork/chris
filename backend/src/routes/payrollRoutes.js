@@ -2049,7 +2049,6 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
 
   const incidents = payrollIncidents.buildIncidents({ run, lines, employeeMeta, sources: incidentSources });
   const model = payrollWorkbookModel(lines, employeeMeta, incidents);
-  const total = (selector) => model.rows.reduce((sum, row) => sum + Number(selector(row) || 0), 0);
   const headerIndex = Object.fromEntries(model.headers.map((header, index) => [header, index]));
   const totalByHeader = (header) => {
     const index = headerIndex[header];
@@ -2237,7 +2236,6 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   }
 
   dashboardRows.push([], ["SELECTED VIEW CHART DATA"]);
-  const selectedChartHeaderRowIndex = dashboardRows.length;
   dashboardRows.push(["Metric", "Amount"]);
   const selectedChartMetrics = [
     ["Gross Payroll", gross],
@@ -2276,7 +2274,6 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   }
 
   dashboardRows.push([], ["DEPARTMENT PAYROLL ALLOCATION"]);
-  const departmentHeaderRowIndex = dashboardRows.length;
   dashboardRows.push(["Department", "Headcount", "Gross Payroll", "Net Payroll", "Deductions", "Employer Cost", "Leave Allowance"]);
   const departmentDashboardRows = [];
   for (const stat of departmentStats) {
@@ -2288,7 +2285,6 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   }
 
   dashboardRows.push([], ["COST CENTRE / OPERATING UNIT PAYROLL ALLOCATION"]);
-  const costCentreHeaderRowIndex = dashboardRows.length;
   dashboardRows.push(["Cost Centre Code", "Cost Centre / Operating Unit", "Headcount", "Gross Payroll", "Net Payroll", "Deductions", "Employer Cost", "Leave Allowance"]);
   const costCentreDashboardRows = [];
   for (const stat of costCentreStats) {
@@ -2300,7 +2296,6 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   }
 
   dashboardRows.push([], ["STATUTORY COST COMPOSITION — SELECTED VIEW"]);
-  const statutoryHeaderRowIndex = dashboardRows.length;
   dashboardRows.push(["Statutory Item", "Amount"]);
   const statutoryMix = [
     ["PAYE", "PAYE", paye],

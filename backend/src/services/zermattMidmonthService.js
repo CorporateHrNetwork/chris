@@ -1,7 +1,7 @@
 const crypto=require('crypto');
 const domain=require('./zermattMidmonthDomain');
 const benefit=require('./zermattTransportBenefitControl');
-const {splitSalary,dateOnly}=require('./zermattSalarySplit');
+const {dateOnly}=require('./zermattSalarySplit');
 const id=()=>crypto.randomUUID();
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const ym=value=>dateOnly(value).slice(0,7);

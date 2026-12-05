@@ -120,7 +120,7 @@ router.get("/employee-options", requireAnyPermission("leave.view", "attendance.v
         locationCode: employee.location?.code || null,
       })),
     });
-  } catch (error) {
+  } catch  {
     return res.status(500).json({ status: "error", message: "Unable to load ZERMATT employee options." });
   }
 });

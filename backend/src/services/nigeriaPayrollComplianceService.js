@@ -600,7 +600,6 @@ function calculateAnnualPaye(chargeableIncome, bands) {
     const limit = band?.limit === null || band?.limit === undefined ? null : Number(band.limit);
     if (limit === null) {
       tax += remaining * rate;
-      remaining = 0;
       break;
     }
     const slice = Math.min(remaining, Math.max(0, limit));

@@ -385,7 +385,7 @@ async function sendViaResend({ to, subject, html, plainText, attachment }) {
       attachments: attachment ? [{ filename: attachment.filename, content: attachment.content, content_type: attachment.contentType }] : undefined,
     }),
   });
-  let body = null;
+  let body;
   try { body = await response.json(); } catch { body = null; }
   if (!response.ok) {
     throw payrollEmailError(

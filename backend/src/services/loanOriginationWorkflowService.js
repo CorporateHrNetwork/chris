@@ -280,8 +280,8 @@ async function hrVerificationDecision({ organizationId, actorUserId, loanId, dec
   const command = text(decision).toUpperCase();
   if (!["VERIFY", "RETURN", "REJECT"].includes(command)) throw workflowError("INVALID_HR_VERIFICATION_DECISION", "HR decision must be VERIFY, RETURN or REJECT.");
   let nextStatus = null;
-  let workflowRoles = [];
-  let stage = null;
+  let workflowRoles;
+  let stage;
   await prismaClient.$transaction(async (tx) => {
     const loan = await getLoanForUpdate(tx, organizationId, loanId);
     if (loan.status !== "PENDING_HR_VERIFICATION") throw workflowError("INVALID_LOAN_WORKFLOW_STATE", "Only a loan pending HR verification can be decided by Head HR.", 409);
