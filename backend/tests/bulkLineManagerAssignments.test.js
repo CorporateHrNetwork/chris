@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const ExcelJS = require('exceljs');
 const XLSX = require('xlsx');
 const { prepareAssignmentRows, assignEmployee } = require('../src/services/employeeEmploymentAssignmentService');
 const service = require('../src/services/lineManagerService');
@@ -44,6 +45,25 @@ test('template prefills employees and reference sheet without actionable example
  const wb=XLSX.read(buffer);
  const rows=XLSX.utils.sheet_to_json(wb.Sheets['Employee Assignments'],{defval:''}); assert.equal(rows[0]['Employee No'],'E001'); assert.equal(rows[0]['Line Manager Selection'],''); assert.match(wb.Sheets['Validation Lists'].D2.v, /^M001 — Manager\b/);
  assert.deepEqual(await prepareAssignmentRows(f.db,{organizationId:'org',buffer}),[]);
+});
+test('assignment export retains its protection, formatting and validation formulas', async () => {
+ const { employees } = fixture();
+ const buffer = await buildAssignmentTemplateWorkbook({
+  employees: [employees[0]],
+  employmentTypes: ['Full-Time'],
+  managerOptionsByEmployee: { E001: [employees[1]] },
+ });
+ const workbook = new ExcelJS.Workbook();
+ await workbook.xlsx.load(buffer);
+ const sheet = workbook.getWorksheet('Employee Assignments');
+ assert.equal(sheet.views[0].state, 'frozen');
+ assert.equal(sheet.getCell('A1').font.bold, true);
+ assert.equal(sheet.getCell('A2').protection?.locked ?? true, true);
+ assert.equal(sheet.getCell('G2').protection.locked, false);
+ assert.deepEqual(sheet.getCell('G2').dataValidation.formulae, ["'Validation Lists'!$D$2:$D$2"]);
+ assert.equal(workbook.getWorksheet('Validation Lists').state, 'veryHidden');
+
+ assert.equal(sheet.getCell('A2').value, 'E001');
 });
 test('manager-only preview resolves name and makes no changes',async()=>{
  const f=fixture();const rows=await prepareAssignmentRows(f.db,{organizationId:'org',buffer:workbook([row])});assert.equal(rows[0].valid,true);assert.equal(rows[0].display.managerName,'Manager');assert.equal(f.state.assignments.length,0);

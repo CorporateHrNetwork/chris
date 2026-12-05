@@ -161,7 +161,7 @@ async function buildAssignmentTemplateWorkbook({
   });
 
   // Allow corrections only in fields intended for the assignment workflow.
-  sheet.protect("CHRiS-assignment-template", {
+  await sheet.protect("CHRiS-assignment-template", {
     selectLockedCells: true,
     selectUnlockedCells: true,
     formatColumns: true,
