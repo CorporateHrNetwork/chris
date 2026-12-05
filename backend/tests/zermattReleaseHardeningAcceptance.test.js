@@ -6,19 +6,33 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..", "..");
 const read = (relativePath) => fs.readFileSync(path.resolve(root, relativePath), "utf8");
 
-test("Leave Allowance uses December salary reference with retained formula end-to-end", () => {
-  const service = read("backend/src/services/zermattLeaveAllowanceService.js");
-  const importer = read("backend/src/services/zermattLeaveAllowanceReferenceImportService.js");
+test("Leave Allowance uses scheduled regular pay, independent of historic reference and prorated actual pay", () => {
+  const { calculateLeaveAllowanceFromPayrollLine, eligibilityForPeriod } = require("../src/services/zermattLeaveAllowanceService");
+  const line = {
+    grossPay: 120000,
+    details: {
+      scheduledMonthlyGross: 250000,
+      structuredGross: 250000,
+      salaryStructure: { basic: 125000 },
+      referenceMonthlyGross: 900000,
+    },
+  };
+  const calculated = calculateLeaveAllowanceFromPayrollLine(line);
+  assert.equal(calculated.monthlyBasicSalary, 125000);
+  assert.equal(calculated.annualBasicSalary, 1500000);
+  assert.equal(calculated.leaveAllowance, 150000);
+  assert.equal(calculated.ratePercent, 10);
+  assert.equal(calculateLeaveAllowanceFromPayrollLine({ grossPay: 120000, details: {} }), null);
+  const period = { hireDate: "2026-09-18", periodStart: "2027-09-01", periodEnd: "2027-09-30" };
+  assert.equal(eligibilityForPeriod({ ...period, employmentType: "Full-Time" }).eligible, true);
+  assert.equal(eligibilityForPeriod({ ...period, employmentType: "Part-time" }).eligible, false);
+
   const routes = read("backend/src/routes/zermattLeaveAllowanceRoutes.js");
-  const ui = read("src/pages/benefits/ZermattLeaveAllowance.jsx");
-  assert.ok(service.includes('POLICY_MODE = "REFERENCE_SALARY_FORMULA"'));
-  assert.ok(service.includes('SALARY_BASIS = "LAST_DECEMBER_GROSS"'));
-  assert.ok(service.includes('PAYMENT_TIMING = "EMPLOYEE_ENTRY_MONTH_AFTER_QUALIFYING_SERVICE"'));
-  assert.ok(importer.includes("previewLeaveAllowanceReferenceWorkbook"));
-  assert.ok(importer.includes("importLeaveAllowanceReferenceWorkbook"));
-  assert.ok(routes.includes("/benefits/leave-allowance/reference-preview"));
-  assert.ok(routes.includes("/benefits/leave-allowance/reference-import"));
-  assert.ok(ui.includes("Leave Allowance Reference Import"));
+  for (const [action, handler] of [["preview", "previewLeaveAllowanceReferenceWorkbook"], ["import", "importLeaveAllowanceReferenceWorkbook"]]) {
+    const route = routes.slice(routes.indexOf(`"/benefits/leave-allowance/reference-${action}"`));
+    assert.match(route, /^"[^"]+",\s*zermattOnly,\s*requirePermission\("payroll.manage"\)/);
+    assert.match(route, new RegExp(handler + "\\(\\{\\s*organizationId: req\\.auth\\.organizationId"));
+  }
 });
 
 test("exact payroll component identity and correction controls remain intact", () => {
@@ -38,7 +52,8 @@ test("exact payroll component identity and correction controls remain intact", (
 test("Employment Level reselection uses active catalogue and correct API contract", () => {
   const profile = read("src/components/employees/EmployeeProfile.jsx");
   assert.ok(profile.includes('apiRequest("/api/employees/career/employment-levels")'));
-  assert.ok(profile.includes("effectiveFrom: employmentLevelForm.effectiveDate"));
+  assert.match(profile, /const submittedLevelEffectiveFrom = submittedField\("employmentLevelEffectiveDate", employmentLevelForm\.effectiveDate\)/);
+  assert.match(profile, /effectiveFrom: submittedLevelEffectiveFrom/);
   assert.ok(profile.includes('method: "PUT"'));
   assert.ok(profile.includes(".join(\" — \")"));
 });
@@ -51,7 +66,7 @@ test("loan pause/reactivation controls are available at account and installment 
   assert.ok(loans.includes("Unpause Loan"));
   assert.ok(profile.includes("reactivateInstallment"));
   assert.ok(profile.includes('row.status === "PAUSED"'));
-  assert.ok(profile.includes(">Unpause<"));
+  assert.match(profile, /row\.status === "PAUSED"\s*\? <button[^\n]*onClick=\{\(\) => reactivateInstallment\(row\)\}[^\n]*"Unpause"/);
   assert.ok(routes.includes("/:id/amortization/reactivate"));
   assert.ok(service.includes("reactivatePausedLegacyInstallment"));
   assert.ok(service.includes('"REACTIVATED"'));
