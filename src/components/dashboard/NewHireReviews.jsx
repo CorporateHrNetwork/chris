@@ -11,10 +11,15 @@ export default function NewHireReviews({ locationId }) {
   const [error, setError] = useState("");
   const [working, setWorking] = useState(null);
 
+  const branchQuery = locationId ? `?locationId=${encodeURIComponent(locationId)}` : "";
   const load = useCallback(async () => {
-    const result = await apiRequest("/api/employees/new-hire-reviews");
+    const result = await apiRequest(`/api/employees/new-hire-reviews${branchQuery}`);
+    if (locationId && result.data?.locationId !== locationId) {
+      setQueue(null);
+      throw new Error("The new-hire queue could not verify the selected branch. Refresh to try again.");
+    }
     setQueue(result.data);
-  }, []);
+  }, [branchQuery, locationId]);
 
   useEffect(() => {
     load().catch(requestError => setError(requestError.message));
@@ -24,7 +29,7 @@ export default function NewHireReviews({ locationId }) {
     setError("");
     setWorking(row.id);
     try {
-      await apiRequest(`/api/employees/new-hire-reviews/${encodeURIComponent(row.employeeNumber)}/approve`, {
+      await apiRequest(`/api/employees/new-hire-reviews/${encodeURIComponent(row.employeeNumber)}/approve${branchQuery}`, {
         method: "POST",
         body: JSON.stringify({ revision: row.revision }),
       });
