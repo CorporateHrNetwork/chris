@@ -11,9 +11,9 @@ function reviewScope(auth, canApprove, audit = false) {
   }
   if (!canApprove && !audit) {
     scope.newHireSubmittedByUserId = auth.userId;
-    if (auth.activeLocationId) {
-      scope.locationId = { ...scope.locationId, equals: auth.activeLocationId };
-    }
+  }
+  if (auth.activeLocationId) {
+    scope.locationId = { ...scope.locationId, equals: auth.activeLocationId };
   }
   return scope;
 }
