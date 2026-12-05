@@ -1,5 +1,4 @@
 import PayrollColumnExport from '../../components/payroll/PayrollColumnExport';
-const PAYROLL_REVIEW_CONFIRMATION_TEXT = "I confirm I reviewed CHRiS-calculated PAYE/pension";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";

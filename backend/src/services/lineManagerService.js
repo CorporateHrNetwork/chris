@@ -12,11 +12,6 @@ function parseEffectiveDate(value) {
   return Number.isNaN(result.getTime()) ? null : result;
 }
 
-function employeeName(employee) {
-  return [employee?.firstName, employee?.middleName, employee?.lastName]
-    .filter(Boolean)
-    .join(" ");
-}
 
 function candidateScore(employee, candidate) {
   let score = 0;

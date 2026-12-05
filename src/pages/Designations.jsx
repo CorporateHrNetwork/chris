@@ -4665,16 +4665,6 @@ const cellStyle = {
     "middle",
 };
 
-const checkboxStyle = {
-  display:
-    "flex",
-
-  alignItems:
-    "center",
-
-  gap:
-    "6px",
-};
 
 const emptyStyle = {
   padding:

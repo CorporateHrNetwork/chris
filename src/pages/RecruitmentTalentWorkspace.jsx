@@ -4,7 +4,6 @@ import {
   FaArrowLeft,
   FaBriefcase,
   FaCalendarCheck,
-  FaCheck,
   FaFileSignature,
   FaHandshake,
   FaPlus,

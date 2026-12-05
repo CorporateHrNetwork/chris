@@ -54,16 +54,6 @@ function scopeDescriptor(req) {
   };
 }
 
-async function branchEmployees(req) {
-  if (!req.auth.activeLocationId) return null;
-  return prisma.employee.findMany({
-    where: {
-      organizationId: req.auth.organizationId,
-      locationId: req.auth.activeLocationId,
-    },
-    select: { id: true, employeeNumber: true },
-  });
-}
 
 async function loadAttendance(req) {
   const report = await getAttendanceReport({

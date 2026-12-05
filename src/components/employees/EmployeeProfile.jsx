@@ -7495,20 +7495,6 @@ function InfoRow({
   );
 }
 
-function ActionButton({
-  text,
-}) {
-  return (
-    <button
-      type="button"
-      style={
-        actionButtonStyle
-      }
-    >
-      {text}
-    </button>
-  );
-}
 
 const pageStyle = {
   width: "100%",

@@ -19,10 +19,6 @@ router.use((req,res,next)=>{
 
 const id = () => crypto.randomUUID();
 const text = (v) => String(v ?? "").trim();
-const isoDate = (v) => {
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
-};
 
 const fallbackKpis = (title = "", department = "") => {
   const t = `${title} ${department}`.toLowerCase();

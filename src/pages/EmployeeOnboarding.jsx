@@ -34,7 +34,6 @@ import {
   COUNTRY_CATALOG,
   getCountryByCode,
   getCountryByName,
-  getCountryFlag,
 } from "../data/countryCatalog";
 import {
   NIGERIA_STATES,
@@ -1093,23 +1092,6 @@ function EmployeeOnboarding({
           [name]: value,
         };
       }
-    );
-  }
-  function toggleSectionItem(
-    label
-  ) {
-    setSectionItems(
-      (current) =>
-        current.map(
-          (item) =>
-            item.label === label
-              ? {
-                  ...item,
-                  completed:
-                    !item.completed,
-                }
-              : item
-        )
     );
   }
 
@@ -3854,28 +3836,7 @@ const dataIntegrityNoteStyle = {
     "var(--chris-font-sm)",
   lineHeight: 1.5,
 };
-const checklistStyle = {
-  display: "grid",
-  gridTemplateColumns:
-    "repeat(auto-fit,minmax(240px,1fr))",
-  gap: 10,
-};
 
-const checklistItemStyle = {
-  display: "flex",
-  gap: 10,
-  alignItems: "center",
-  padding: 12,
-  borderRadius:
-    "var(--chris-radius-md)",
-  border:
-    "1px solid var(--chris-border-soft)",
-  background:
-    "rgba(255,255,255,.02)",
-  color:
-    "var(--chris-text-main)",
-  fontWeight: 700,
-};
 
 const editorFooterStyle = {
   display: "flex",

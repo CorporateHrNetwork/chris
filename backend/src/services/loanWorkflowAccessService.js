@@ -26,13 +26,6 @@ async function getUserLocationAccess({ organizationId, userId, prismaClient = pr
   };
 }
 
-function visibleLocationClause(access, alias = "l", startParameter = 3) {
-  if (access.allLocations) return { sql: "", values: [] };
-  return {
-    sql: ` AND ${alias}."workflowLocationId" = ANY($${startParameter}::text[])`,
-    values: [access.locationIds],
-  };
-}
 
 async function assertLoanLocationAccess({ organizationId, userId, loanId, prismaClient = prisma }) {
   const access = await getUserLocationAccess({ organizationId, userId, prismaClient });

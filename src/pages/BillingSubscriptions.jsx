@@ -26,7 +26,6 @@ const ESS_MODULE_LABELS = {
   performance_evaluation:'Performance Evaluation', gratuity:'Gratuity', birthdays_anniversaries:'Birthday & Anniversaries',
   internal_communications:'Internal Communications', documents:'Documents'
 };
-const PLAN_IDS = ['basic','standard','premium'];
 
 const BILLER = {
   name: 'Corporate Resources Network',

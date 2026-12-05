@@ -2469,19 +2469,6 @@ const compactInput = {
   fontSize: 10,
 };
 
-const selectedExitDocument = {
-  display: "flex",
-  justifyContent: "space-between",
-  gap: 10,
-  flexWrap: "wrap",
-  marginTop: 10,
-  padding: "9px 10px",
-  border: "1px solid rgba(46,233,139,.24)",
-  borderRadius: 9,
-  background: "rgba(46,233,139,.06)",
-  color: "#DCECE3",
-  fontSize: 10,
-};
 
 const exitDocumentActions = {
   display: "flex",
@@ -2530,12 +2517,6 @@ const metaLabel = {
   textTransform: "uppercase",
 };
 
-const accountColumns = {
-  display: "grid",
-  gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-  gap: 14,
-  alignItems: "start",
-};
 
 const settlementHeaderActions = {
   display: "flex",

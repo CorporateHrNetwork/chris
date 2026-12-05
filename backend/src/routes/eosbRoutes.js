@@ -27,17 +27,6 @@ function isHeadOfHr(req) {
   return roles.some((role) => accepted.has(role));
 }
 
-function requireHeadOfHr(req, res, next) {
-  if (!req.auth) return res.status(401).json({ status: "error", message: "Authentication required." });
-  if (!isHeadOfHr(req)) {
-    return res.status(403).json({
-      status: "error",
-      code: "EOSB_HEAD_HR_ONLY",
-      message: "Organization-wide EoSB accounts are restricted to the Head of HR.",
-    });
-  }
-  return next();
-}
 
 function canViewGratuity(req) {
   return isHeadOfHr(req) || (req.auth?.permissions || []).includes("benefits.gratuity.view");

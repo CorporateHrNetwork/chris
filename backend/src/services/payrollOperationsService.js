@@ -47,10 +47,6 @@ function positiveMoney(value, label, { allowZero = false } = {}) {
   return Math.round(number * 100) / 100;
 }
 
-function optionalMoney(value, label) {
-  if (value === null || value === undefined || value === "") return null;
-  return positiveMoney(value, label, { allowZero: true });
-}
 
 function numberValue(value) {
   if (value === null || value === undefined) return null;
