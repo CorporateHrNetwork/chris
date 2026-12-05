@@ -35,27 +35,40 @@ router.use(requireAuth);
 
 const { isZermatt, isBranchHr, hasHeadHrRole, isPayrollAuditor, requireEmployeeFinancialInputEditor } = require("../services/zermattHrFinancialAccessService");
 
+function scopeNewHireReviewToRequestedBranch(req, res, next) {
+  const locationId = req.query.locationId;
+  if (locationId === undefined) return next();
+  if (typeof locationId !== "string" ||
+      !req.auth.availableLocations?.some(location => location.id === locationId) ||
+      (req.auth.activeLocationId && req.auth.activeLocationId !== locationId)) {
+    return res.status(403).json({ status: "error", message: "Select an authorized branch to review its new hires." });
+  }
+  req.newHireReviewAuth = { ...req.auth, activeLocationId: locationId };
+  return next();
+}
+
 router.get("/new-hire-reviews", (req, res, next) => {
   if (isPayrollAuditor(req)) return next();
   return requirePermission("employees.view")(req, res, next);
-}, async (req, res, next) => {
+}, scopeNewHireReviewToRequestedBranch, async (req, res, next) => {
   const audit = isPayrollAuditor(req);
   const canApprove = !audit && hasHeadHrRole(req);
   const visible = audit || canApprove || isBranchHr(req);
   try {
-    const rows = visible ? await listNewHireReviews(prisma, req.auth, canApprove, audit) : [];
-    return res.json({ status: "success", data: { visible, canApprove, audit, rows } });
+    const reviewAuth = req.newHireReviewAuth || req.auth;
+    const rows = visible ? await listNewHireReviews(prisma, reviewAuth, canApprove, audit) : [];
+    return res.json({ status: "success", data: { visible, canApprove, audit, rows, locationId: reviewAuth.activeLocationId || null } });
   } catch (error) {
     return next(error);
   }
 });
 
-router.post("/new-hire-reviews/:employeeNumber/approve", requirePermission("employees.update"), async (req, res, next) => {
+router.post("/new-hire-reviews/:employeeNumber/approve", requirePermission("employees.update"), scopeNewHireReviewToRequestedBranch, async (req, res, next) => {
   if (isPayrollAuditor(req) || !hasHeadHrRole(req)) {
     return res.status(403).json({ status: "error", message: "Only Head HR can approve a new hire." });
   }
   try {
-    const approved = await approveNewHireReview(prisma, req.auth, req.params.employeeNumber, req.body?.revision);
+    const approved = await approveNewHireReview(prisma, req.newHireReviewAuth || req.auth, req.params.employeeNumber, req.body?.revision);
     if (!approved) {
       return res.status(409).json({ status: "error", message: "Refresh the review. The record changed, was already approved, or is missing an opening salary or hire date." });
     }

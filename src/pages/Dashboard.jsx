@@ -17,7 +17,7 @@ import NewHireReviews from "../components/dashboard/NewHireReviews";
 import PayrollNotesInbox from "../components/dashboard/PayrollNotesInbox";
 import WorkforceKpis from "../components/dashboard/WorkforceKpis";
 
-import { apiRequest } from "../services/api";
+import { apiRequest, getActiveLocationId } from "../services/api";
 import useAuthorization from "../hooks/useAuthorization";
 
 function formatNaira(value) {
@@ -299,7 +299,7 @@ function Dashboard() {
       </div>
 
       {profile?.organization?.slug === "zermatt-liquor-limited" && (profile.newHireAuditView || hasPermission("employees.view")) && (
-        <NewHireReviews locationId={profile.activeLocationId} />
+        <NewHireReviews locationId={getActiveLocationId() || profile.activeLocationId} />
       )}
 
       <h2
