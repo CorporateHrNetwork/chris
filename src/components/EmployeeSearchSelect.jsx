@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 
+const emptyOptions = [];
 const normalize = (value) => String(value || "").trim().toLowerCase();
 
 function optionLabel(option) {
@@ -20,62 +21,40 @@ export default function EmployeeSearchSelect({
   options: providedOptions = null,
   suretyFor = null,
 }) {
-  const [options, setOptions] = useState([]);
-  const [query, setQuery] = useState("");
+  const [result, setResult] = useState(null);
+  const [draft, setDraft] = useState(null);
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const committedValueRef = useRef("");
   const lookupEndpoint = endpoint || (window.location.pathname.startsWith("/loans")
     ? "/api/loans/employee-options"
     : "/api/payroll/employee-options");
 
-  useEffect(() => {
-    let active = true;
-    if (providedOptions !== null) {
-      setOptions(providedOptions);setLoading(false);setError("");
-      return () => { active = false; };
-    }
-    (async () => {
-      try {
-        setLoading(true);
-        setError("");
-        const response = await apiRequest(lookupEndpoint);
-        if (active) setOptions(response?.data || []);
-      } catch (requestError) {
-        if (active) {
-          setError(requestError?.message || "Unable to load employees.");
-          setOptions([]);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, [lookupEndpoint, providedOptions]);
+  const response = result?.endpoint === lookupEndpoint ? result : null;
+  const options = providedOptions ?? response?.options ?? emptyOptions;
+  const loading = providedOptions === null && !response;
+  const error = providedOptions === null ? response?.error : "";
 
   useEffect(() => {
-    if (!value && committedValueRef.current) {
-      committedValueRef.current = "";
-      setQuery("");
-      return;
-    }
-    if (value && value !== committedValueRef.current) {
-      const option = options.find((row) => row.employeeNumber === value);
-      if (option) {
-        committedValueRef.current = value;
-        setQuery(optionLabel(option));
-      } else if (!loading) {
-        committedValueRef.current = value;
-        setQuery(value);
-      }
-    }
-  }, [value, options, loading]);
+    if (providedOptions !== null) return;
+    let active = true;
+    apiRequest(lookupEndpoint).then((response) => {
+      if (active) setResult({ endpoint: lookupEndpoint, options: response?.data || [] });
+    }).catch((requestError) => {
+      if (active) setResult({
+        endpoint: lookupEndpoint,
+        error: requestError?.message || "Unable to load employees.",
+      });
+    });
+    return () => { active = false; };
+  }, [lookupEndpoint, providedOptions]);
 
   const selected = useMemo(
     () => options.find((row) => row.employeeNumber === value) || null,
     [options, value]
   );
+
+  const query = draft?.value === value
+    ? draft.text
+    : selected ? optionLabel(selected) : value || "";
 
   const filtered = useMemo(() => {
     const term = normalize(query);
@@ -102,26 +81,22 @@ export default function EmployeeSearchSelect({
   }, [options, query, selected, suretyFor]);
 
   const selectEmployee = (option) => {
-    committedValueRef.current = option.employeeNumber;
-    setQuery(optionLabel(option));
+    setDraft(null);
     setOpen(false);
     onChange?.(option.employeeNumber, option);
   };
 
   const handleInput = (event) => {
     const next = event.target.value;
-    setQuery(next);
+    setDraft({ value: "", text: next });
     setOpen(true);
-    if (value) {
-      committedValueRef.current = "";
-      onChange?.("", null);
-    }
+    if (value) onChange?.("", null);
   };
 
   const handleBlur = () => {
     window.setTimeout(() => {
       setOpen(false);
-      if (!value && committedValueRef.current === "") setQuery("");
+      setDraft(null);
     }, 120);
   };
 

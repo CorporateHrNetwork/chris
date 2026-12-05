@@ -83,10 +83,6 @@ function employeeScope(f) {
   };
 }
 
-function employeeRelationScope(f) {
-  const scope = employeeScope(f);
-  return Object.keys(scope).length ? { employee: { is: scope } } : {};
-}
 
 async function getWorkforceAnalytics(
   prisma,

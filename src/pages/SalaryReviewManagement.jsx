@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 
 export default function SalaryReviewManagement() {
@@ -13,16 +13,15 @@ export default function SalaryReviewManagement() {
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
 
-  async function load() {
-    const [employeeResult, rateResult] = await Promise.all([
+  const load = useCallback(() => Promise.all([
       apiRequest("/api/employees"),
       apiRequest("/api/payroll/salary-rates"),
-    ]);
+    ]).then(([employeeResult, rateResult]) => {
     setEmployees(Array.isArray(employeeResult?.data) ? employeeResult.data : []);
     setRates(Array.isArray(rateResult?.data) ? rateResult.data : []);
-  }
+  }), []);
 
-  useEffect(() => { load().catch((err) => setError(err?.message || "Unable to load salary review control.")); }, []);
+  useEffect(() => { load().catch((err) => setError(err?.message || "Unable to load salary review control.")); }, [load]);
 
   const currentByEmployee = useMemo(() => {
     const map = new Map();

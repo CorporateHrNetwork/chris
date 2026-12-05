@@ -80,13 +80,12 @@ export default function EmployeeSearchSelect({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    if (selectedEmployee) {
-      setQuery(employeeLabel(selectedEmployee));
-    } else if (!value) {
-      setQuery("");
-    }
-  }, [selectedEmployee, value]);
+  const selectedLabel = selectedEmployee ? employeeLabel(selectedEmployee) : "";
+  const [previousSelection, setPreviousSelection] = useState(null);
+  if (previousSelection?.value !== value || previousSelection?.label !== selectedLabel) {
+    setPreviousSelection({ value, label: selectedLabel });
+    if (selectedEmployee || !value) setQuery(selectedLabel);
+  }
 
   useEffect(() => {
     function handleOutsideClick(event) {

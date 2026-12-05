@@ -6,7 +6,7 @@ import SearchableRegistrySelect from "../components/common/SearchableRegistrySel
 import { COUNTRY_CATALOG } from "../data/countryCatalog";
 import { apiRequest, getActiveLocationId, getStoredOrganization } from "../services/api";
 import { ZERMATT_DOCUMENT_TYPES, isZermattOrganization } from "../data/zermattOnboardingDocuments";
-import { tenantLocalDate } from "./QuickAddEmployeeWizard";
+import { tenantLocalDate } from "../utils/dateFormat";
 import { runFullOnboarding } from "../utils/fullOnboardingOrchestration";
 import "./QuickAddEmployeeWizard.css";
 import "./FullOnboardingWizard.css";
@@ -85,7 +85,7 @@ export default function FullOnboardingWizard() {
   const completedTaskKeys = useRef(new Set());
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(initialForm);
-  const [payment, setPayment] = useState({ payrollCurrency: organization.currency || "NGN", paymentMethod: "Bank Transfer" });
+  const [paymentDraft, setPayment] = useState({ payrollCurrency: organization.currency || "NGN", paymentMethod: "Bank Transfer" });
   const [statutory, setStatutory] = useState({});
   const [nextOfKin, setNextOfKin] = useState({ phoneCountryCode: "NG" });
   const [emergencyContact, setEmergencyContact] = useState({ phoneCountryCode: "NG", alternativePhoneCountryCode: "NG" });
@@ -166,24 +166,11 @@ export default function FullOnboardingWizard() {
     return matching.length ? matching : templates;
   }, [templates, form.employmentType]);
 
-  useEffect(() => {
-    const matching = matchingTemplates[0];
-    if (!matching) return;
-    setForm((current) => {
-      if (matchingTemplates.some((template) => template.id === current.templateId)) {
-        return current;
-      }
-      return { ...current, templateId: matching.id };
-    });
-  }, [matchingTemplates]);
-
-  useEffect(() => {
-    setPayment((current) => ({
-      ...current,
-      payrollCurrency: current.payrollCurrency || form.salaryCurrency || organization.currency || "NGN",
-      paymentMethod: current.paymentMethod || "Bank Transfer",
-    }));
-  }, [form.salaryCurrency, organization.currency]);
+  const payment = {
+    ...paymentDraft,
+    payrollCurrency: paymentDraft.payrollCurrency || form.salaryCurrency || organization.currency || "NGN",
+    paymentMethod: paymentDraft.paymentMethod || "Bank Transfer",
+  };
   const designation = designations.find((row) => row.id === form.designationId);
   const template = templates.find((row) => row.id === form.templateId);
   const fullName = [form.firstName, form.middleName, form.surname].map((value) => value.trim()).filter(Boolean).join(" ");
@@ -198,6 +185,16 @@ export default function FullOnboardingWizard() {
         }));
       }
       setForm((current) => {
+        if (field === "employmentType") {
+          const matching = templates.filter((template) =>
+            workflowMatchesEmploymentType(template, value)
+          );
+          const available = matching.length ? matching : templates;
+          const templateId = available.some((template) => template.id === current.templateId)
+            ? current.templateId
+            : available[0]?.id || current.templateId;
+          return { ...current, employmentType: value, templateId };
+        }
         if (field === "departmentId") {
           const department = departments.find((row) => row.id === value);
           return {
@@ -447,7 +444,7 @@ export default function FullOnboardingWizard() {
         <section className="fo-stack">
       <section className="qa-panel fo-stack-section" ref={(node) => { sectionRefs.current[0] = node; panelRef.current = node; }} tabIndex="-1">
         <div className="qa-panel-title"><div><small>1 · PERSONAL INFORMATION</small><h2>Identity & Contact</h2></div>{loading && <span>Loading setup…</span>}</div>
-        <div className="qa-grid"><Field label="First Name"><input value={form.firstName} onChange={set("firstName")} /></Field><Field label="Middle Name" optional><input value={form.middleName} onChange={set("middleName")} /></Field><Field label="Surname"><input value={form.surname} onChange={set("surname")} /></Field><Field label="Gender"><select value={form.gender} onChange={set("gender")}><option value="">Select gender</option><option>Male</option><option>Female</option><option>Other</option><option>Unspecified</option></select></Field><Field label="Phone"><input type="tel" value={form.phone} onChange={set("phone")} /></Field><Field label="Alternative Phone" optional><input type="tel" value={form.alternativePhone} onChange={set("alternativePhone")} /></Field><Field label="Email"><input type="email" value={form.email} onChange={set("email")} /></Field><Field label="Date of Birth" optional><input type="date" value={form.dateOfBirth} onChange={set("dateOfBirth")} /></Field><Field label="Marital Status" optional><select value={form.maritalStatus} onChange={set("maritalStatus")}><option value="">Select status</option><option>Single</option><option>Married</option><option>Divorced</option><option>Widowed</option></select></Field><Field label="Nationality" optional><input value={form.nationality} onChange={set("nationality")} /></Field><Field label="Country of Residence" optional><SearchableRegistrySelect ariaLabel="Country of Residence" value={COUNTRY_CATALOG.find((country) => country.name === form.country)?.code || "NG"} options={COUNTRY_CATALOG.map((country) => ({ value: country.code, label: country.name }))} onChange={(value) => { const country = COUNTRY_CATALOG.find((item) => item.code === value); setForm((current) => ({ ...current, country: country?.name || "Nigeria" })); setError(""); }} placeholder="Search country" /></Field><Field label="Residential Address" optional><textarea rows="2" value={form.residentialAddress} onChange={set("residentialAddress")} /></Field><Field label="ID Type"><select value={form.idType} onChange={set("idType")}><option value="">Select ID type</option><option value="NIN">National Identification Number (NIN)</option><option value="INTERNATIONAL_PASSPORT">International Passport</option><option value="DRIVERS_LICENSE">Driver's License</option><option value="VOTERS_CARD">Voter's Card</option></select></Field><Field label="ID Number"><input value={form.idNumber} onChange={set("idNumber")} /></Field><Field label="ID Expiry Date" optional><input type="date" value={form.idExpiryDate} onChange={set("idExpiryDate")} /></Field></div>
+        <div className="qa-grid"><Field label="First Name"><input value={form.firstName} onChange={set("firstName")} /></Field><Field label="Middle Name" optional><input value={form.middleName} onChange={set("middleName")} /></Field><Field label="Surname"><input value={form.surname} onChange={set("surname")} /></Field><Field label="Gender"><select value={form.gender} onChange={set("gender")}><option value="">Select gender</option><option>Male</option><option>Female</option><option>Other</option><option>Unspecified</option></select></Field><Field label="Phone"><input type="tel" value={form.phone} onChange={set("phone")} /></Field><Field label="Alternative Phone" optional><input type="tel" value={form.alternativePhone} onChange={set("alternativePhone")} /></Field><Field label="Email"><input type="email" value={form.email} onChange={set("email")} /></Field><Field label="Date of Birth" optional><input type="date" value={form.dateOfBirth} onChange={set("dateOfBirth")} /></Field><Field label="Marital Status" optional><select value={form.maritalStatus} onChange={set("maritalStatus")}><option value="">Select status</option><option>Single</option><option>Married</option><option>Divorced</option><option>Widowed</option></select></Field><Field label="Nationality" optional><SearchableRegistrySelect ariaLabel="Nationality" value={form.nationality} options={COUNTRY_CATALOG.map((country) => ({ value: country.code, label: country.nationality }))} onChange={(nationality) => { setForm((current) => ({ ...current, nationality })); setError(""); }} placeholder="Search nationality" /></Field><Field label="Country of Residence" optional><SearchableRegistrySelect ariaLabel="Country of Residence" value={form.country} options={COUNTRY_CATALOG.map((country) => ({ value: country.code, label: country.name }))} onChange={(country) => { setForm((current) => ({ ...current, country })); setError(""); }} placeholder="Search country" /></Field><Field label="Residential Address" optional><textarea rows="2" value={form.residentialAddress} onChange={set("residentialAddress")} /></Field><Field label="ID Type"><select value={form.idType} onChange={set("idType")}><option value="">Select ID type</option><option value="NIN">National Identification Number (NIN)</option><option value="INTERNATIONAL_PASSPORT">International Passport</option><option value="DRIVERS_LICENSE">Driver's License</option><option value="VOTERS_CARD">Voter's Card</option></select></Field><Field label="ID Number"><input value={form.idNumber} onChange={set("idNumber")} /></Field><Field label="ID Expiry Date" optional><input type="date" value={form.idExpiryDate} onChange={set("idExpiryDate")} /></Field></div>
       </section>
 
       <section className="qa-panel fo-stack-section" ref={(node) => { sectionRefs.current[1] = node; }} tabIndex="-1">

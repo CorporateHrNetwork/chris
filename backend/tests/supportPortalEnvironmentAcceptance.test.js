@@ -1,3 +1,5 @@
+const { describe, test } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 
@@ -8,31 +10,31 @@ function read(relativePath) {
 describe("CHRiS support portal environment separation", () => {
   test("client and platform support navigation are tenant-specific", () => {
     const sidebar = read("src/components/layout/Sidebar/Sidebar.jsx");
-    expect(sidebar).toContain('label:"My Support Requests"');
-    expect(sidebar).toContain("clientTenantOnly:true");
-    expect(sidebar).toContain('label:"CHRiS Support Desk"');
-    expect(sidebar).toContain("platformTenantOnly:true");
-    expect(sidebar).toContain('PLATFORM_ORGANIZATION_SLUG = "corporatehr-network"');
+    assert.equal((sidebar).includes('label:"My Support Requests"'), true);
+    assert.equal((sidebar).includes("clientTenantOnly:true"), true);
+    assert.equal((sidebar).includes('label:"CHRiS Support Desk"'), true);
+    assert.equal((sidebar).includes("platformTenantOnly:true"), true);
+    assert.equal((sidebar).includes('PLATFORM_ORGANIZATION_SLUG = "corporatehr-network"'), true);
   });
 
   test("platform tenant cannot use client support APIs", () => {
     const guard = read("backend/src/routes/supportDeskClientLifecycleGuardRoutes.js");
-    expect(guard).toContain('router.use("/client", requireAuth');
-    expect(guard).toContain("CLIENT_SUPPORT_PORTAL_TENANT_ONLY");
-    expect(guard).toContain('PLATFORM_ORGANIZATION_SLUG = "corporatehr-network"');
+    assert.equal((guard).includes('router.use("/client", requireAuth'), true);
+    assert.equal((guard).includes("CLIENT_SUPPORT_PORTAL_TENANT_ONLY"), true);
+    assert.equal((guard).includes('PLATFORM_ORGANIZATION_SLUG = "corporatehr-network"'), true);
   });
 
   test("client tickets feed the central support desk and client-visible feedback returns", () => {
     const routes = read("backend/src/routes/supportDeskRoutes.js");
     const service = read("backend/src/services/supportDeskService.js");
-    expect(routes).toContain('router.post("/client/tickets"');
-    expect(routes).toContain('channel: "CHRIS_CLIENT_PORTAL"');
-    expect(routes).toContain('router.get("/internal/tickets"');
-    expect(routes).toContain("listAllTickets");
-    expect(routes).toContain('visibility: req.body?.visibility === "INTERNAL" ? "INTERNAL" : "CLIENT"');
-    expect(service).toContain("clientVisibleOnly");
-    expect(service).toContain('message.visibility !== "INTERNAL"');
-    expect(service).toContain("supportAgent");
-    expect(service).toContain("triageAgent");
+    assert.equal((routes).includes('router.post("/client/tickets"'), true);
+    assert.equal((routes).includes('channel: "CHRIS_CLIENT_PORTAL"'), true);
+    assert.equal((routes).includes('router.get("/internal/tickets"'), true);
+    assert.equal((routes).includes("listAllTickets"), true);
+    assert.equal((routes).includes('visibility: req.body?.visibility === "INTERNAL" ? "INTERNAL" : "CLIENT"'), true);
+    assert.equal((service).includes("clientVisibleOnly"), true);
+    assert.equal((service).includes('message.visibility !== "INTERNAL"'), true);
+    assert.equal((service).includes("supportAgent"), true);
+    assert.equal((service).includes("triageAgent"), true);
   });
 });

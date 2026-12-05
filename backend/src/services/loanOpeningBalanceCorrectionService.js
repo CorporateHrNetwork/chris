@@ -52,7 +52,7 @@ function normalizeDate(value) {
   }
   const raw = text(value);
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const dmy = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  const dmy = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) {
     const day = Number(dmy[1]);
     const month = Number(dmy[2]);

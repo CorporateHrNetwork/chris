@@ -20,7 +20,9 @@ export function getStoredOrganization() { return readStoredJson("chris_organizat
 export function getEssAuthToken() {
   return localStorage.getItem("chris_ess_token") || sessionStorage.getItem("chris_ess_token") || null;
 }
+
 export function getStoredEssEmployee() { return readStoredJson("chris_ess_employee"); }
+
 export function clearEssAuthSession() {
   for (const storage of [localStorage, sessionStorage]) {
     storage.removeItem("chris_ess_token");
@@ -28,10 +30,16 @@ export function clearEssAuthSession() {
     storage.removeItem("chris_ess_organization");
   }
 }
+
 function essAuthHeaders(extra = {}) {
   const token = getEssAuthToken();
-  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Cache-Control": "no-cache", ...extra };
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    "Cache-Control": "no-cache",
+    ...extra,
+  };
 }
+
 export async function essRequest(endpoint, options = {}) {
   const rawBody = options.body;
   const isFormData = typeof FormData !== "undefined" && rawBody instanceof FormData;
@@ -39,13 +47,35 @@ export async function essRequest(endpoint, options = {}) {
   const isUrlSearchParams = typeof URLSearchParams !== "undefined" && rawBody instanceof URLSearchParams;
   const shouldSerializeJson = rawBody !== undefined && rawBody !== null && typeof rawBody === "object" && !isFormData && !isBlob && !isUrlSearchParams;
   const requestBody = shouldSerializeJson ? JSON.stringify(rawBody) : rawBody;
-  const headers = essAuthHeaders({ ...((shouldSerializeJson || typeof rawBody === "string") ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) });
+  const headers = essAuthHeaders({
+    ...((shouldSerializeJson || typeof rawBody === "string") ? { "Content-Type": "application/json" } : {}),
+    ...(options.headers || {}),
+  });
+
   let response;
-  try { response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, body: requestBody, headers, cache: "no-store" }); }
-  catch { const error = new Error("The employee portal cannot connect to the CHRiS server. Check your internet connection and try again."); error.code="NETWORK_UNAVAILABLE"; throw error; }
-  let result; try { result=await response.json(); } catch { result={status:"error",message:"Invalid server response."}; }
-  if (response.status===401) { clearEssAuthSession(); if (window.location.pathname!=="/ess") window.location.replace("/ess"); const error=new Error(result.message||"Your employee portal session has expired. Please sign in again."); error.code="ESS_AUTH_INVALID"; throw error; }
-  if (!response.ok) { const error=new Error(result.message||"Unable to complete employee portal request."); error.code=result.code||"ESS_REQUEST_FAILED"; error.details=result.details||null; throw error; }
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, body: requestBody, headers, cache: "no-store" });
+  } catch {
+    const error = new Error("The employee portal cannot connect to the CHRiS server. Check your internet connection and try again.");
+    error.code = "NETWORK_UNAVAILABLE";
+    throw error;
+  }
+
+  let result;
+  try { result = await response.json(); } catch { result = { status: "error", message: "Invalid server response." }; }
+  if (response.status === 401) {
+    clearEssAuthSession();
+    if (window.location.pathname !== "/ess") window.location.replace("/ess");
+    const error = new Error(result.message || "Your employee portal session has expired. Please sign in again.");
+    error.code = "ESS_AUTH_INVALID";
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new Error(result.message || "Unable to complete employee portal request.");
+    error.code = result.code || "ESS_REQUEST_FAILED";
+    error.details = result.details || null;
+    throw error;
+  }
   return result;
 }
 
@@ -185,12 +215,12 @@ export async function apiDownload(endpoint, options = {}) {
   }
   if (!response.ok) {
     let message = "Unable to download the requested file.";
-    try { const result = await response.json(); message = result.message || message; } catch {}
+    try { const result = await response.json(); message = result.message || message; } catch { /* Keep the generic download error for a non-JSON response. */ }
     throw new Error(message);
   }
   const blob = await response.blob();
   const disposition = response.headers.get("content-disposition") || "";
-  const match = disposition.match(/filename="?([^\"]+)"?/i);
+  const match = disposition.match(/filename="?([^"]+)"?/i);
   return { blob, fileName: match?.[1] || "download.xlsx" };
 }
 

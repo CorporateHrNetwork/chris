@@ -6,7 +6,7 @@ const XLSX = require("xlsx");
 
 const root = path.resolve(__dirname, "..", "..");
 const read = (relativePath) => fs.readFileSync(path.resolve(root, relativePath), "utf8");
-const { templateBuffer } = require("../src/services/loanBulkImportService");
+const { templateBuffer, prepareLoanWorkbook, importOpeningLoans } = require("../src/services/loanBulkImportService");
 const { buildAmortizationSchedule } = require("../src/services/loanProfileService");
 
 test("ZERMATT Loans preserve controlled Excel opening-balance import under the revised operating policy", () => {
@@ -32,7 +32,7 @@ test("ZERMATT Loans preserve controlled Excel opening-balance import under the r
     "LOAN_IMPORT_VALIDATION_FAILED",
     "Likely duplicate of existing loan",
     "Opening recovered before CHRiS",
-    "INVALID_ZERMATT_LOAN_POLICY",
+    "validateLoanPurpose({ organizationId, purpose: purposeRaw, prismaClient })",
     "ACTIVE loan cannot be imported for payroll recovery",
   ]) {
     assert.ok(service.includes(control), `missing loan import control: ${control}`);
@@ -72,7 +72,54 @@ test("ZERMATT Loans preserve controlled Excel opening-balance import under the r
   assert.equal(openingSchedule[2].status, "PENDING");
   assert.ok(profile.includes("openingRecoveredAmount"), "loan profile must distinguish opening recovery from CHRiS payroll history");
   assert.ok(profile.includes("payrollRecoveredAmount"), "loan profile must separately expose CHRiS payroll recoveries");
-  assert.ok(profile.includes("LEGACY_OPENING_BALANCE_NOT_PAYROLL_HISTORY"), "opening balance must not be represented as fabricated payroll history");
+  assert.ok(openingSchedule.slice(0, 2).every((entry) => entry.paymentSource === "LEGACY_OPENING_BALANCE_FALLBACK"));
+  assert.ok(openingSchedule.every((entry) => entry.paymentSource !== "APPROVED_PAYROLL"), "opening balance cannot fabricate approved payroll history");
 
   console.log("PASS: ZERMATT controlled opening-loan bulk upload gate passed.");
+});
+
+test("opening-loan preview validates tenant, policy, interest and the recovered balance before writes", async () => {
+  const organizationId = "fictional-zermatt";
+  const common = {
+    "Employee Number": "SYN001", "Loan Type": "Staff Loan", "Principal Amount": 100000,
+    "Outstanding Balance": 60000, "Amount Already Recovered": 40000,
+    "Monthly Installment": 10000, "Status": "ACTIVE", "Application Date": "2026-08-11",
+    "Disbursed Date": "2026-08-12", "Recovery Start Date": "2026-09-01",
+  };
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([
+    { ...common, "Source Reference": "VALID" },
+    { ...common, "Loan Type": "Private policy", "Source Reference": "BAD-POLICY" },
+    { ...common, "Employee Number": "SYN-OTHER-TENANT", "Source Reference": "BAD-TENANT" },
+    { ...common, "Amount Already Recovered": 20000, "Interest Rate": 5, "Source Reference": "BAD-BALANCE" },
+  ]), "Loans");
+  const prismaClient = {
+    organization: { async findUnique({ where }) {
+      assert.equal(where.id, organizationId);
+      return { slug: "zermatt-liquor-limited" };
+    } },
+    employee: { async findMany({ where }) {
+      assert.equal(where.organizationId, organizationId);
+      return [{ id: "employee", employeeNumber: "SYN001", status: "ACTIVE", firstName: "Fictional" }];
+    } },
+    async $queryRawUnsafe(sql, tenant) {
+      assert.match(sql, /WHERE l\."organizationId"=\$1/);
+      assert.equal(tenant, organizationId);
+      return [];
+    },
+    async $transaction() { assert.fail("Invalid rows must block the write transaction"); },
+  };
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  const [valid, policy, otherTenant, mismatched] = await prepareLoanWorkbook({ organizationId, buffer, prismaClient });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.input.outstandingAmount, 60000);
+  assert.equal(valid.input.recoveredAmount, 40000);
+  assert.match(policy.errors.join(" "), /approved ZERMATT loan policy/);
+  assert.match(otherTenant.errors.join(" "), /not found in this organization/);
+  assert.match(mismatched.errors.join(" "), /zero-interest/);
+  assert.match(mismatched.errors.join(" "), /does not reconcile/);
+  await assert.rejects(
+    importOpeningLoans({ organizationId, prismaClient, rows: [valid, policy, otherTenant, mismatched] }),
+    { code: "LOAN_IMPORT_VALIDATION_FAILED" },
+  );
 });

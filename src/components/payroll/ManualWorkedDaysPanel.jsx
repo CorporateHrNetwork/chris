@@ -12,9 +12,7 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [savedRows, setSavedRows] = useState([]);
-  const [savedLoading, setSavedLoading] = useState(false);
-  const [savedError, setSavedError] = useState("");
+  const [savedResult, setSavedResult] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [lastSaved, setLastSaved] = useState(null);
 
@@ -28,39 +26,34 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
   const workedDaysInputId = "manual-worked-days-input";
   const selectedPeriodStart = selectedPeriod?.periodStart;
   const selectedPeriodEnd = selectedPeriod?.periodEnd;
+  const savedKey = selectedPeriodStart && selectedPeriodEnd
+    ? JSON.stringify([selectedPeriodStart, selectedPeriodEnd, refreshKey]) : "";
+  const currentResult = savedResult?.key === savedKey ? savedResult : null;
+  const savedRows = currentResult?.rows || [];
+  const savedError = currentResult?.error;
+  const savedLoading = Boolean(savedKey && !currentResult);
   useEffect(() => {
-    if (!selectedPeriodStart || !selectedPeriodEnd) {
-      setSavedRows([]);
-      setSavedError("");
-      setSavedLoading(false);
-      return undefined;
-    }
-    let active = true;
-    setSavedLoading(true);
-    setSavedError("");
-    const qs = new URLSearchParams({
-      from: String(selectedPeriodStart).slice(0, 10),
-      to: String(selectedPeriodEnd).slice(0, 10),
-    });
-    apiRequest(`/api/attendance/manual-payroll-inputs?${qs.toString()}`)
+    if (!savedKey) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const from = String(selectedPeriodStart).slice(0, 10);
+    const to = String(selectedPeriodEnd).slice(0, 10);
+    const qs = new URLSearchParams({ from, to });
+    apiRequest(`/api/attendance/manual-payroll-inputs?${qs}`, { signal })
       .then((result) => {
-        if (!active) return;
-        // The API accepts an inclusive interval. Show only the exact selected
-        // payroll period so overlapping records cannot appear in this register.
-        const rows = Array.isArray(result?.data) ? result.data : [];
-        setSavedRows(rows.filter((row) =>
-          String(row.periodStart || "").slice(0, 10) === String(selectedPeriodStart).slice(0, 10)
-          && String(row.periodEnd || "").slice(0, 10) === String(selectedPeriodEnd).slice(0, 10)
-        ).sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)));
+        if (signal.aborted) return;
+        // Only exact periods belong in the register, even if the API returns overlapping rows.
+        const rows = (Array.isArray(result?.data) ? result.data : []).filter((row) =>
+          String(row.periodStart || "").slice(0, 10) === from &&
+          String(row.periodEnd || "").slice(0, 10) === to
+        ).sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        setSavedResult({ key: savedKey, rows });
       })
-      .catch((loadError) => {
-        if (!active) return;
-        setSavedRows([]);
-        setSavedError(loadError?.message || "Unable to load saved worked days.");
-      })
-      .finally(() => { if (active) setSavedLoading(false); });
-    return () => { active = false; };
-  }, [selectedPeriodStart, selectedPeriodEnd, refreshKey]);
+      .catch((error) => {
+        if (!signal.aborted) setSavedResult({ key: savedKey, error: error.message || "Unable to load saved worked days." });
+      });
+    return () => controller.abort();
+  }, [selectedPeriodStart, selectedPeriodEnd, savedKey]);
 
   const refreshSavedEntries = async (data) => {
     setRefreshKey((key) => key + 1);
@@ -90,7 +83,7 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
     setError("");
     setMessage("");
     setLastSaved(null);
-    setSavedRows([]);
+    setSavedResult(null);
   };
 
   const save = async (event) => {
@@ -127,7 +120,7 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
       // an exception without retyping. The period change still clears them.
       try {
         await refreshSavedEntries(result?.data || null);
-      } catch (refreshError) {
+      } catch {
         // Saving succeeded; a separate payroll dashboard refresh error must
         // never misrepresent a committed attendance record as a failed save.
         setMessage("Worked days saved. Payroll dashboard refresh was interrupted; use Refresh Saved Entries to verify the current period.");

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 import EmployeeLookup from "../components/shared/EmployeeLookup";
@@ -22,25 +22,20 @@ function ShiftSchedule() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
 
-  async function load() {
+  const load = useCallback(() => Promise.all([
+    apiRequest("/api/attendance/shifts"),
+    apiRequest("/api/attendance/shift-assignments"),
+  ]).then(([shiftResult, assignmentResult]) => {
     setError("");
-
-    try {
-      const [shiftResult, assignmentResult] = await Promise.all([
-        apiRequest("/api/attendance/shifts"),
-        apiRequest("/api/attendance/shift-assignments"),
-      ]);
-
-      setShifts(shiftResult.data || []);
-      setAssignments(assignmentResult.data || []);
-    } catch (err) {
-      setError(err.message || "Unable to load shift schedule.");
-    }
-  }
+    setShifts(shiftResult.data || []);
+    setAssignments(assignmentResult.data || []);
+  }).catch((err) => {
+    setError(err.message || "Unable to load shift schedule.");
+  }), []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     if (!message) return undefined;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 
 const statusOptions = [
@@ -28,27 +28,32 @@ export default function SupportDesk() {
   const [resolutionDraft, setResolutionDraft] = useState("");
   const [caseAction, setCaseAction] = useState("");
 
-  async function load({ preserveMessage = false } = {}) {
-    setLoading(true);
-    try {
-      const accessResult = await apiRequest("/api/support-desk/internal/access");
-      setAccess(accessResult.data || null);
-      const [summaryResult, ticketResult] = await Promise.all([
-        apiRequest("/api/support-desk/internal/summary"),
-        apiRequest("/api/support-desk/internal/tickets?limit=5000"),
-      ]);
-      setSummary(summaryResult.data || null);
-      setTickets(ticketResult.data || []);
-      if (!preserveMessage) setMessage("");
-    } catch (error) {
-      setMessage(error.message || "You do not have access to the internal CHRiS Support Desk.");
-      setAccess(null);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const fetchDesk = useCallback(({ preserveMessage = false } = {}) =>
+    apiRequest("/api/support-desk/internal/access")
+      .then((result) => {
+        setAccess(result.data || null);
+        return Promise.all([
+          apiRequest("/api/support-desk/internal/summary"),
+          apiRequest("/api/support-desk/internal/tickets?limit=5000"),
+        ]);
+      })
+      .then(([summaryResult, ticketResult]) => {
+        setSummary(summaryResult.data || null);
+        setTickets(ticketResult.data || []);
+        if (!preserveMessage) setMessage("");
+      })
+      .catch((error) => {
+        setMessage(error.message || "You do not have access to the internal CHRiS Support Desk.");
+        setAccess(null);
+      })
+      .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, []);
+  const load = (options) => {
+    setLoading(true);
+    return fetchDesk(options);
+  };
+
+  useEffect(() => { fetchDesk(); }, [fetchDesk]);
 
   const visibleTickets = useMemo(() => {
     if (filter === "ALL") return tickets;

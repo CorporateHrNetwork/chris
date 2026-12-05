@@ -156,14 +156,19 @@ export default function LeaveEntitlements() {
     if (successTimer.current) window.clearTimeout(successTimer.current);
   }, []);
 
+  const matrixDraftId = matrixDraft?.id;
   useEffect(() => {
-    if (!matrixDraft) return undefined;
+    if (!matrixDraftId) return;
+    let focusTimer;
     const frame = window.requestAnimationFrame(() => {
       matrixPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      window.setTimeout(() => matrixFirstInputRef.current?.focus({ preventScroll: true }), 350);
+      focusTimer = window.setTimeout(() => matrixFirstInputRef.current?.focus({ preventScroll: true }), 350);
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [matrixDraft?.id]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(focusTimer);
+    };
+  }, [matrixDraftId]);
 
   const updateMatrixRule = (field, value) => {
     setMatrixDraft((current) => ({

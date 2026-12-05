@@ -20,25 +20,29 @@ export default function GratuityAccounts() {
   const [selected, setSelected] = useState(null);
   const [printMode, setPrintMode] = useState("");
 
-  async function load() {
-    try {
+  useEffect(() => {
+    const refresh = () => {
+      const next = getActiveLocationId();
+      if (next === locationId) return;
+      setLocationId(next);
+      setAccounts([]);
+      setSelected(null);
       setLoading(true);
       setError("");
-      const result = await apiRequest("/api/eosb/accounts");
-      setAccounts(result.data || []);
-    } catch (requestError) {
-      setError(requestError.message || "Unable to load EoSB accounts.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    const refresh = () => setLocationId(getActiveLocationId());
+    };
     window.addEventListener("chris:location-context-changed", refresh);
     return () => window.removeEventListener("chris:location-context-changed", refresh);
-  }, []);
-  useEffect(() => { setAccounts([]); setSelected(null); load(); }, [locationId]);
+  }, [locationId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiRequest("/api/eosb/accounts", { signal })
+      .then((result) => { if (!signal.aborted) setAccounts(result.data || []); })
+      .catch((error) => { if (!signal.aborted) setError(error.message || "Unable to load EoSB accounts."); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [locationId]);
 
   useEffect(() => {
     const clearPrintMode = () => setPrintMode("");

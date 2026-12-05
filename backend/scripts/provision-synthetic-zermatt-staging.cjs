@@ -1,6 +1,5 @@
 require("dotenv").config({ quiet: true });
 
-const crypto = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const prisma = require("../src/config/prisma");
 

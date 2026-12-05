@@ -30,7 +30,7 @@ async function shutdown(signal) {
 
 server.on("error", async (error) => {
   console.error("CHRiS ZERMATT UAT server failed:", error?.stack || error);
-  try { await prisma.$disconnect(); } catch {}
+  try { await prisma.$disconnect(); } catch { /* Preserve the original failure if disconnect also fails. */ }
   process.exitCode = 1;
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiDownload, apiRequest, saveDownloadedBlob } from "../services/api";
 
@@ -37,16 +37,15 @@ export default function EmployeeSelfService() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = async () => {
-    setLoading(true);
-    const [overviewResult, payslipResult, leaveResult, gratuityResult, newsResult, birthdayResult] = await Promise.allSettled([
+  const fetchWorkspace = useCallback(() => Promise.allSettled([
       apiRequest("/api/ess/overview"),
       apiRequest("/api/ess/payslips"),
       apiRequest("/api/ess/leave"),
       apiRequest("/api/ess/gratuity"),
       apiRequest("/api/ess/news"),
       apiRequest("/api/ess/birthdays"),
-    ]);
+  ])
+    .then(([overviewResult, payslipResult, leaveResult, gratuityResult, newsResult, birthdayResult]) => {
 
     if (overviewResult.status === "fulfilled") setOverview(overviewResult.value?.data || null);
     if (payslipResult.status === "fulfilled") setPayslips(payslipResult.value?.data || []);
@@ -58,9 +57,9 @@ export default function EmployeeSelfService() {
     const personalFailure = [overviewResult,payslipResult,leaveResult,gratuityResult].find((result)=>result.status==="rejected");
     setError(personalFailure?.reason?.message || "");
     setLoading(false);
-  };
+    }), []);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { fetchWorkspace(); }, [fetchWorkspace]);
 
   useEffect(() => {
     if (!selectedPolicy) return;

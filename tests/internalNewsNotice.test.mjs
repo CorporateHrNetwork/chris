@@ -4,6 +4,9 @@ import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createServer } from 'vite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('news publish feedback expires, restarts for repeated messages, dismisses manually, and leaves the published row intact', async (t) => {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
@@ -14,7 +17,9 @@ test('news publish feedback expires, restarts for repeated messages, dismisses m
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis,key));
     Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
   }
-  const server = await createServer({ server:{middlewareMode:true}, appType:'custom' });
+  const cacheDir = mkdtempSync(join(tmpdir(), 'chris-news-vite-'));
+  t.after(() => rmSync(cacheDir, { recursive: true, force: true }));
+  const server = await createServer({ cacheDir, server:{middlewareMode:true}, appType:'custom' });
   const { default: News } = await server.ssrLoadModule('/src/pages/InternalNewsManagement.jsx');
   const root = createRoot(document.getElementById('root'));
   const rows = ['one','two','three'].map(id => ({ id,category:'ANNOUNCEMENT',title:id,status:'DRAFT' }));

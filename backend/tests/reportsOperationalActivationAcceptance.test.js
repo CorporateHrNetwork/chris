@@ -16,6 +16,7 @@ function expect(source, fragment, message) {
 const app = read(backendRoot, "src", "app.js");
 const route = read(backendRoot, "src", "routes", "reportsOperationalRoutes.js");
 const page = read(repoRoot, "src", "pages", "Reports.jsx");
+const frontendApp = read(repoRoot, "src", "App.jsx");
 const sidebar = read(repoRoot, "src", "components", "layout", "Sidebar", "Sidebar.jsx");
 
 expect(app, 'app.use("/api/reports", reportsOperationalRoutes);', "Operational report router is not mounted.");
@@ -38,16 +39,32 @@ expect(route, 'req.auth.activeLocationId', "Operational reports do not use the a
 expect(route, 'e."locationId"=$2', "Branch payroll report is not filtered through employee branch membership.");
 expect(route, '"REPORT_EXPORT_DOWNLOADED"', "Operational Excel exports are not audited.");
 expect(route, 'XLSX.write(workbook, { type: "buffer", bookType: "xlsx" })', "Operational report exports are not real XLSX workbooks.");
+expect(route, 'function appendPayrollDashboardSheet(workbook, data)', "Payroll Excel export must build a dedicated dashboard worksheet.");
+expect(route, 'XLSX.utils.book_append_sheet(workbook, sheet, "Payroll Dashboard")', "Payroll Dashboard worksheet is not added to the export workbook.");
+expect(route, 'appendPayrollDashboardSheet(workbook, data);', "Operational payroll export does not invoke the dashboard worksheet builder.");
+for (const field of [
+  '"PAYROLL KPI"',
+  '"PAYROLL BY BRANCH"',
+  '"PAYROLL BY DEPARTMENT"',
+  '"PAYROLL BY COST CENTRE / OPERATING UNIT"',
+  '"Total Employer Cost"',
+]) expect(route, field, `Payroll Dashboard is missing expected section: ${field}`);
+
 
 expect(page, 'window.addEventListener("chris:location-context-changed"', "Reports do not reload when global branch context changes.");
-expect(sidebar, 'permission: "attendance.view"', "Attendance report navigation is not permission-aware.");
-expect(sidebar, 'permission: "leave.view"', "Leave report navigation is not permission-aware.");
-expect(sidebar, 'permission: "payroll.view"', "Payroll report navigation is not permission-aware.");
+expect(sidebar, 'permission:"attendance.view"', "Attendance report navigation is not permission-aware.");
+expect(sidebar, 'permission:"leave.view"', "Leave report navigation is not permission-aware.");
+expect(sidebar, 'permission:"payroll.view"', "Payroll report navigation is not permission-aware.");
 expect(sidebar, '!child.permission || hasPermission(child.permission)', "Sidebar does not enforce child report visibility permissions.");
 
-for (const plannedLabel of ["Recruitment Reports", "Compensation Reports", "Benefits Reports", "Custom Reports"]) {
-  const pattern = new RegExp(`\\{ label: "${plannedLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}", planned: true \\}`);
-  assert.ok(pattern.test(sidebar), `${plannedLabel} must remain planned until its authoritative source module is functional.`);
+assert.match(frontendApp, /path="\/reports\/recruitment" element=\{<PermissionLayout permission="recruitment.view"><RecruitmentReports \/>/);
+for (const [label, slug] of [
+  ["Compensation Reports", "compensation"],
+  ["Benefits Reports", "benefits"],
+  ["Custom Reports", "custom"],
+]) {
+  expect(sidebar, `{label:"${label}",path:"/reports/${slug}"}`);
+  expect(frontendApp, `path="/reports/${slug}" element={<ProtectedLayout><PlannedWorkspace />`, `${label} must stay on the planned workspace until its source is implemented.`);
 }
 
 console.log("PASS: Reports & Analytics operational activation acceptance checks.");

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FaBalanceScale,
@@ -64,7 +64,7 @@ const emptyForm = () => ({
 });
 
 function addMonths(month, offset) {
-  if (!/^\d{4}-\d{2}$/.test(month || "")) return "";
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month || "")) return "";
   if (!Number.isSafeInteger(offset) || offset < 0 || offset >= MAX_REPAYMENT_MONTHS) return "";
   const [year, monthNumber] = month.split("-").map(Number);
   const timestamp = Date.UTC(year, monthNumber - 1 + offset, 1);
@@ -78,36 +78,19 @@ function addMonths(month, offset) {
   }
 }
 
-function repaymentPlan(balanceValue, installmentValue, startMonth) {
-  const balance = Number(balanceValue);
-  const installment = Number(installmentValue);
-  if (!Number.isFinite(balance) || balance <= 0 || !Number.isFinite(installment) || installment <= 0 || !/^\d{4}-\d{2}$/.test(startMonth || "")) {
-    return null;
-  }
-  const installmentCount = Math.ceil(balance / installment);
-  if (!Number.isSafeInteger(installmentCount) || installmentCount < 1 || installmentCount > MAX_REPAYMENT_MONTHS) {
-    return {
-      invalidReason: `The installment is too small for this balance. Increase it so recovery completes within ${MAX_REPAYMENT_MONTHS} months.`,
-      installmentCount,
-    };
-  }
-  const endMonth = addMonths(startMonth, installmentCount - 1);
+function repaymentPlan(terms, startMonth) {
+  if (!terms || terms.invalidReason) return terms;
+  if (!startMonth) return null;
+  const endMonth = addMonths(startMonth, terms.installmentCount - 1);
   if (!endMonth) {
     return { invalidReason: "CHRiS could not calculate a safe repayment end month. Review the installment and recovery start month." };
   }
-  const finalInstallment = Math.round((balance - installment * Math.max(0, installmentCount - 1)) * 100) / 100;
-  return {
-    installmentCount,
-    startMonth,
-    endMonth,
-    finalInstallment: finalInstallment || installment,
-  };
+  return { ...terms, startMonth, endMonth };
 }
 
 function Loans({ completedOnly = false }) {
   const navigate = useNavigate();
   const formRef = useRef(null);
-  const [summary, setSummary] = useState({});
   const [loans, setLoans] = useState([]);
   const [recoveries, setRecoveries] = useState([]);
   const [loanPolicies, setLoanPolicies] = useState([]);
@@ -128,39 +111,41 @@ function Loans({ completedOnly = false }) {
   const [topUpParent, setTopUpParent] = useState(null);
   const [editingLoan, setEditingLoan] = useState(null);
   const [form, setForm] = useState(emptyForm());
-  const [collateral, setCollateral] = useState(null);
-  const [collateralLoading, setCollateralLoading] = useState(false);
-  const [suretyCheck, setSuretyCheck] = useState(null);
+  const [collateralResult, setCollateralResult] = useState(null);
+  const [suretyResult, setSuretyCheck] = useState(null);
+  const collateralEmployee = editingLoan ? "" : topUpParent?.employeeNumber || form.employeeNumber;
+  const collateral = collateralResult?.employeeNumber === collateralEmployee ? collateralResult.statement : null;
+  const collateralLoading = Boolean(collateralEmployee && collateralResult?.employeeNumber !== collateralEmployee);
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [summaryResult, loansResult, recoveryResult, policyResult, capabilityResult] = await Promise.all([
-        apiRequest("/api/loans/summary"),
+  const fetchLoad = useCallback(() => Promise.all([
         apiRequest("/api/loans"),
         apiRequest("/api/loans/recoveries"),
         apiRequest("/api/loans/policies"),
         apiRequest("/api/payroll/hr-input-capabilities").catch(() => ({ data: {} })),
-      ]);
-      setSummary(summaryResult?.data || {});
+      ])
+    .then(([loansResult, recoveryResult, policyResult, capabilityResult]) => {
       setLoans(loansResult?.data || []);
       setRecoveries(recoveryResult?.data || []);
       setLoanPolicies(policyResult?.data?.policies || []);
       setCapabilities((current) => ({ ...current, ...(capabilityResult?.data || {}) }));
-    } catch (requestError) {
+        })
+    .catch((requestError) => {
       setError(requestError?.message || "Unable to load Loans.");
-    } finally {
-      setLoading(false);
-    }
-  };
+        })
+    .finally(() => setLoading(false)), []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchLoad();
+  }, [fetchLoad]);
 
   useEffect(() => {
-    load();
+    fetchLoad();
     const refresh = () => load();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, []);
+  }, [fetchLoad, load]);
 
   const registerLoans = useMemo(() => loans.filter((loan) => completedOnly ? loan.status === "COMPLETED" : ["ACTIVE", "PAUSED"].includes(loan.status)), [loans, completedOnly]);
   const visibleRecoveries = useMemo(() => {
@@ -175,46 +160,40 @@ function Loans({ completedOnly = false }) {
   }, [message]);
 
   useEffect(() => {
-    if (editingLoan) {
-      setCollateral(null);
-      setCollateralLoading(false);
-      return undefined;
-    }
-    const employeeNumber = topUpParent?.employeeNumber || form.employeeNumber;
-    if (!employeeNumber) {
-      setCollateral(null);
-      return undefined;
-    }
-    let active = true;
-    (async () => {
-      try {
-        setCollateralLoading(true);
-        const result = await apiRequest(`/api/eosb/collateral/${encodeURIComponent(employeeNumber)}`);
-        if (active) setCollateral(result?.data?.statement || null);
-      } catch {
-        if (active) setCollateral(null);
-      } finally {
-        if (active) setCollateralLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, [form.employeeNumber, topUpParent, editingLoan]);
+    if (!collateralEmployee) return undefined;
+    const controller = new AbortController();
+    apiRequest(`/api/eosb/collateral/${encodeURIComponent(collateralEmployee)}`, { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted) setCollateralResult({ employeeNumber: collateralEmployee, statement: result?.data?.statement || null });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCollateralResult({ employeeNumber: collateralEmployee, statement: null });
+      });
+    return () => controller.abort();
+  }, [collateralEmployee]);
 
+  const suretyUrl = !editingLoan && !topUpParent && form.employeeNumber &&
+    form.suretyEmployeeNumber && Number(form.approvedAmount) > 0
+    ? `/api/eosb/collateral/${encodeURIComponent(form.employeeNumber)}?${new URLSearchParams({
+        validate: "true", requestedAmount: form.approvedAmount, suretyEmployeeNumber: form.suretyEmployeeNumber,
+      })}`
+    : null;
+  const suretyCheck = suretyResult?.url === suretyUrl ? suretyResult : null;
   useEffect(() => {
-    setSuretyCheck(null);
-    if (editingLoan || topUpParent || !form.employeeNumber || !form.suretyEmployeeNumber || !(Number(form.approvedAmount) > 0)) return undefined;
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ validate: "true", requestedAmount: form.approvedAmount, suretyEmployeeNumber: form.suretyEmployeeNumber });
-        const result = await apiRequest(`/api/eosb/collateral/${encodeURIComponent(form.employeeNumber)}?${params}`);
-        if (active) setSuretyCheck({ assessment: result?.data?.assessment });
-      } catch (error) {
-        if (active) setSuretyCheck({ error: error?.message || "Surety validation failed." });
-      }
+    if (!suretyUrl) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(() => {
+      apiRequest(suretyUrl, { signal })
+        .then((result) => {
+          if (!signal.aborted) setSuretyCheck({ url: suretyUrl, assessment: result?.data?.assessment });
+        })
+        .catch((error) => {
+          if (!signal.aborted) setSuretyCheck({ url: suretyUrl, error: error.message || "Surety validation failed." });
+        });
     }, 300);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [form.employeeNumber, form.suretyEmployeeNumber, form.approvedAmount, editingLoan, topUpParent]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [suretyUrl]);
 
   const setField = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -231,7 +210,7 @@ function Loans({ completedOnly = false }) {
   const resetForm = () => {
     setTopUpParent(null);
     setEditingLoan(null);
-    setCollateral(null);
+    setCollateralResult(null);
     setForm(emptyForm());
   };
 
@@ -260,7 +239,7 @@ function Loans({ completedOnly = false }) {
   const startEdit = (loan) => {
     setTopUpParent(null);
     setEditingLoan(loan);
-    setCollateral(null);
+    setCollateralResult(null);
     setForm({
       employeeNumber: loan.employeeNumber,
       approvedAmount: String(loan.principalAmount ?? ""),
@@ -301,13 +280,8 @@ function Loans({ completedOnly = false }) {
     form.repaymentMonths,
   );
   const effectiveInstallment = repaymentTerms?.installmentAmount || "";
-  const plan = repaymentTerms?.invalidReason
-    ? { invalidReason: repaymentTerms.invalidReason }
-    : repaymentTerms
-      ? repaymentPlan(proposedBalance, effectiveInstallment, form.recoveryStartMonth)
-      : null;
-  const validPlan = Boolean(plan && !plan.invalidReason
-    && plan.installmentCount === repaymentTerms?.installmentCount);
+  const plan = repaymentPlan(repaymentTerms, form.recoveryStartMonth);
+  const validPlan = Boolean(plan?.endMonth && !plan.invalidReason);
   const loanDatesChanged = Boolean(editingLoan && (
     form.gmApprovalDate !== String(editingLoan.approvedDate || editingLoan.applicationDate || "").slice(0, 10)
     || form.disbursedDate !== String(editingLoan.disbursedDate || "").slice(0, 10)

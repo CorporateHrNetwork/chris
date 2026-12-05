@@ -23,7 +23,7 @@ function read(
       relativePath
     ),
     "utf8"
-  );
+  ).replace(/\r\n/g, "\n");
 }
 
 const auth =

@@ -26,7 +26,7 @@ function dateKeyForTimezone(value = new Date(), timezone = "Africa/Lagos") {
     return assertCalendarDate(`${part("year")}-${part("month")}-${part("day")}`);
   } catch (error) {
     if (error.message === "INVALID_SNAPSHOT_DATE") throw error;
-    throw new Error("INVALID_ORGANIZATION_TIMEZONE");
+    throw new Error("INVALID_ORGANIZATION_TIMEZONE", { cause: error });
   }
 }
 

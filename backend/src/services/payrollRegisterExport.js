@@ -21,7 +21,7 @@ function appendRegisterSheets(workbook,{headers,rows,columns,branchIndex,employe
  if(serialIndex!=null)sorted.forEach((row,i)=>{row[serialIndex]=i+1;});
  const used=new Set(workbook.SheetNames);
  function append(name,items) {
-  const base=name.replace(/[\\/?*\[\]:]/g,' ').slice(0,27)||'Branch';let safe=base,n=2;while(used.has(safe))safe=base.slice(0,24)+' '+n++;used.add(safe);
+  const base=name.replace(/[\\/?*[\]:]/g,' ').slice(0,27)||'Branch';let safe=base,n=2;while(used.has(safe))safe=base.slice(0,24)+' '+n++;used.add(safe);
   const sheet=XLSX.utils.aoa_to_sheet([indexes.map(i=>headers[i]),...items.map(row=>indexes.map(i=>row[i]))]);
   sheet['!cols']=indexes.map(i=>({wch:/Name|Department|Position|Location|Branch/.test(headers[i])?28:22}));
   if(items.length)sheet['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:items.length,c:indexes.length-1}})};

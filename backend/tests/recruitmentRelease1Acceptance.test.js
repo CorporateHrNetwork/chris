@@ -66,7 +66,7 @@ for (const [label, activePath] of [
   ["Applicant Tracking System", "/recruitment/ats"],
   ["Talent Pool", "/recruitment/talent-pool"],
 ]) {
-  expect(sidebar, `{ label: "${label}", path: "${activePath}" }`, `${label} is not wired to its active Recruitment workspace.`);
+  expect(sidebar, `{label:"${label}",path:"${activePath}"}`, `${label} is not wired to its active Recruitment workspace.`);
   assert.ok(!sidebar.includes(`{ label: "${label}", planned: true }`), `${label} must not display a planned badge after activation.`);
 }
 

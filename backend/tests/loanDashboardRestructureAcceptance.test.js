@@ -13,21 +13,21 @@ test("Loans dashboard reflects the revised Zermatt payroll-recovery operating mo
   for (const title of [
     "Active Loan Accounts",
     "Borrowers",
-    "Outstanding Balance",
-    "Recovered",
+    "Total Loan Balance",
+    "Principal Cleared",
     "Zermatt Loan Control",
     "Recording Rule",
   ]) {
-    assert.ok(loansUi.includes(`title=\"${title}\"`), `missing revised loan dashboard section: ${title}`);
+    assert.match(loansUi, new RegExp(`title=(?:\\{[^\\n]*|)"${title}"`), `missing revised loan dashboard section: ${title}`);
   }
 
-  assert.ok(loansUi.includes("metricsColumns={4}"), "revised loan KPI layout must use four management cards");
+  assert.ok(loansUi.includes("metricsColumns={5}"), "both registers must surface separate principal and outstanding measures");
   assert.ok(dashboardShell.includes("metricsColumns"), "dashboard shell must support route-specific metric columns");
   assert.ok(dashboardShell.includes("@media (max-width: 1000px)"), "dashboard layout must remain responsive on smaller screens");
   assert.ok(dashboardShell.includes("@media (max-width: 680px)"), "loan KPI layout must collapse on mobile");
 
   for (const phrase of [
-    "GM approval takes place outside CHRiS",
+    "GM approves manually",
     "Accounts processes payment outside CHRiS",
     "Authorized HR records the approved/disbursed amount",
     "CHRiS recovers the configured installment through payroll",
@@ -37,7 +37,7 @@ test("Loans dashboard reflects the revised Zermatt payroll-recovery operating mo
     assert.ok(loansUi.includes(phrase), `revised operating model missing: ${phrase}`);
   }
 
-  assert.ok(loansUi.includes('["ACTIVE", "PAUSED", "COMPLETED"]'), "financial history must include active, paused and completed loans");
+  assert.ok(loansUi.includes('completedOnly ? loan.status === "COMPLETED" : ["ACTIVE", "PAUSED"].includes(loan.status)'), "completed accounts must remain available in their own register");
   assert.ok(loansUi.includes('Math.max(0, Number(loan.outstandingAmount || 0))'), "outstanding exposure must use authoritative running balance");
   assert.ok(loansUi.includes("principal - balance"), "recovered amount must remain principal less outstanding so opening recoveries are included");
   assert.ok(loansUi.includes("Record Approved Loan"), "approved/disbursed recording action must be prominent");

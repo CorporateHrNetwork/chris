@@ -19,53 +19,52 @@ export default function RentReliefManaged() {
   const [registerMessage, setRegisterMessage] = useState("");
   const [selectedReliefIds, setSelectedReliefIds] = useState([]);
   const [form, setForm] = useState({ employeeNumber: "", taxYear: String(year), annualRentPaid: "", evidenceReference: "", notes: "" });
-  const [housingBasis, setHousingBasis] = useState(null);
-  const [basisLoading, setBasisLoading] = useState(false);
+  const [basisResult, setBasisResult] = useState(null);
+  const basisPath = form.employeeNumber && form.taxYear
+    ? `/api/payroll/tax-reliefs/rent/housing-basis?employeeNumber=${encodeURIComponent(form.employeeNumber)}&taxYear=${encodeURIComponent(form.taxYear)}`
+    : null;
+  const currentBasis = basisResult?.path === basisPath ? basisResult : null;
+  const housingBasis = currentBasis?.data;
+  const basisLoading = Boolean(basisPath && !currentBasis);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [reliefs, policyResult] = await Promise.all([
-        apiRequest(`/api/payroll/tax-reliefs?taxYear=${year}`),
-        apiRequest("/api/payroll/compliance-policy"),
-      ]);
-      setRows(reliefs?.data || []);
-      setSelectedReliefIds([]);
-      setPolicy(policyResult?.data?.policy || null);
-      setError("");
-    } catch (requestError) {
-      setError(requestError?.message || "Unable to load rent relief.");
-    } finally {
-      setLoading(false);
-    }
-  }, [year]);
+  const fetchReliefs = useCallback(() => Promise.all([
+    apiRequest(`/api/payroll/tax-reliefs?taxYear=${year}`),
+    apiRequest("/api/payroll/compliance-policy"),
+  ]).then(([reliefs, policyResult]) => {
+    setRows(reliefs?.data || []);
+    setSelectedReliefIds([]);
+    setPolicy(policyResult?.data?.policy || null);
+    setError("");
+  }).catch((error) => setError(error.message || "Unable to load rent relief."))
+    .finally(() => setLoading(false)), [year]);
 
-  useEffect(() => { load(); }, [load]);
+  const load = () => {
+    setLoading(true);
+    return fetchReliefs();
+  };
+
+  useEffect(() => { fetchReliefs(); }, [fetchReliefs]);
 
   useEffect(() => {
-    let active = true;
-    if (!form.employeeNumber || !form.taxYear) {
-      setHousingBasis(null);
-      return () => { active = false; };
-    }
-    setBasisLoading(true);
-    apiRequest(`/api/payroll/tax-reliefs/rent/housing-basis?employeeNumber=${encodeURIComponent(form.employeeNumber)}&taxYear=${encodeURIComponent(form.taxYear)}`)
+    if (!basisPath) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiRequest(basisPath, { signal })
       .then((response) => {
-        if (!active) return;
+        if (signal.aborted) return;
         const basis = response?.data || null;
-        setHousingBasis(basis);
+        setBasisResult({ path: basisPath, data: basis });
         setForm((current) => ({ ...current, annualRentPaid: basis?.annualRentBasis != null ? String(basis.annualRentBasis) : "" }));
         setError("");
       })
-      .catch((requestError) => {
-        if (!active) return;
-        setHousingBasis(null);
+      .catch((error) => {
+        if (signal.aborted) return;
+        setBasisResult({ path: basisPath, data: null });
         setForm((current) => ({ ...current, annualRentPaid: "" }));
-        setError(requestError?.message || "Unable to derive rent relief from Payroll Housing Allowance.");
-      })
-      .finally(() => { if (active) setBasisLoading(false); });
-    return () => { active = false; };
-  }, [form.employeeNumber, form.taxYear]);
+        setError(error.message || "Unable to derive rent relief from Payroll Housing Allowance.");
+      });
+    return () => controller.abort();
+  }, [basisPath]);
 
   const submit = async (event) => {
     event.preventDefault();

@@ -1,6 +1,6 @@
 import { formatEmployeeStatus } from "../../utils/employeeStatus";
 import EmployeeStatusBadge from "../common/StatusBadge";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useNavigate,
   useParams,
@@ -29,7 +29,8 @@ function EmployeeProfile() {
 
   const [searchParams] = useSearchParams();
   const requestedProfileAction = getEmployeeProfileAction(searchParams);
-  const handledProfileAction = useRef("");
+  const [handledProfileAction, setHandledProfileAction] = useState("");
+  const [actionRequest, setActionRequest] = useState(null);
   const promotionWorkflowRef = useRef(null);
   const transferWorkflowRef = useRef(null);
   const leaveProfileRef = useRef(null);
@@ -414,33 +415,25 @@ function EmployeeProfile() {
   };
 
 
-  const loadProfile = async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const [
-        result,
-        lineManagerResult,
-        levelResult,
-      ] = await Promise.all([
+  const fetchProfile = useCallback((signal) => Promise.all([
         apiRequest(
           `/api/employees/${encodeURIComponent(
             employeeNumber
-          )}`
+          )}`, { signal }
         ),
         apiRequest(
-          `/api/line-managers/employees/${encodeURIComponent(employeeNumber)}`
+          `/api/line-managers/employees/${encodeURIComponent(employeeNumber)}`, { signal }
         ),
         apiRequest(
-          `/api/employees/${encodeURIComponent(employeeNumber)}/employment-level`
+          `/api/employees/${encodeURIComponent(employeeNumber)}/employment-level`, { signal }
         ).catch(() => ({ data: null })),
-      ]);
-
+  ]).then(([result, lineManagerResult, levelResult]) => {
+      if (signal?.aborted) return;
       const employee =
         result.data;
 
       const normalizedProfile = {
+        lookupEmployeeNumber: employeeNumber,
         databaseId:
           employee.id,
 
@@ -544,9 +537,9 @@ function EmployeeProfile() {
           const match = (onboardingResult?.data || []).find(
             (record) => record.employee?.employeeNumber === employeeNumber
           );
-          setOnboardingRecord(match || null);
+          if (!signal?.aborted) setOnboardingRecord(match || null);
         })
-        .catch(() => setOnboardingRecord(null));
+        .catch(() => { if (!signal?.aborted) setOnboardingRecord(null); });
 
       setFormData({
         name:
@@ -593,109 +586,73 @@ function EmployeeProfile() {
           ),
       });
       return levelResult?.data || null;
-    } catch (err) {
-      console.error(
-        "Employee profile error:",
-        err
-      );
+  }).catch((error) => {
+    if (signal?.aborted) return;
+    console.error("Employee profile error:", error);
+    setError(error.message || "CHRIS could not load the employee profile.");
+  }).finally(() => {
+    if (!signal?.aborted) setLoading(false);
+  }), [employeeNumber, setProfile, setOnboardingRecord, setFormData, setLoading, setError]);
 
-      setError(
-        err.message ||
-          "CHRIS could not load the employee profile."
-      );
-    } finally {
-      setLoading(false);
-    }
+  const fetchLifecycleHistory = useCallback((signal) =>
+    apiRequest(`/api/employees/${encodeURIComponent(employeeNumber)}/lifecycle`, { signal })
+      .then((result) => {
+        if (!signal?.aborted) setLifecycleHistory(result.data || []);
+      })
+      .catch((error) => {
+        if (!signal?.aborted) {
+          console.error("Employee lifecycle history error:", error);
+          setLifecycleError(error.message || "CHRIS could not load employment history.");
+        }
+      })
+      .finally(() => { if (!signal?.aborted) setLifecycleLoading(false); }),
+    [employeeNumber]
+  );
+
+  const fetchEmploymentEpisodes = useCallback((signal) =>
+    apiRequest(`/api/employees/${encodeURIComponent(employeeNumber)}/employment-episodes`, { signal })
+      .then((result) => {
+        if (!signal?.aborted) setEmploymentEpisodes(result.data || []);
+      })
+      .catch((error) => {
+        if (!signal?.aborted) {
+          console.error("Employee employment episodes error:", error);
+          setEpisodesError(error.message || "CHRIS could not load employment episodes.");
+        }
+      })
+      .finally(() => { if (!signal?.aborted) setEpisodesLoading(false); }),
+    [employeeNumber]
+  );
+
+  const loadProfile = () => {
+    setLoading(true);
+    setError("");
+    return fetchProfile();
   };
-  /*
-  ============================================================
-  LOAD EMPLOYMENT HISTORY
-  ============================================================
-  */
+  const loadLifecycleHistory = () => {
+    setLifecycleLoading(true);
+    setLifecycleError("");
+    return fetchLifecycleHistory();
+  };
+  const [previousEmployeeNumber, setPreviousEmployeeNumber] = useState(employeeNumber);
+  if (previousEmployeeNumber !== employeeNumber) {
+    setPreviousEmployeeNumber(employeeNumber);
+    setLoading(true);
+    setLifecycleLoading(true);
+    setEpisodesLoading(true);
+    setError("");
+    setLifecycleError("");
+    setEpisodesError("");
+  }
 
-  const loadLifecycleHistory =
-    async () => {
-      try {
-        setLifecycleLoading(
-          true
-        );
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchProfile(controller.signal);
+    fetchLifecycleHistory(controller.signal);
+    fetchEmploymentEpisodes(controller.signal);
+    return () => controller.abort();
+  }, [fetchProfile, fetchLifecycleHistory, fetchEmploymentEpisodes]);
 
-        setLifecycleError("");
-
-        const result =
-          await apiRequest(
-            `/api/employees/${encodeURIComponent(
-              employeeNumber
-            )}/lifecycle`
-          );
-
-        setLifecycleHistory(
-          result.data || []
-        );
-      } catch (err) {
-        console.error(
-          "Employee lifecycle history error:",
-          err
-        );
-
-        setLifecycleError(
-          err.message ||
-            "CHRIS could not load employment history."
-        );
-      } finally {
-        setLifecycleLoading(
-          false
-        );
-      }
-    };
-
-    /*
-  ============================================================
-  LOAD EMPLOYMENT EPISODES
-  ============================================================
-  */
-
-  const loadEmploymentEpisodes =
-    async () => {
-      try {
-        setEpisodesLoading(
-          true
-        );
-
-        setEpisodesError("");
-
-        const result =
-          await apiRequest(
-            `/api/employees/${encodeURIComponent(
-              employeeNumber
-            )}/employment-episodes`
-          );
-
-        setEmploymentEpisodes(
-          result.data || []
-        );
-      } catch (err) {
-        console.error(
-          "Employee employment episodes error:",
-          err
-        );
-
-        setEpisodesError(
-          err.message ||
-            "CHRIS could not load employment episodes."
-        );
-      } finally {
-        setEpisodesLoading(
-          false
-        );
-      }
-    };
-
-useEffect(() => {
-    loadProfile();
-    loadLifecycleHistory();
-    loadEmploymentEpisodes();
-  }, [employeeNumber]);
   const handleChange = (
     event
   ) => {
@@ -1110,9 +1067,7 @@ useEffect(() => {
   ============================================================
   */
 
-  const openTransferForm =
-    async () => {
-      try {
+  const openTransferForm = () => {
         setError("");
         setSuccess("");
 
@@ -1142,49 +1097,8 @@ useEffect(() => {
 
         setEditing(false);
 
-        const result =
-          await apiRequest(
-            "/api/location-catalog"
-          );
-
-        const activeLocations =
-          (result.data || [])
-            .filter(
-              (location) =>
-                location.isActive !==
-                false
-            );
-
-        setLocations(
-          activeLocations
-        );
-
-        setTransferForm({
-          locationId: "",
-          effectiveDate:
-            new Date()
-              .toISOString()
-              .slice(0, 10),
-          reason: "",
-          notes: "",
-        });
-
-        setTransferOpen(
-          true
-        );
-      } catch (err) {
-        console.error(
-          "Transfer location load error:",
-          err
-        );
-
-        setError(
-          err.message ||
-            "CHRIS could not load organization locations."
-        );
-      }
-    };
-
+    setActionRequest({ type: "transfer", employeeNumber });
+  };
 
   /*
   ============================================================
@@ -1798,9 +1712,7 @@ useEffect(() => {
   ============================================================
   */
 
-  const openPromotionForm =
-    async () => {
-      try {
+  const openPromotionForm = () => {
         setError("");
         setSuccess("");
 
@@ -1862,49 +1774,8 @@ useEffect(() => {
         });
 
 
-        /*
-        Load backend-calculated upward career positions.
-        */
-
-        const result =
-          await apiRequest(
-            `/api/employees/${encodeURIComponent(
-              employeeNumber
-            )}/promotion-options`
-          );
-
-
-        setPromotionOptions(
-          result.data || []
-        );
-
-        setPromotionCareer(
-          result.employee ||
-          null
-        );
-      } catch (err) {
-        console.error(
-          "Promotion options load error:",
-          err
-        );
-
-        setPromotionOptions([]);
-
-        setPromotionCareer(
-          null
-        );
-
-        setError(
-          err.message ||
-            "CHRIS could not load valid promotion positions."
-        );
-      } finally {
-        setPromotionOptionsLoading(
-          false
-        );
-      }
-    };
-
+    setActionRequest({ type: "promotion", employeeNumber });
+  };
 
   /*
   ============================================================
@@ -2320,7 +2191,6 @@ useEffect(() => {
   const openSuspensionForm =
     () => {
       setActiveQuickAction("suspend");
-      clearRouteProfileAction();
       setError("");
       setSuccess("");
 
@@ -2640,7 +2510,6 @@ useEffect(() => {
   const openReactivationForm =
     () => {
       setActiveQuickAction("reactivate");
-      clearRouteProfileAction();
       setError("");
       setSuccess("");
 
@@ -2902,7 +2771,6 @@ useEffect(() => {
   const openDeactivationForm =
     () => {
       setActiveQuickAction("deactivate");
-      clearRouteProfileAction();
       setError("");
       setSuccess("");
 
@@ -3072,79 +2940,74 @@ useEffect(() => {
   ============================================================
   */
 
+  const actionKey = `${employeeNumber}:${requestedProfileAction || "profile"}`;
+  const ownsProfile = profile?.lookupEmployeeNumber === employeeNumber;
+  const inactive = ["Suspended", "Inactive"].includes(profile?.status);
+  const canSuspendOrDeactivate = ownsProfile && !inactive &&
+    !["Resigned", "Terminated", "Retired"].includes(profile?.status);
+  const consumeAction = ownsProfile && (
+    (requestedProfileAction === "suspend" || requestedProfileAction === "deactivate") && canSuspendOrDeactivate ||
+    requestedProfileAction === "reactivate" && inactive
+  );
+
+  if (ownsProfile && handledProfileAction !== actionKey) {
+    setHandledProfileAction(actionKey);
+    setActionRequest(null);
+    if (consumeAction) {
+      if (requestedProfileAction === "suspend") openSuspensionForm();
+      if (requestedProfileAction === "deactivate") openDeactivationForm();
+      if (requestedProfileAction === "reactivate") openReactivationForm();
+    }
+    if (requestedProfileAction === "transfer") openTransferForm();
+    if (requestedProfileAction === "promotion") openPromotionForm();
+  }
+
   useEffect(() => {
-    if (!profile) {
-      return;
+    if (consumeAction) {
+      navigate(buildEmployeeProfileTarget(employeeNumber), {
+        replace: true,
+        state: location.state,
+      });
     }
+  }, [consumeAction, employeeNumber, location.state, navigate]);
 
-    const requestedAction = requestedProfileAction;
-    const actionKey = `${employeeNumber}:${requestedAction || "profile"}`;
-
-    if (handledProfileAction.current === actionKey) {
-      return;
+  useEffect(() => {
+    if (!actionRequest || actionRequest.employeeNumber !== employeeNumber) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    if (actionRequest.type === "transfer") {
+      apiRequest("/api/location-catalog", { signal })
+        .then((result) => {
+          if (signal.aborted) return;
+          setLocations((result.data || []).filter((location) => location.isActive !== false));
+          setTransferForm({
+            locationId: "",
+            effectiveDate: new Date().toISOString().slice(0, 10),
+            reason: "",
+            notes: "",
+          });
+          setTransferOpen(true);
+        })
+        .catch((error) => {
+          if (!signal.aborted) setError(error.message || "CHRIS could not load organization locations.");
+        });
+    } else {
+      apiRequest(`/api/employees/${encodeURIComponent(employeeNumber)}/promotion-options`, { signal })
+        .then((result) => {
+          if (signal.aborted) return;
+          setPromotionOptions(result.data || []);
+          setPromotionCareer(result.employee || null);
+        })
+        .catch((error) => {
+          if (signal.aborted) return;
+          setPromotionOptions([]);
+          setPromotionCareer(null);
+          setError(error.message || "CHRIS could not load valid promotion positions.");
+        })
+        .finally(() => { if (!signal.aborted) setPromotionOptionsLoading(false); });
     }
-
-    handledProfileAction.current = actionKey;
-
-    if (
-      requestedAction ===
-        "suspend" &&
-      ![
-        "Resigned",
-        "Terminated",
-        "Retired",
-        "Suspended",
-        "Inactive",
-      ].includes(
-        profile.status
-      )
-    ) {
-      openSuspensionForm();
-    }
-
-    if (
-      requestedAction ===
-        "deactivate" &&
-      ![
-        "Resigned",
-        "Terminated",
-        "Retired",
-        "Suspended",
-        "Inactive",
-      ].includes(
-        profile.status
-      )
-    ) {
-      openDeactivationForm();
-    }
-
-    if (
-      requestedAction ===
-        "reactivate" &&
-      [
-        "Suspended",
-        "Inactive",
-      ].includes(
-        profile.status
-      )
-    ) {
-      openReactivationForm();
-    }
-
-    if (requestedAction === "transfer") {
-      openTransferForm();
-    }
-
-    if (requestedAction === "promotion") {
-      openPromotionForm();
-    }
-
-  }, [
-    profile?.status,
-    employeeNumber,
-    requestedProfileAction,
-  ]);
-
+    return () => controller.abort();
+  }, [actionRequest, employeeNumber]);
 
   useEffect(() => {
     if (requestedProfileAction === "leave" && leaveProfileRef.current) {
@@ -3960,7 +3823,7 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={
-                    openSuspensionForm
+                    () => { openSuspensionForm(); clearRouteProfileAction(); }
                   }
                   aria-pressed={activeQuickAction === "suspend" || suspensionOpen}
                   style={getQuickActionButtonStyle(activeQuickAction === "suspend" || suspensionOpen)}
@@ -3981,7 +3844,7 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={
-                    openDeactivationForm
+                    () => { openDeactivationForm(); clearRouteProfileAction(); }
                   }
                   aria-pressed={activeQuickAction === "deactivate" || deactivationOpen}
                   style={getQuickActionButtonStyle(activeQuickAction === "deactivate" || deactivationOpen)}
@@ -3999,7 +3862,7 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={
-                    openReactivationForm
+                    () => { openReactivationForm(); clearRouteProfileAction(); }
                   }
                   aria-pressed={activeQuickAction === "reactivate" || reactivationOpen}
                   style={getQuickActionButtonStyle(activeQuickAction === "reactivate" || reactivationOpen)}
@@ -7495,20 +7358,6 @@ function InfoRow({
   );
 }
 
-function ActionButton({
-  text,
-}) {
-  return (
-    <button
-      type="button"
-      style={
-        actionButtonStyle
-      }
-    >
-      {text}
-    </button>
-  );
-}
 
 const pageStyle = {
   width: "100%",

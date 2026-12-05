@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../../services/api";
 import useAuthorization from "../../hooks/useAuthorization";
 import SearchableRegistrySelect from "../common/SearchableRegistrySelect";
@@ -58,17 +58,21 @@ export default function EmployeeEmploymentGovernancePanel({ employeeNumber, onCh
     notes: "",
   });
 
-  async function load() {
-    if (!employeeNumber) return;
-    setLoading(true);
+  const [previousEmployeeNumber, setPreviousEmployeeNumber] = useState(employeeNumber);
+  if (previousEmployeeNumber !== employeeNumber) {
+    setPreviousEmployeeNumber(employeeNumber);
+    setLoading(Boolean(employeeNumber));
     setMessage("");
-    try {
-      const [designations, levels, levelResult] = await Promise.all([
-        apiRequest("/api/employees/career/designations"),
-        apiRequest("/api/employees/career/employment-levels"),
-        apiRequest(`/api/employee-assignments/employment-level/${encodeURIComponent(employeeNumber)}`),
-      ]);
+  }
 
+  const fetchGovernance = useCallback((signal) => {
+    if (!employeeNumber) return Promise.resolve();
+    return Promise.all([
+        apiRequest("/api/employees/career/designations", { signal }),
+        apiRequest("/api/employees/career/employment-levels", { signal }),
+        apiRequest(`/api/employee-assignments/employment-level/${encodeURIComponent(employeeNumber)}`, { signal }),
+    ]).then(([designations, levels, levelResult]) => {
+      if (signal?.aborted) return;
       setCatalog({
         designations: designations.data || [],
         levels: levels.data || [],
@@ -92,16 +96,24 @@ export default function EmployeeEmploymentGovernancePanel({ employeeNumber, onCh
         reason: "",
         notes: "",
       }));
-    } catch (error) {
-      setMessage(error.message || "Unable to load employment governance controls.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    }).catch((error) => {
+      if (!signal?.aborted) setMessage(error.message || "Unable to load employment governance controls.");
+    }).finally(() => {
+      if (!signal?.aborted) setLoading(false);
+    });
+  }, [employeeNumber]);
+
+  const load = () => {
+    setLoading(true);
+    setMessage("");
+    return fetchGovernance();
+  };
 
   useEffect(() => {
-    load();
-  }, [employeeNumber]);
+    const controller = new AbortController();
+    fetchGovernance(controller.signal);
+    return () => controller.abort();
+  }, [fetchGovernance]);
 
   useEffect(() => {
     if (!message) return undefined;

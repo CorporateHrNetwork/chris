@@ -14,24 +14,26 @@ export default function CommercialOperations() {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [leadResult, summaryResult] = await Promise.all([
-        apiRequest("/api/commercial/internal/leads"),
-        apiRequest("/api/commercial/internal/summary"),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/commercial/internal/leads"),
+    apiRequest("/api/commercial/internal/summary"),
+  ])
+    .then(([leadResult, summaryResult]) => {
       setLeads(leadResult.data || []);
       setSummary(summaryResult.data || {});
-    } catch (err) {
+    })
+    .catch((err) => {
       setError(err.message || "Unable to load commercial operations.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, [load]);
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchData();
+  }, [fetchData]);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   const active = useMemo(() => leads.filter((lead) => !["WON","LOST"].includes(lead.status)), [leads]);
 

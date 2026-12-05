@@ -207,21 +207,13 @@ export default function EmployeeExits() {
   const [designations, setDesignations] = useState([]);
   const [locations, setLocations] = useState([]);
   const [exitForm, setExitForm] = useState(EMPTY_EXIT);
-  const noticePreview = useMemo(
-    () => calculateNoticePreview(exitForm),
-    [
-      exitForm.noticeDate,
-      exitForm.lastWorkingDay,
-      exitForm.entitledNoticeDays,
-      exitForm.noticeStatus,
-    ]
-  );
+  const noticePreview = calculateNoticePreview(exitForm);
   const [rehireForm, setRehireForm] = useState(EMPTY_REHIRE);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [cancellationReason, setCancellationReason] = useState("");
-  const [exitDocuments, setExitDocuments] = useState([]);
+  const [exitDocumentResult, setExitDocumentResult] = useState(null);
   const [exitDocumentDraft, setExitDocumentDraft] = useState({
     category: defaultExitDocumentType(EMPTY_EXIT.exitType),
     file: null,
@@ -270,11 +262,9 @@ export default function EmployeeExits() {
     return () => window.clearTimeout(timer);
   }, [loadData]);
 
-  useEffect(() => {
-    let active = true;
-    if (!settlementExitId) {
-      return undefined;
-    }
+  const [previousSettlementExitId, setPreviousSettlementExitId] = useState(settlementExitId);
+  if (previousSettlementExitId !== settlementExitId) {
+    setPreviousSettlementExitId(settlementExitId);
     setSettlement(null);
     setSettlementForm(EMPTY_SETTLEMENT);
     setSettlementPreview(null);
@@ -282,6 +272,11 @@ export default function EmployeeExits() {
     setSettlementConfirmedUnpaid(false);
     setNoticePeriodEditing(false);
     setNoticePeriodReason("");
+  }
+
+  useEffect(() => {
+    if (!settlementExitId) return;
+    let active = true;
     apiRequest(`/api/exits/${encodeURIComponent(settlementExitId)}/settlement`)
       .then((result) => {
         if (!active) return;
@@ -307,9 +302,10 @@ export default function EmployeeExits() {
     return () => { active = false; };
   }, [settlementExitId]);
 
+  const settlementStatus = settlement?.status;
   useEffect(() => {
     if (!settlementExitId) return undefined;
-    if (settlement && !["DRAFT", "CALCULATED", "DISPUTED", "PENDING_APPROVAL"].includes(settlement.status)) return undefined;
+    if (settlementStatus && !["DRAFT", "CALCULATED", "DISPUTED", "PENDING_APPROVAL"].includes(settlementStatus)) return undefined;
 
     let active = true;
     const timer = window.setTimeout(() => {
@@ -340,7 +336,7 @@ export default function EmployeeExits() {
     };
   }, [
     settlementExitId,
-    settlement?.status,
+    settlementStatus,
     settlementForm.bonusGift,
     settlementForm.noticePayDays,
     settlementForm.previousSalaryShortPaid,
@@ -409,16 +405,15 @@ export default function EmployeeExits() {
     [selectedEmployee, exits]
   );
 
-  const loadExitDocuments = useCallback(async (exitProcessId) => {
-    if (!exitProcessId) {
-      setExitDocuments([]);
-      return;
-    }
-    const result = await apiRequest(
-      `/api/exits/${encodeURIComponent(exitProcessId)}/documents`
-    );
-    setExitDocuments(result?.data || []);
-  }, []);
+  const documentExitId = settlementExitId || activeExit?.id;
+  const exitDocuments = exitDocumentResult?.id === documentExitId
+    ? exitDocumentResult?.documents || []
+    : [];
+  const loadExitDocuments = useCallback((exitProcessId, signal) =>
+    apiRequest(`/api/exits/${encodeURIComponent(exitProcessId)}/documents`, { signal })
+      .then((result) => {
+        if (!signal?.aborted) setExitDocumentResult({ id: exitProcessId, documents: result?.data || [] });
+      }), []);
 
   async function uploadExitDocument(exitProcessId, draft = exitDocumentDraft) {
     if (!exitProcessId) return null;
@@ -506,21 +501,15 @@ export default function EmployeeExits() {
 
 
   useEffect(() => {
-    if (!activeExit?.id) {
-      setExitDocuments([]);
-      return;
-    }
-    loadExitDocuments(activeExit.id).catch((error) => {
-      setFeedback(error?.message || "Unable to load exit documents.");
+    if (!documentExitId) return;
+    const controller = new AbortController();
+    loadExitDocuments(documentExitId, controller.signal).catch((error) => {
+      if (!controller.signal.aborted) {
+        setFeedback(error?.message || "Unable to load exit documents.");
+      }
     });
-  }, [activeExit?.id, loadExitDocuments]);
-
-  useEffect(() => {
-    if (!settlementExitId) return;
-    loadExitDocuments(settlementExitId).catch((error) => {
-      setFeedback(error?.message || "Unable to load settlement payment proof.");
-    });
-  }, [settlementExitId, loadExitDocuments]);
+    return () => controller.abort();
+  }, [documentExitId, loadExitDocuments]);
 
   const exitedEmployees = exitRegister;
 
@@ -2469,19 +2458,6 @@ const compactInput = {
   fontSize: 10,
 };
 
-const selectedExitDocument = {
-  display: "flex",
-  justifyContent: "space-between",
-  gap: 10,
-  flexWrap: "wrap",
-  marginTop: 10,
-  padding: "9px 10px",
-  border: "1px solid rgba(46,233,139,.24)",
-  borderRadius: 9,
-  background: "rgba(46,233,139,.06)",
-  color: "#DCECE3",
-  fontSize: 10,
-};
 
 const exitDocumentActions = {
   display: "flex",
@@ -2530,12 +2506,6 @@ const metaLabel = {
   textTransform: "uppercase",
 };
 
-const accountColumns = {
-  display: "grid",
-  gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-  gap: 14,
-  alignItems: "start",
-};
 
 const settlementHeaderActions = {
   display: "flex",

@@ -83,7 +83,6 @@ test("reference workbook workflow supports template preview and audited import",
 
 test("Leave Allowance remains after-tax and blank when not due", () => {
   const service = read("backend/src/services/zermattLeaveAllowanceService.js");
-  const register = read("backend/src/services/zermattLeaveAllowanceRegisterService.js");
   const payrollUi = read("src/pages/payroll/PayrollIntegratedManaged.jsx");
   const payrollRoute = read("backend/src/routes/payrollRoutes.js");
 

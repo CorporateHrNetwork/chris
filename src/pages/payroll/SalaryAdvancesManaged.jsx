@@ -69,24 +69,26 @@ export default function SalaryAdvancesManaged() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [result, capabilityResult] = await Promise.all([
-        apiRequest("/api/payroll/salary-advances"),
-        apiRequest("/api/payroll/salary-advances/control-capabilities").catch(() => ({ data: { canEdit: false, canCancelDelete: false } })),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/payroll/salary-advances"),
+    apiRequest("/api/payroll/salary-advances/control-capabilities").catch(() => ({ data: { canEdit: false, canCancelDelete: false } })),
+  ])
+    .then(([result, capabilityResult]) => {
       setRows(result?.data || []);
       setCapabilities(capabilityResult?.data || { canEdit: false, canCancelDelete: false });
       setError("");
-    } catch (requestError) {
+    })
+    .catch((requestError) => {
       setError(requestError?.message || "Unable to load salary advances.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, [load]);
+  const load = () => {
+    setLoading(true);
+    return fetchData();
+  };
+
+  useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => {
     if (!message) return undefined;
     const timer = window.setTimeout(() => setMessage(""), 5000);

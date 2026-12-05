@@ -138,53 +138,27 @@ function Dashboard() {
     loadEmployeeSummary();
   }, []);
 
+  const [previousPayrollAccess, setPreviousPayrollAccess] = useState(canViewPayroll);
+  if (previousPayrollAccess !== canViewPayroll) {
+    setPreviousPayrollAccess(canViewPayroll);
+    setPayrollSummary({ latestRun: null, loading: canViewPayroll, error: false });
+  }
+
   useEffect(() => {
-    if (!canViewPayroll) {
-      setPayrollSummary({
-        latestRun: null,
-        loading: false,
-        error: false,
-      });
-      return undefined;
-    }
-
-    let live = true;
-
-    const loadPayrollSummary = async () => {
-      try {
-        setPayrollSummary((current) => ({
-          ...current,
-          loading: true,
-          error: false,
-        }));
-
-        const result = await apiRequest("/api/payroll/runs");
-        if (!live) return;
-
+    if (!canViewPayroll) return;
+    const controller = new AbortController();
+    apiRequest("/api/payroll/runs", { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
         const runs = Array.isArray(result?.data) ? result.data : [];
-
-        setPayrollSummary({
-          latestRun: runs[0] || null,
-          loading: false,
-          error: false,
-        });
-      } catch (error) {
+        setPayrollSummary({ latestRun: runs[0] || null, loading: false, error: false });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
         console.error("Dashboard payroll summary error:", error);
-        if (live) {
-          setPayrollSummary({
-            latestRun: null,
-            loading: false,
-            error: true,
-          });
-        }
-      }
-    };
-
-    loadPayrollSummary();
-
-    return () => {
-      live = false;
-    };
+        setPayrollSummary({ latestRun: null, loading: false, error: true });
+      });
+    return () => controller.abort();
   }, [canViewPayroll]);
 
   const latestPayrollRun = payrollSummary.latestRun;

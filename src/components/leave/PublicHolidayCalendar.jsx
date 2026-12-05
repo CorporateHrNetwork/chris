@@ -1,9 +1,5 @@
+import { currentHolidayMonth } from "./holidayMonth";
 import { useEffect, useState } from "react";
-
-export function currentHolidayMonth() {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-}
 
 export default function PublicHolidayCalendar({ request, endpoint, month, onMonthChange }) {
   const [selected, setSelected] = useState(currentHolidayMonth);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { apiRequest, apiDownload, saveDownloadedBlob } from "../../services/api";
 import useAuthorization from "../../hooks/useAuthorization";
 
@@ -10,7 +10,6 @@ export default function WorkedDaysBulkUpload({ periodId, onSaved }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [inputKey, setInputKey] = useState(0);
-  useEffect(() => { setFile(null); setPreview(null); setError(""); setMessage(""); setInputKey(k => k+1); }, [periodId]);
   if (!hasPermission("attendance.manage") && !hasPermission("payroll.manage")) return null;
   async function download() {
     setBusy("download"); setError("");

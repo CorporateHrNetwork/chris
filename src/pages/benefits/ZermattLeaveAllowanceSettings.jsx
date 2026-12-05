@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../../services/api";
 
@@ -11,14 +11,13 @@ export default function ZermattLeaveAllowanceSettings() {
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
 
-  async function load() {
-    const result = await apiRequest("/api/benefits/leave-allowance/settings");
+  const load = useCallback(() => apiRequest("/api/benefits/leave-allowance/settings").then((result) => {
     const next = result?.data || null;
     setSettings(next);
     setEnabled(Boolean(next?.enabled));
-  }
+  }), []);
 
-  useEffect(() => { load().catch((err) => setError(err?.message || "Unable to load settings.")); }, []);
+  useEffect(() => { load().catch((err) => setError(err?.message || "Unable to load settings.")); }, [load]);
 
   async function save(event) {
     event.preventDefault();

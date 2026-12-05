@@ -9,20 +9,18 @@ export default function EmployeeExportQueue() {
   const [downloading, setDownloading] = useState("");
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const result = await apiRequest("/api/employee-data/exports");
-      setJobs(result.data || []);
-    } catch (err) {
-      setError(err.message || "Unable to load employee exports.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchJobs = useCallback(() => apiRequest("/api/employee-data/exports")
+    .then((result) => setJobs(result.data || []))
+    .catch((err) => setError(err.message || "Unable to load employee exports."))
+    .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { fetchJobs(); }, [fetchJobs]);
+
+  const load = () => {
+    setLoading(true);
+    setError("");
+    return fetchJobs();
+  };
 
   const download = async (job) => {
     try {

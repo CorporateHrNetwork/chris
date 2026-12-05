@@ -198,7 +198,7 @@ router.post("/client/tickets/:ticketNumber/messages", requireAuth, requireReques
       visibility: "CLIENT",
     });
     return res.status(201).json({ status: "success" });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to add your message." });
   }
 });
@@ -217,7 +217,7 @@ router.post("/client/tickets/:ticketNumber/validate", requireAuth, requireReques
       clientValidated: true,
     });
     return res.json({ status: "success", data: result });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to validate this support request." });
   }
 });
@@ -235,7 +235,7 @@ router.post("/client/tickets/:ticketNumber/reopen", requireAuth, requireRequeste
       reason: String(req.body?.reason || "Client reopened the case").trim(),
     });
     return res.json({ status: "success", data: result });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to reopen this support request." });
   }
 });
@@ -342,7 +342,7 @@ router.post("/internal/tickets/:ticketNumber/messages", requireAuth, requirePerm
       visibility: req.body?.visibility === "INTERNAL" ? "INTERNAL" : "CLIENT",
     });
     return res.status(201).json({ status: "success" });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to record Support Desk message." });
   }
 });

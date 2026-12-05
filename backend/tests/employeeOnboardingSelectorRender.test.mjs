@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer } from "vite";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const React = (await import(path.join(root, "node_modules/react/index.js"))).default;
-const { renderToStaticMarkup } = await import(path.join(root, "node_modules/react-dom/server.node.js"));
+const React = (await import(pathToFileURL(path.join(root, "node_modules/react/index.js")).href)).default;
+const { renderToStaticMarkup } = await import(pathToFileURL(path.join(root, "node_modules/react-dom/server.node.js")).href);
 globalThis.localStorage = { getItem: (key) => key === "chris_organization" ? JSON.stringify({ country: "Nigeria" }) : null };
 globalThis.sessionStorage = { getItem: () => null };
 globalThis.window = { setTimeout };

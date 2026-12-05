@@ -36,7 +36,8 @@ test("Payroll loads only the selected workspace and avoids unused dashboard read
     'const SalaryRatesManaged = lazy(() => import("./payroll/SalaryRatesManaged"));',
     'const SalaryAdvancesManaged = lazy(() => import("./payroll/SalaryAdvancesManaged"));',
     'if (WORKSPACES.has(workspace)) {',
-    'setLoading(false);',
+    'const showDashboard = !WORKSPACES.has(workspace);',
+    'if (!showDashboard) return;',
     'fallback={<PayrollWorkspaceLoading />}',
     'Loading payroll workspace…',
   ]) assert.ok(payroll.includes(expected), `Missing payroll performance control: ${expected}`);

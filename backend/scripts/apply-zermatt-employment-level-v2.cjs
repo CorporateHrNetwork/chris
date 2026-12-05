@@ -2,7 +2,6 @@ require("dotenv").config({ quiet: true });
 
 const prisma = require("../src/config/prisma");
 const {
-  ZERMATT_EMPLOYMENT_LEVELS,
   ZERMATT_DESIGNATION_LEVELS,
 } = require("../src/config/zermattEmploymentLevels");
 const {
@@ -457,7 +456,10 @@ async function createV2PolicyVersions({ organizationId, actorUserId, activationD
       },
     });
 
-    const { id, createdAt, updatedAt, ...clone } = latest;
+    const clone = { ...latest };
+    delete clone.id;
+    delete clone.createdAt;
+    delete clone.updatedAt;
     const nextVersion = Number(latest.versionNumber || 0) + 1;
     const eligibilityRules =
       definition.key === "ANNUAL"

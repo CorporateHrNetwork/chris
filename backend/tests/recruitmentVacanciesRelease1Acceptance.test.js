@@ -72,10 +72,10 @@ assert.ok(
   "Vacancy workspace must not regress to standalone white panel/input surfaces."
 );
 
-expect(frontendApp, 'import RecruitmentVacancies from "./pages/RecruitmentVacancies";', "Vacancies page is not imported.");
+expect(frontendApp, 'const RecruitmentVacancies = lazy(() => import("./pages/RecruitmentVacancies"));', "Vacancies page is not imported.");
 expect(frontendApp, 'path="/recruitment/vacancies"', "Vacancies route is not active.");
 expect(frontendApp, '<RecruitmentVacancies />', "Vacancies route is still a placeholder.");
-expect(sidebar, '{ label: "Vacancies", path: "/recruitment/vacancies" }', "Vacancies sidebar item is still planned.");
+expect(sidebar, '{label:"Vacancies",path:"/recruitment/vacancies"}', "Vacancies sidebar item is still planned.");
 assert.ok(!sidebar.includes('{ label: "Vacancies", planned: true }'), "Vacancies still carries a planned badge.");
 
 console.log("PASS: Recruitment Vacancies Release-1 acceptance checks.");

@@ -46,7 +46,7 @@ for (const [label, view] of [
   ["Headcount Reports", "headcount"],
   ["Branch Reports", "branches"],
 ]) {
-  expect(sidebar, `{ label: "${label}", path: "/reports?view=${view}" }`, `${label} is not active in the sidebar.`);
+  expect(sidebar, `{label:"${label}",path:"/reports?view=${view}"}`, `${label} is not active in the sidebar.`);
 }
 
 console.log("PASS: Reports & Analytics Release-1 acceptance checks.");

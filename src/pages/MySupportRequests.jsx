@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 
 const severityLabel = {
@@ -32,23 +32,25 @@ export default function MySupportRequests() {
     branch: "",
   });
 
-  async function load() {
-    setLoading(true);
-    try {
-      const [summaryResult, ticketResult] = await Promise.all([
-        apiRequest("/api/support-desk/client/summary"),
-        apiRequest("/api/support-desk/client/tickets?limit=500"),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/support-desk/client/summary"),
+    apiRequest("/api/support-desk/client/tickets?limit=500"),
+  ])
+    .then(([summaryResult, ticketResult]) => {
       setSummary(summaryResult.data || null);
       setTickets(ticketResult.data || []);
-    } catch (error) {
+    })
+    .catch((error) => {
       setMessage(error.message || "Unable to load your support requests.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    })
+    .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, []);
+  const load = () => {
+    setLoading(true);
+    return fetchData();
+  };
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   const openTickets = useMemo(
     () => tickets.filter((ticket) => !["RESOLVED", "CLOSED", "CANCELLED"].includes(ticket.status)),

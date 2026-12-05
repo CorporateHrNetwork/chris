@@ -324,7 +324,7 @@ async function sendSmtp({ to, subject, textBody, htmlBody, attachments }) {
   socket.write(`${mimeMessage({ from, to, subject, textBody, htmlBody, attachments })}\r\n.\r\n`);
   const sent = await readSmtpResponse(socket);
   if (sent.code !== 250) throw new Error(`SMTP delivery failed: ${sent.text}`);
-  try { await smtpCommand(socket, "QUIT", [221]); } catch (_) { /* socket may close after acceptance */ }
+  try { await smtpCommand(socket, "QUIT", [221]); } catch { /* socket may close after acceptance */ }
   socket.end();
 }
 

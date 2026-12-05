@@ -37,7 +37,7 @@ router.post("/login", async (req, res) => {
     const password = req.body?.password;
     const organizationSlug = String(req.body?.organizationSlug || "").trim().toLowerCase();
 
-    if (!email || !password || !organizationSlug) {
+    if (!email || typeof password !== "string" || !password || !organizationSlug) {
       return invalidCredentials(res);
     }
 
@@ -56,7 +56,11 @@ router.post("/login", async (req, res) => {
         email: { equals: email, mode: "insensitive" },
         isActive: true,
       },
-      include: {
+      select: {
+        id: true,
+        email: true,
+        essPasswordHash: true,
+        passwordHash: true,
         employee: {
           select: {
             id: true,
@@ -72,7 +76,7 @@ router.post("/login", async (req, res) => {
       },
     });
 
-    if (!user) {
+    if (!user || !await bcrypt.compare(password, user.essPasswordHash || user.passwordHash)) {
       return invalidCredentials(res);
     }
 
@@ -92,11 +96,12 @@ router.post("/login", async (req, res) => {
       }
 
       const linkedEmployee = matches[0];
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const linked = await prisma.$transaction(async (tx) => {
+        const result = await tx.user.updateMany({
+          where: { id: user.id, organizationId: organization.id, isActive: true, employeeId: null },
           data: { employeeId: linkedEmployee.id },
         });
+        if (result.count !== 1) return false;
         await tx.organizationAudit.create({
           data: {
             organizationId: organization.id,
@@ -112,17 +117,14 @@ router.post("/login", async (req, res) => {
             reason: "ESS login reconciled an active CHRiS account to a unique active employee with the same work email.",
           },
         });
+        return true;
       });
 
+      if (!linked) return invalidCredentials(res);
       user.employee = linkedEmployee;
     }
 
     if (!ESS_EMPLOYEE_STATUSES.has(user.employee.status)) {
-      return invalidCredentials(res);
-    }
-
-    const passwordMatches = await bcrypt.compare(password, user.essPasswordHash || user.passwordHash);
-    if (!passwordMatches) {
       return invalidCredentials(res);
     }
 
@@ -375,7 +377,7 @@ router.get("/payslips/:id/download",requireEssAuth,async(req,res)=>{
     res.setHeader("Content-Length",pdf.length);
     res.setHeader("Cache-Control","private, no-store");
     return res.send(pdf);
-  }catch(error){return res.status(500).json({status:"error",message:"Unable to download your payslip."});}
+  }catch {return res.status(500).json({status:"error",message:"Unable to download your payslip."});}
 });
 
 router.get("/documents/:id/download",requireEssAuth,async(req,res)=>{
@@ -383,7 +385,7 @@ router.get("/documents/:id/download",requireEssAuth,async(req,res)=>{
     const rows=await prisma.$queryRawUnsafe('SELECT "originalName","mimeType","sizeBytes","storagePath" FROM "employee_documents" WHERE "id"=$1 AND "organizationId"=$2 AND "employeeId"=$3 LIMIT 1',req.params.id,req.essAuth.organizationId,req.essAuth.employeeId,);
     const row=rows[0];if(!row||!row.storagePath||!fs.existsSync(row.storagePath))return res.status(404).json({status:"error",message:"Document is not available for download."});
     const safe=String(row.originalName||"CHRiS_Document").replace(/[\\/\r\n"]/g,"_");res.setHeader("Content-Type",row.mimeType||"application/octet-stream");res.setHeader("Content-Length",String(row.sizeBytes||fs.statSync(row.storagePath).size));res.setHeader("Content-Disposition",'attachment; filename="'+safe+'"');return fs.createReadStream(row.storagePath).pipe(res);
-  }catch(error){return res.status(500).json({status:"error",message:"Unable to download your document."});}
+  }catch {return res.status(500).json({status:"error",message:"Unable to download your document."});}
 });
 
 router.post("/performance/self-assessment",requireEssAuth,async(req,res)=>{
@@ -396,7 +398,7 @@ router.post("/performance/self-assessment",requireEssAuth,async(req,res)=>{
     const assessment=req.body?.assessment&&typeof req.body.assessment==="object"?req.body.assessment:{};
     const row=(await prisma.$queryRawUnsafe('INSERT INTO "chris_performance_assessments" ("id","organizationId","employeeId","cycleId","selfAssessment","status","submittedAt") VALUES (gen_random_uuid(),$1,$2,$3,$4::jsonb,\'MANAGER_APPROVAL_PENDING\',CURRENT_TIMESTAMP) ON CONFLICT ("organizationId","employeeId","cycleId") DO UPDATE SET "selfAssessment"=EXCLUDED."selfAssessment","status"=\'MANAGER_APPROVAL_PENDING\',"submittedAt"=CURRENT_TIMESTAMP,"updatedAt"=CURRENT_TIMESTAMP RETURNING *',orgId,eid,cycleId,JSON.stringify(assessment)))[0];
     return res.json({status:"success",message:"Self-assessment submitted to your line manager.",data:row});
-  }catch(error){return res.status(500).json({status:"error",message:"Unable to submit your self-assessment."});}
+  }catch {return res.status(500).json({status:"error",message:"Unable to submit your self-assessment."});}
 });
 
 module.exports = router;

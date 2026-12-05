@@ -11,30 +11,32 @@ export default function RecruitmentReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [summaryResult, requisitionResult] = await Promise.all([
-        apiRequest("/api/recruitment/summary"),
-        apiRequest("/api/recruitment/requisitions"),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/recruitment/summary"),
+    apiRequest("/api/recruitment/requisitions"),
+  ])
+    .then(([summaryResult, requisitionResult]) => {
       setSummary(summaryResult?.data || {});
       setRequisitions(Array.isArray(requisitionResult?.data) ? requisitionResult.data : []);
       setScope(summaryResult?.data?.scope || null);
-    } catch (err) {
+    })
+    .catch((err) => {
       setError(err?.message || "Unable to load Recruitment Reports.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
-    load();
+    fetchData();
     const handleLocationChange = () => load();
     window.addEventListener("chris:location-context-changed", handleLocationChange);
     return () => window.removeEventListener("chris:location-context-changed", handleLocationChange);
-  }, [load]);
+  }, [fetchData, load]);
 
   const cards = [
     { label: "Total Requisitions", value: summary.totalRequisitions ?? requisitions.length, icon: <FaBriefcase /> },

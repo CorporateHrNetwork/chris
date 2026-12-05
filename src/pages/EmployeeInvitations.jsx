@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 
@@ -24,22 +24,21 @@ export default function EmployeeInvitations() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const load = async () => {
-    const [dept, desig, loc, inviteResult] = await Promise.all([
+  const load = useCallback(() => Promise.all([
       apiRequest("/api/employees/career/departments"),
       apiRequest("/api/employees/career/catalog"),
       apiRequest("/api/location-catalog"),
       apiRequest("/api/employee-data/invites"),
-    ]);
+    ]).then(([dept, desig, loc, inviteResult]) => {
     setDepartments((dept.data || []).filter((row) => row.isActive !== false));
     setDesignations((desig.data || []).filter((row) => row.isActive !== false && row.departmentId));
     setLocations((loc.data || []).filter((row) => row.isActive !== false));
     setInvites(inviteResult.data || []);
-  };
+  }), []);
 
   useEffect(() => {
     load().catch((err) => setError(err.message || "Unable to load employee invitations."));
-  }, []);
+  }, [load]);
 
   const availableDesignations = useMemo(
     () => designations.filter((row) => row.departmentId === form.departmentId),

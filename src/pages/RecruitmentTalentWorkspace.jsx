@@ -4,14 +4,15 @@ import {
   FaArrowLeft,
   FaBriefcase,
   FaCalendarCheck,
-  FaCheck,
   FaFileSignature,
+  FaHandshake,
   FaPlus,
   FaSyncAlt,
   FaUserCheck,
   FaUsers,
 } from "react-icons/fa";
 import { apiRequest } from "../services/api";
+import { formatDate } from "../utils/dateFormat";
 import useAuthorization from "../hooks/useAuthorization";
 
 const STAGE_ACTIONS = {
@@ -86,19 +87,16 @@ function RecruitmentTalentWorkspace({ mode = "candidates" }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [summaryResult, optionResult, candidateResult, applicationResult, interviewResult, offerResult, poolResult] = await Promise.all([
-        apiRequest("/api/recruitment/talent/summary"),
-        apiRequest("/api/recruitment/candidates/options"),
-        apiRequest("/api/recruitment/candidates"),
-        apiRequest("/api/recruitment/applications"),
-        apiRequest("/api/recruitment/interviews"),
-        apiRequest("/api/recruitment/offers"),
-        apiRequest("/api/recruitment/talent-pool"),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/recruitment/talent/summary"),
+    apiRequest("/api/recruitment/candidates/options"),
+    apiRequest("/api/recruitment/candidates"),
+    apiRequest("/api/recruitment/applications"),
+    apiRequest("/api/recruitment/interviews"),
+    apiRequest("/api/recruitment/offers"),
+    apiRequest("/api/recruitment/talent-pool"),
+  ])
+    .then(([summaryResult, optionResult, candidateResult, applicationResult, interviewResult, offerResult, poolResult]) => {
       setSummary(summaryResult?.data || null);
       setOptions(optionResult?.data || { scope: null, vacancies: [], candidates: [] });
       setCandidates(candidateResult?.data || []);
@@ -106,15 +104,20 @@ function RecruitmentTalentWorkspace({ mode = "candidates" }) {
       setInterviews(interviewResult?.data || []);
       setOffers(offerResult?.data || []);
       setTalentPool(poolResult?.data || []);
-    } catch (err) {
+    })
+    .catch((err) => {
       setError(err?.message || "Unable to load Recruitment Release-2 workspace.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
-    load();
+    fetchData();
     const onLocation = () => {
       setCandidateForm(EMPTY_CANDIDATE);
       setInterviewForm(EMPTY_INTERVIEW);
@@ -124,7 +127,7 @@ function RecruitmentTalentWorkspace({ mode = "candidates" }) {
     };
     window.addEventListener("chris:location-context-changed", onLocation);
     return () => window.removeEventListener("chris:location-context-changed", onLocation);
-  }, [load]);
+  }, [fetchData, load]);
 
   const headOffice = (options?.scope || summary?.scope)?.mode === "HEAD_OFFICE_CONSOLIDATED";
   const meta = MODE_META[mode] || MODE_META.candidates;

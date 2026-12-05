@@ -22,8 +22,14 @@ const EMPLOYEE_MODULES = new Set(["PERFORMANCE","TRAINING","ASSETS"]);
 export default function OperationalControlWorkspace({ module, area = "DASHBOARD" }) {
   const [data,setData]=useState(null); const [error,setError]=useState(""); const [notice,setNotice]=useState(""); const [search,setSearch]=useState("");
   const title=TITLES[module]?.[area]||`${module} ${area}`; const copy=COPY[module]||[module,"Controlled operational workspace."];
-  const load=useCallback(async()=>{try{setError("");const r=await apiRequest(`/api/operations/${module}/${area}`);setData(r?.data||null);}catch(err){setError(err?.message||"Unable to load workspace.");}},[module,area]);
-  useEffect(()=>{load();},[load]);
+  const fetchWorkspace = useCallback(() => apiRequest(`/api/operations/${module}/${area}`)
+    .then((response) => { setData(response?.data || null); setError(""); })
+    .catch((error) => setError(error.message || "Unable to load workspace.")), [module, area]);
+  const load = () => {
+    setError("");
+    return fetchWorkspace();
+  };
+  useEffect(() => { fetchWorkspace(); }, [fetchWorkspace]);
   const rows=useMemo(()=>{const term=search.trim().toLowerCase();const records=data?.records||[];if(!term)return records;return records.filter((row)=>[row.title,row.owner,row.employeeNumber,row.status,row.notes].some((v)=>String(v||"").toLowerCase().includes(term)));},[data,search]);
 
   async function createRecord(){

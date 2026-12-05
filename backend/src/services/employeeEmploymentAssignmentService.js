@@ -256,23 +256,23 @@ async function prepareAssignmentRows(prisma, { organizationId, buffer, activeLoc
       "Cost Centre Code",
     ]);
     const reason = getCell(row, ["Reason", "Notes"]);
-    const managerSelection = getCell(row, ["Line Manager Selection", "Line Manager Employee No", "Line Manager Employee Number"]);
-    const parsedManagerEmployeeNumber = (
-      managerSelection.match(/^(ZLL\d+)\b/i)?.[1] || ""
-    ).trim().toUpperCase();
-    const managerNameKey = normalizeText(
-      parsedManagerEmployeeNumber
-        ? managerSelection.split(/\s+—\s+/)[1] || ""
-        : managerSelection
-    ).toLowerCase();
+    const legacyManagerNumber = getCell(row, ["Line Manager Employee No", "Line Manager Employee Number"]).toUpperCase();
+    const managerSelection = getCell(row, ["Line Manager Selection"]);
+    const [selectionNumber, ...selectionLabels] = managerSelection.split(/\s+—\s+/);
+    const selectionKey = selectionNumber.toUpperCase();
+    const parsedManagerEmployeeNumber = (selectionLabels.length || employeeByNumber.has(selectionKey))
+      ? selectionKey
+      : "";
+    const managerNameKey = parsedManagerEmployeeNumber ? "" : managerSelection.toLowerCase();
     const managerNameMatches = managerNameKey ? employeeIdsByName.get(managerNameKey) || [] : [];
-    const managerEmployeeNumber = parsedManagerEmployeeNumber ||
+    const managerEmployeeNumber = legacyManagerNumber || parsedManagerEmployeeNumber ||
       (managerNameMatches.length === 1
         ? String(employees.find((employee) => employee.id === managerNameMatches[0])?.employeeNumber || "").toUpperCase()
         : "");
     const managerEffectiveFrom = getCell(row, ["Effective From", "Manager Effective From"]);
     const manager = employeeByNumber.get(managerEmployeeNumber);
-    const skip = !employmentTypeInput && !costCentreInput && !managerEmployeeNumber && !managerEffectiveFrom && !reason;
+    const hasManagerInput = Boolean(legacyManagerNumber || managerSelection);
+    const skip = !employmentTypeInput && !costCentreInput && !hasManagerInput && !managerEffectiveFrom && !reason;
     const employee = employeeByNumber.get(employeeNumber) || null;
     const employmentType = employmentTypeInput
       ? normalizeEmploymentTypeForOrganization(employmentTypeInput, organization.slug)
@@ -283,7 +283,7 @@ async function prepareAssignmentRows(prisma, { organizationId, buffer, activeLoc
     if (!employeeNumber) errors.push("Employee No is required.");
     if (employeeNumber && !employee) errors.push("Employee No was not found in this organization.");
     if (employee && activeLocationId && employee.locationId !== activeLocationId) errors.push("Employee is outside the active branch.");
-    if (!skip && !employmentTypeInput && !costCentreInput && !managerEmployeeNumber) {
+    if (!skip && !employmentTypeInput && !costCentreInput && !hasManagerInput) {
       errors.push("Provide Employment Type, Cost Centre / Operating Unit, or Line Manager Selection.");
     }
     if (employmentTypeInput && !employmentType) {
@@ -293,7 +293,10 @@ async function prepareAssignmentRows(prisma, { organizationId, buffer, activeLoc
       errors.push("Cost Centre / Operating Unit was not found in the active CHRiS catalogue.");
     }
 
-    if (managerEmployeeNumber && !manager) errors.push("Line Manager Selection was not found in this organization.");
+    if (legacyManagerNumber && managerSelection && legacyManagerNumber !== parsedManagerEmployeeNumber) {
+      errors.push("Line Manager Selection conflicts with Line Manager Employee No.");
+    }
+    if (hasManagerInput && !manager) errors.push("Line Manager Selection was not found or was ambiguous in this organization.");
     if (managerEmployeeNumber && (!/^\d{4}-\d{2}-\d{2}$/.test(managerEffectiveFrom) || !lineManagers.parseEffectiveDate(managerEffectiveFrom) || new Date(managerEffectiveFrom).toISOString().slice(0, 10) !== managerEffectiveFrom)) errors.push("Effective From must be a valid YYYY-MM-DD date.");
     return {
       skip,

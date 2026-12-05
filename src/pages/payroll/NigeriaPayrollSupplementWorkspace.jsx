@@ -1,7 +1,7 @@
 import PayrollColumnExport from '../../components/payroll/PayrollColumnExport';
-const PAYROLL_REVIEW_CONFIRMATION_TEXT = "I confirm I reviewed CHRiS-calculated PAYE/pension";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import useAPIResource from "../../hooks/useAPIResource";
 import { useNavigate } from "react-router-dom";
 import { apiDownload, apiRequest, getStoredUser, saveDownloadedBlob } from "../../services/api";
 
@@ -14,22 +14,6 @@ const money = (value, currency = "NGN") => {
   }
 };
 const today = () => new Date().toISOString().slice(0, 10);
-
-function useLoad(path, initial = []) {
-  const [data, setData] = useState(initial);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      setLoading(true); setError("");
-      const result = await apiRequest(path);
-      setData(result?.data ?? initial);
-    } catch (err) { setError(err.message || "Unable to load data."); }
-    finally { setLoading(false); }
-  }, [path]);
-  useEffect(() => { load(); }, [load]);
-  return { data, loading, error, setError, load };
-}
 
 export default function NigeriaPayrollSupplementWorkspace({ mode }) {
   const navigate = useNavigate();
@@ -55,8 +39,8 @@ export default function NigeriaPayrollSupplementWorkspace({ mode }) {
 
 function ComponentsWorkspace({ kind }) {
   const path = kind === "ALLOWANCE" ? "allowances" : "deductions";
-  const { data: rows, loading, error, setError, load } = useLoad(`/api/payroll/${path}`);
-  const { data: periods } = useLoad("/api/payroll/periods");
+  const { data: rows, loading, error, setError, load } = useAPIResource(`/api/payroll/${path}`);
+  const { data: periods } = useAPIResource("/api/payroll/periods");
   const blank = {
     employeeNumber: "", code: "", name: "", calculationType: "FIXED", amount: "", percentage: "",
     effectiveFrom: today(), effectiveTo: "", oneTimePeriodId: "", taxable: kind === "ALLOWANCE", notes: "",
@@ -110,7 +94,7 @@ function ComponentsWorkspace({ kind }) {
 }
 
 function PayslipsWorkspace() {
-  const { data: rows, loading, error } = useLoad("/api/payroll/payslips");
+  const { data: rows, loading, error } = useAPIResource("/api/payroll/payslips");
   return (
     <>
       <Feedback error={error} />
@@ -134,16 +118,15 @@ function PayslipsWorkspace() {
 }
 
 function ApprovalsWorkspace() {
-  const { data: runs, loading, error, setError, load } = useLoad("/api/payroll/runs");
-  const { data: history, load: loadHistory } = useLoad("/api/payroll/approvals");
+  const { data: runs, error, setError, load } = useAPIResource("/api/payroll/runs");
+  const { data: history, load: loadHistory } = useAPIResource("/api/payroll/approvals");
   const [selectedRunId, setSelectedRunId] = useState("");
-  const [workflow, setWorkflow] = useState(null);
-  const [workflowHistory, setWorkflowHistory] = useState([]);
+  const [workflowResult, setWorkflowResult] = useState(null);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState("");
-  const [workflowLoading, setWorkflowLoading] = useState(false);
-  const [reviewRows, setReviewRows] = useState([]);
-  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewResult, setReviewResult] = useState(null);
+  const [refreshingWorkflow, setRefreshingWorkflow] = useState(false);
+  const [refreshingReview, setRefreshingReview] = useState(false);
   const currentUser = getStoredUser();
   const roleNames = useMemo(
     () => new Set((currentUser?.roles || []).map((role) => String(role || "").trim().toUpperCase())),
@@ -175,61 +158,76 @@ function ApprovalsWorkspace() {
   );
   const selectedRun = candidates.find((run) => run.id === selectedRunId) || candidates[0] || null;
 
-  const loadWorkflow = useCallback(async (runId) => {
-    if (!runId) { setWorkflow(null); setWorkflowHistory([]); return; }
-    try {
-      setWorkflowLoading(true); setError("");
-      const [current, events] = await Promise.all([
-        apiRequest(`/api/payroll/runs/${runId}/approval-workflow`),
-        apiRequest(`/api/payroll/runs/${runId}/approval-workflow/history`),
-      ]);
-      setWorkflow(current?.data || null);
-      setWorkflowHistory(events?.data || []);
-    } catch (err) {
-      setWorkflow(null); setWorkflowHistory([]);
-      if (!String(err.message || "").toLowerCase().includes("not found")) setError(err.message || "Unable to load approval workflow.");
-    } finally { setWorkflowLoading(false); }
-  }, [setError]);
+  const runId = selectedRun?.id;
+  const currentWorkflow = workflowResult?.runId === runId ? workflowResult : null;
+  const workflow = currentWorkflow?.workflow;
+  const workflowHistory = currentWorkflow?.history || [];
+  const workflowLoading = Boolean(runId && (!currentWorkflow || refreshingWorkflow));
+  const currentReview = reviewResult?.runId === runId ? reviewResult : null;
+  const reviewRows = currentReview?.rows || [];
+  const shouldReview = canPayrollReview && Boolean(runId) &&
+    ["PENDING_AUDIT", "AUDIT_PROCESSING", "PENDING_GM", "GM_PROCESSING"].includes(workflow?.stage);
+  const reviewLoading = refreshingReview || (shouldReview && !currentReview);
+  const workflowError = currentWorkflow?.error || currentReview?.error;
+
+  const fetchWorkflow = useCallback((id, signal) => Promise.all([
+    apiRequest(`/api/payroll/runs/${id}/approval-workflow`, { signal }),
+    apiRequest(`/api/payroll/runs/${id}/approval-workflow/history`, { signal }),
+  ]).then(([current, events]) => {
+    if (!signal?.aborted) setWorkflowResult({ runId: id, workflow: current?.data, history: events?.data });
+  }).catch((error) => {
+    if (!signal?.aborted) setWorkflowResult({
+      runId: id,
+      error: String(error.message || "").toLowerCase().includes("not found")
+        ? ""
+        : error.message || "Unable to load approval workflow.",
+    });
+  }), []);
 
   useEffect(() => {
-    if (!selectedRunId && selectedRun?.id) setSelectedRunId(selectedRun.id);
-  }, [selectedRunId, selectedRun]);
+    if (!runId) return;
+    const controller = new AbortController();
+    fetchWorkflow(runId, controller.signal);
+    return () => controller.abort();
+  }, [runId, fetchWorkflow]);
+
+  const fetchAuditReview = useCallback((id, signal) =>
+    apiRequest(`/api/payroll/runs/${encodeURIComponent(id)}/lines`, { signal })
+      .then((result) => {
+        if (signal?.aborted) return;
+        const payload = result?.data;
+        const rows = Array.isArray(payload) ? payload :
+          Array.isArray(payload?.lines) ? payload.lines :
+          Array.isArray(result?.lines) ? result.lines : [];
+        if (!rows.length) throw new Error("The selected payroll run contains no readable payroll lines.");
+        setReviewResult({ runId: id, rows });
+      })
+      .catch((error) => {
+        if (!signal?.aborted) setReviewResult({
+          runId: id,
+          error: error.message || "Unable to load the submitted payroll for audit review.",
+        });
+      }), []);
 
   useEffect(() => {
-    loadWorkflow(selectedRun?.id);
-  }, [selectedRun?.id, loadWorkflow]);
+    if (!shouldReview) return;
+    const controller = new AbortController();
+    fetchAuditReview(runId, controller.signal);
+    return () => controller.abort();
+  }, [shouldReview, runId, workflow?.stage, fetchAuditReview]);
 
-  const loadAuditReview = useCallback(async (runId) => {
-    if (!runId || !canPayrollReview) return;
-    try {
-      setReviewLoading(true);
-      setError("");
-      // Use the authoritative payroll-run line endpoint. This is the same line source
-      // used by the audit/export pipeline and avoids the generic payslip projection.
-      const result = await apiRequest(`/api/payroll/runs/${encodeURIComponent(runId)}/lines`);
-      const payload = result?.data;
-      const rows = Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload?.lines)
-          ? payload.lines
-          : Array.isArray(result?.lines)
-            ? result.lines
-            : [];
-      setReviewRows(rows);
-      if (!rows.length) {
-        throw new Error("The selected payroll run contains no readable payroll lines.");
-      }
-    } catch (err) {
-      setError(err.message || "Unable to load the submitted payroll for audit review.");
-      setReviewRows([]);
-    } finally { setReviewLoading(false); }
-  }, [canPayrollReview, setError]);
+  const loadWorkflow = async (id) => {
+    setError("");
+    setRefreshingWorkflow(true);
+    try { await fetchWorkflow(id); } finally { setRefreshingWorkflow(false); }
+  };
 
-  useEffect(() => {
-    if (canPayrollReview && selectedRun?.id && ["PENDING_AUDIT", "AUDIT_PROCESSING", "PENDING_GM", "GM_PROCESSING"].includes(workflow?.stage)) {
-      loadAuditReview(selectedRun.id);
-    }
-  }, [canPayrollReview, selectedRun?.id, workflow?.stage, loadAuditReview]);
+  const loadAuditReview = async (id) => {
+    if (!canPayrollReview) return;
+    setError("");
+    setRefreshingReview(true);
+    try { await fetchAuditReview(id); } finally { setRefreshingReview(false); }
+  };
 
   const startWorkflow = async () => {
     if (!selectedRun?.id || !canStartWorkflow) return;
@@ -343,7 +341,7 @@ function ApprovalsWorkspace() {
         </div>
       </Panel>
 
-      <Feedback error={error} />
+      <Feedback error={error || workflowError} />
 
       {workflowLoading && <Panel title="Approval Workflow"><div style={loadingStyle}>Loading workflow…</div></Panel>}
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest, getStoredOrganization } from "../../services/api";
 import { ZERMATT_DOCUMENT_TYPES, isZermattOrganization } from "../../data/zermattOnboardingDocuments";
 
@@ -23,17 +23,23 @@ export default function OnboardingDocumentsForm({ record, onSaved, onCompleted, 
   const [replacingDocument, setReplacingDocument] = useState(null);
   const fileInputRef = useRef(null);
 
-  async function loadDocuments() {
-    if (!record?.id) return;
-    const result = await apiRequest(
-      `/api/employees/onboarding/records/${encodeURIComponent(record.id)}/documents`
-    );
-    setDocuments(result?.data || []);
-  }
+  const recordId = record?.id;
+  const loadDocuments = useCallback((signal) => {
+    if (!recordId) return Promise.resolve();
+    return apiRequest(
+      `/api/employees/onboarding/records/${encodeURIComponent(recordId)}/documents`, { signal }
+    ).then((result) => {
+      if (!signal?.aborted) setDocuments(result?.data || []);
+    });
+  }, [recordId]);
 
   useEffect(() => {
-    loadDocuments().catch(() => {});
-  }, [record?.id]);
+    const controller = new AbortController();
+    loadDocuments(controller.signal).catch((error) => {
+      if (!controller.signal.aborted) setFeedback(error.message || "Unable to load documents.");
+    });
+    return () => controller.abort();
+  }, [loadDocuments]);
 
   useEffect(() => {
     if (!feedback) {

@@ -143,7 +143,6 @@ async function main() {
     }),
   ]);
 
-  const employeeById = new Map(employees.map((item) => [item.id, item]));
   const assignmentByEmployeeId = new Map(existingAssignments.map((item) => [item.employeeId, item]));
   const employeesByDesignationId = new Map();
   for (const employee of employees) {

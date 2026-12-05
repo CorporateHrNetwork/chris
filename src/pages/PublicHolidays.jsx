@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 
@@ -14,18 +14,11 @@ function PublicHolidays() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function load() {
-    try {
-      const result = await apiRequest("/api/attendance/public-holidays");
-      setHolidays(result.data || []);
-    } catch (err) {
-      setError(err.message || "Unable to load public holidays.");
-    }
-  }
+  const load = useCallback(() => apiRequest("/api/attendance/public-holidays")
+    .then((result) => setHolidays(result.data || []))
+    .catch((err) => setError(err.message || "Unable to load public holidays.")), []);
 
-  useEffect(() => {
-    load();
-  }, []);
+  useEffect(() => { load(); }, [load]);
 
   async function submit(event) {
     event.preventDefault();
