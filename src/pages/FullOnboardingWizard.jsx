@@ -6,7 +6,7 @@ import SearchableRegistrySelect from "../components/common/SearchableRegistrySel
 import { COUNTRY_CATALOG } from "../data/countryCatalog";
 import { apiRequest, getActiveLocationId, getStoredOrganization } from "../services/api";
 import { ZERMATT_DOCUMENT_TYPES, isZermattOrganization } from "../data/zermattOnboardingDocuments";
-import { tenantLocalDate } from "./QuickAddEmployeeWizard";
+import { tenantLocalDate } from "../utils/dateFormat";
 import { runFullOnboarding } from "../utils/fullOnboardingOrchestration";
 import "./QuickAddEmployeeWizard.css";
 import "./FullOnboardingWizard.css";
@@ -85,7 +85,7 @@ export default function FullOnboardingWizard() {
   const completedTaskKeys = useRef(new Set());
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(initialForm);
-  const [payment, setPayment] = useState({ payrollCurrency: organization.currency || "NGN", paymentMethod: "Bank Transfer" });
+  const [paymentDraft, setPayment] = useState({ payrollCurrency: organization.currency || "NGN", paymentMethod: "Bank Transfer" });
   const [statutory, setStatutory] = useState({});
   const [nextOfKin, setNextOfKin] = useState({ phoneCountryCode: "NG" });
   const [emergencyContact, setEmergencyContact] = useState({ phoneCountryCode: "NG", alternativePhoneCountryCode: "NG" });
@@ -166,24 +166,11 @@ export default function FullOnboardingWizard() {
     return matching.length ? matching : templates;
   }, [templates, form.employmentType]);
 
-  useEffect(() => {
-    const matching = matchingTemplates[0];
-    if (!matching) return;
-    setForm((current) => {
-      if (matchingTemplates.some((template) => template.id === current.templateId)) {
-        return current;
-      }
-      return { ...current, templateId: matching.id };
-    });
-  }, [matchingTemplates]);
-
-  useEffect(() => {
-    setPayment((current) => ({
-      ...current,
-      payrollCurrency: current.payrollCurrency || form.salaryCurrency || organization.currency || "NGN",
-      paymentMethod: current.paymentMethod || "Bank Transfer",
-    }));
-  }, [form.salaryCurrency, organization.currency]);
+  const payment = {
+    ...paymentDraft,
+    payrollCurrency: paymentDraft.payrollCurrency || form.salaryCurrency || organization.currency || "NGN",
+    paymentMethod: paymentDraft.paymentMethod || "Bank Transfer",
+  };
   const designation = designations.find((row) => row.id === form.designationId);
   const template = templates.find((row) => row.id === form.templateId);
   const fullName = [form.firstName, form.middleName, form.surname].map((value) => value.trim()).filter(Boolean).join(" ");
@@ -198,6 +185,16 @@ export default function FullOnboardingWizard() {
         }));
       }
       setForm((current) => {
+        if (field === "employmentType") {
+          const matching = templates.filter((template) =>
+            workflowMatchesEmploymentType(template, value)
+          );
+          const available = matching.length ? matching : templates;
+          const templateId = available.some((template) => template.id === current.templateId)
+            ? current.templateId
+            : available[0]?.id || current.templateId;
+          return { ...current, employmentType: value, templateId };
+        }
         if (field === "departmentId") {
           const department = departments.find((row) => row.id === value);
           return {

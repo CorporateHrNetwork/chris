@@ -1,6 +1,7 @@
 import PayrollColumnExport from '../../components/payroll/PayrollColumnExport';
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import usePayrollResource from "../../hooks/usePayrollResource";
 import { useNavigate } from "react-router-dom";
 import { apiDownload, apiRequest, getStoredUser, saveDownloadedBlob } from "../../services/api";
 
@@ -13,22 +14,6 @@ const money = (value, currency = "NGN") => {
   }
 };
 const today = () => new Date().toISOString().slice(0, 10);
-
-function useLoad(path, initial = []) {
-  const [data, setData] = useState(initial);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      setLoading(true); setError("");
-      const result = await apiRequest(path);
-      setData(result?.data ?? initial);
-    } catch (err) { setError(err.message || "Unable to load data."); }
-    finally { setLoading(false); }
-  }, [path]);
-  useEffect(() => { load(); }, [load]);
-  return { data, loading, error, setError, load };
-}
 
 export default function NigeriaPayrollSupplementWorkspace({ mode }) {
   const navigate = useNavigate();
@@ -54,8 +39,8 @@ export default function NigeriaPayrollSupplementWorkspace({ mode }) {
 
 function ComponentsWorkspace({ kind }) {
   const path = kind === "ALLOWANCE" ? "allowances" : "deductions";
-  const { data: rows, loading, error, setError, load } = useLoad(`/api/payroll/${path}`);
-  const { data: periods } = useLoad("/api/payroll/periods");
+  const { data: rows, loading, error, setError, load } = usePayrollResource(`/api/payroll/${path}`);
+  const { data: periods } = usePayrollResource("/api/payroll/periods");
   const blank = {
     employeeNumber: "", code: "", name: "", calculationType: "FIXED", amount: "", percentage: "",
     effectiveFrom: today(), effectiveTo: "", oneTimePeriodId: "", taxable: kind === "ALLOWANCE", notes: "",
@@ -109,7 +94,7 @@ function ComponentsWorkspace({ kind }) {
 }
 
 function PayslipsWorkspace() {
-  const { data: rows, loading, error } = useLoad("/api/payroll/payslips");
+  const { data: rows, loading, error } = usePayrollResource("/api/payroll/payslips");
   return (
     <>
       <Feedback error={error} />
@@ -133,8 +118,8 @@ function PayslipsWorkspace() {
 }
 
 function ApprovalsWorkspace() {
-  const { data: runs, loading, error, setError, load } = useLoad("/api/payroll/runs");
-  const { data: history, load: loadHistory } = useLoad("/api/payroll/approvals");
+  const { data: runs, error, setError, load } = usePayrollResource("/api/payroll/runs");
+  const { data: history, load: loadHistory } = usePayrollResource("/api/payroll/approvals");
   const [selectedRunId, setSelectedRunId] = useState("");
   const [workflow, setWorkflow] = useState(null);
   const [workflowHistory, setWorkflowHistory] = useState([]);

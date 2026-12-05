@@ -26,7 +26,7 @@ async function requestJson(baseUrl, path, token, locationId = null) {
     },
   });
   const text = await response.text();
-  let body = null;
+  let body;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
@@ -380,6 +380,6 @@ main().catch(async (error) => {
   console.error(error?.stack || error);
   try {
     await prisma.$disconnect();
-  } catch {}
+  } catch { /* Preserve the original failure if disconnect also fails. */ }
   process.exitCode = 1;
 });

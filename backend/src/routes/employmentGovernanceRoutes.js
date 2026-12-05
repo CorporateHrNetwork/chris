@@ -10,7 +10,6 @@ const {
   transitionContractLifecycle,
   addContractDocument,
   addContractDocumentEvent,
-  createDisciplinaryCase,
   appendDisciplinaryEvidence,
   addDisciplinaryProcessEvent,
   addExternalProceeding,

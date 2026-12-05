@@ -127,7 +127,7 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
       // an exception without retyping. The period change still clears them.
       try {
         await refreshSavedEntries(result?.data || null);
-      } catch (refreshError) {
+      } catch {
         // Saving succeeded; a separate payroll dashboard refresh error must
         // never misrepresent a committed attendance record as a failed save.
         setMessage("Worked days saved. Payroll dashboard refresh was interrupted; use Refresh Saved Entries to verify the current period.");

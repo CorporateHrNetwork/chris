@@ -158,7 +158,7 @@ async function main() {
 
   for (const employee of employees) {
     const currentAssignment = assignmentByEmployeeId.get(employee.id) || null;
-    let status = "";
+    let status;
     let resolvedDesignation = null;
     let hierarchyHops = 0;
     let candidatePool = [];

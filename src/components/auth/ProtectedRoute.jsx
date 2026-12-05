@@ -33,9 +33,12 @@ function consumeReturnTo() {
   return target.startsWith("/") && !target.startsWith("//") ? target : "";
 }
 
+function hasCachedSession() {
+  return Boolean(getAuthToken() && getStoredUser() && getStoredOrganization());
+}
+
 function ProtectedRoute({ children }) {
-  const hasCachedSession = Boolean(getAuthToken() && getStoredUser() && getStoredOrganization());
-  const [authState, setAuthState] = useState(() => hasCachedSession ? "authenticated" : "checking");
+  const [authState, setAuthState] = useState(() => hasCachedSession() ? "authenticated" : "checking");
   const [connectionError, setConnectionError] = useState("");
 
   useEffect(() => {
@@ -71,7 +74,7 @@ function ProtectedRoute({ children }) {
         }
         // Do not blank an already-rendered workspace because a background
         // verification request is temporarily slow or unavailable.
-        if (!hasCachedSession) {
+        if (!hasCachedSession()) {
           setConnectionError("CHRIS cannot connect to the server. Check your internet connection and try again.");
           setAuthState("offline");
         }

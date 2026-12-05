@@ -1,4 +1,3 @@
-import { useNavigate } from "react-router-dom";
 import DocumentsWorkspace from "../../pages/documents/DocumentsWorkspace";
 import EmploymentTypeManagement from "../../pages/EmploymentTypeManagement";
 import OperationalControlWorkspace from "../../pages/shared/OperationalControlWorkspace";

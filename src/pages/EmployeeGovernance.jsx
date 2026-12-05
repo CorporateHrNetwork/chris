@@ -12,11 +12,8 @@ const tabs = [
 function EmployeeGovernance() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = String(searchParams.get("tab") || "CONTRACTS").toUpperCase();
-  const [tab, setTab] = useState(tabs.some(([key]) => key === requestedTab) ? requestedTab : "CONTRACTS");
+  const tab = tabs.some(([key]) => key === requestedTab) ? requestedTab : "CONTRACTS";
 
-  useEffect(() => {
-    if (tabs.some(([key]) => key === requestedTab)) setTab(requestedTab);
-  }, [requestedTab]);
   const [catalog, setCatalog] = useState(null);
   const [contracts, setContracts] = useState([]);
   const [verifications, setVerifications] = useState([]);
@@ -24,21 +21,18 @@ function EmployeeGovernance() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setError("");
-      const [catalogResult, contractResult, verificationResult] = await Promise.all([
-        apiRequest("/api/employment-governance/catalog"),
-        apiRequest("/api/employment-governance/contracts"),
-        apiRequest("/api/employment-governance/verifications"),
-      ]);
-      setCatalog(catalogResult.data || null);
-      setContracts(contractResult.data || []);
-      setVerifications(verificationResult.data || []);
-    } catch (err) {
-      setError(err.message || "Unable to load employment governance records.");
-    }
-  }, []);
+  const load = useCallback(() => Promise.all([
+    apiRequest("/api/employment-governance/catalog"),
+    apiRequest("/api/employment-governance/contracts"),
+    apiRequest("/api/employment-governance/verifications"),
+  ]).then(([catalogResult, contractResult, verificationResult]) => {
+    setError("");
+    setCatalog(catalogResult.data || null);
+    setContracts(contractResult.data || []);
+    setVerifications(verificationResult.data || []);
+  }).catch((error) => {
+    setError(error.message || "Unable to load employment governance records.");
+  }), []);
 
   useEffect(() => {
     load();
@@ -74,7 +68,7 @@ function EmployeeGovernance() {
           <button
             key={key}
             type="button"
-            onClick={() => { setTab(key); setSearchParams(key === "CONTRACTS" ? {} : { tab: key }); }}
+            onClick={() => setSearchParams(key === "CONTRACTS" ? {} : { tab: key })}
             style={tab === key ? activeTabStyle : tabStyle}
           >
             {label}

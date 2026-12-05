@@ -2782,7 +2782,7 @@ router.get('/accountant/runs/:id/export.xlsx', requirePermission('payroll.view',
   } catch(error) { return sendError(res,error,'Unable to export accountant payroll.'); }
 });
 
-router.get("/runs/:id/gm-review.xlsx", requirePermission("payroll.view"), async (req, res, next) => {
+router.get("/runs/:id/gm-review.xlsx", requirePermission("payroll.view"), async (req, res) => {
   if (isZermatt(req) && !isGeneralManager(req)) {
     return res.status(403).json({ status: "error", code: "ZERMATT_GM_REVIEW_ROLE_REQUIRED", message: "Only the assigned General Manager may export the auditor-approved payroll for private external review." });
   }

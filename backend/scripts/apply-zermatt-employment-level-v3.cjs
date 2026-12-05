@@ -2,9 +2,7 @@ require("dotenv").config();
 const prisma = require("../src/config/prisma");
 const {
   ZERMATT_EMPLOYMENT_LEVELS_V3,
-  ZERMATT_V3_DESIGNATION_LEVELS,
   resolveZermattV3DesignationLevel,
-  resolveZermattV3Level,
 } = require("../src/config/zermattEmploymentLevelsV3");
 const {
   POLICY_DEFINITIONS,
@@ -148,7 +146,10 @@ async function createV3PolicyVersions({ organizationId, actorUserId, activationD
       },
     });
 
-    const { id, createdAt, updatedAt, ...clone } = latest;
+    const clone = { ...latest };
+    delete clone.id;
+    delete clone.createdAt;
+    delete clone.updatedAt;
     const created = await tx.leavePolicy.create({
       data: {
         ...clone,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import usePayrollResource from "../../hooks/usePayrollResource";
 import PayrollColumnExport from '../../components/payroll/PayrollColumnExport';
 import { useNavigate } from "react-router-dom";
 import {
@@ -53,26 +54,6 @@ function payrollOperationErrorMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-function useLoad(path, initial = []) {
-  const [data, setData] = useState(initial);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const response = await apiRequest(path);
-      setData(response?.data ?? initial);
-    } catch (err) {
-      setError(err.message || "Unable to load data.");
-    } finally {
-      setLoading(false);
-    }
-  }, [path]);
-  useEffect(() => { load(); }, [load]);
-  return { data, loading, error, setError, load };
-}
-
 export default function PayrollIntegratedManaged({ mode }) {
   const navigate = useNavigate();
   const meta = {
@@ -95,11 +76,11 @@ export default function PayrollIntegratedManaged({ mode }) {
 }
 
 function ExecuteIntegrated() {
-  const { data: periods, error: periodsError } = useLoad("/api/payroll/periods");
-  const { data: runs, loading, error, setError, load } = useLoad("/api/payroll/runs");
-  const { data: policyData, loading: policyLoading } = useLoad("/api/payroll/compliance-policy", {});
-  const { data: profile } = useLoad("/api/auth/me", {});
-  const { data: manualPayments, load: reloadManualPayments } = useLoad("/api/payroll/runs/manual-payment-status", {});
+  const { data: periods, error: periodsError } = usePayrollResource("/api/payroll/periods");
+  const { data: runs, loading, error, setError, load } = usePayrollResource("/api/payroll/runs");
+  const { data: policyData, loading: policyLoading } = usePayrollResource("/api/payroll/compliance-policy", {});
+  const { data: profile } = usePayrollResource("/api/auth/me", {});
+  const { data: manualPayments, load: reloadManualPayments } = usePayrollResource("/api/payroll/runs/manual-payment-status", {});
   const [paymentEditor, setPaymentEditor] = useState(null);
   const [periodId, setPeriodId] = useState("");
   const [lines, setLines] = useState([]);
@@ -443,7 +424,6 @@ function PayrollConnectedDashboard({
   }, [allLines, visibleLines, branchOptions]);
 
   const tooltipFormatter = (value) => [money(value), "Amount"];
-  const netRate = dashboard.totals.gross > 0 ? (dashboard.totals.net / dashboard.totals.gross) * 100 : 0;
 
   return (
     <section style={connectedDashboardStyle} aria-label="Connected payroll dashboard">
@@ -699,14 +679,14 @@ function PayrollLines({ rows, onViewPayslip }) {
 }
 
 function ApprovedPayslips() {
-  const { data: rows, loading, error } = useLoad("/api/payroll/payslips");
-  const { data: profile } = useLoad("/api/auth/me", {});
+  const { data: rows, loading, error } = usePayrollResource("/api/payroll/payslips");
+  const { data: profile } = usePayrollResource("/api/auth/me", {});
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState("");
   const [feedback, setFeedback] = useState("");
   const [emailNotice, setEmailNotice] = useState("");
   const [emailError, setEmailError] = useState("");
-  const [bulkRunId, setBulkRunId] = useState("");
+  const [selectedBulkRunId, setBulkRunId] = useState("");
   const approvedPayslipRef = useRef(null);
   const organization = profile?.organization || getStoredOrganization() || {};
   const getSearchText = useCallback((row) => [row.employeeNumber, row.employeeName, row.employeeEmail, row.periodCode, row.periodName].filter(Boolean).join(" "), []);
@@ -762,9 +742,7 @@ function ApprovedPayslips() {
     return () => window.clearTimeout(timer);
   }, [emailNotice]);
 
-  useEffect(() => {
-    if (!bulkRunId && approvedRuns.length) setBulkRunId(approvedRuns[0].id);
-  }, [approvedRuns, bulkRunId]);
+  const bulkRunId = selectedBulkRunId || approvedRuns[0]?.id || "";
 
   const emailAllForRun = async () => {
     if (!bulkRunId) {
@@ -1079,7 +1057,7 @@ async function printPayslip(row, organization = {}) {
 }
 
 function StatutoryCatalogue() {
-  const { data, loading, error } = useLoad("/api/payroll/statutory-catalogue", {});
+  const { data, loading, error } = usePayrollResource("/api/payroll/statutory-catalogue", {});
   const items = data?.items || [];
   return (
     <>
@@ -1168,8 +1146,6 @@ const errorStyle = { marginTop: 14, padding: 12, borderRadius: 10, background: "
 const infoStyle = { marginTop: 14, padding: 12, borderRadius: 10, background: "rgba(14,71,48,.42)", border: "1px solid rgba(212,175,55,.35)", color: "#C7D3CC", lineHeight: 1.6 };
 const emailSuccessToastStyle = { position:"fixed", top:92, right:24, zIndex:1200, maxWidth:420, padding:"13px 16px", borderRadius:11, background:"#0D5B3A", border:"1px solid #2EE98B", color:"#F4FFF8", boxShadow:"0 16px 38px rgba(0,0,0,.35)", fontWeight:800, lineHeight:1.45 };
 const loadingStyle = { padding: 14, color: "#C7D3CC" };
-const summaryCard = { padding: 12, border: "var(--chris-ui-panel-border, 1px solid rgba(212,175,55,.25))", borderRadius: "var(--chris-ui-panel-radius, 10px)", background: "var(--chris-ui-panel-background, rgba(255,255,255,.04))" };
-const summaryLabel = { color: "#9FB7AA", fontSize: 11, marginBottom: 5 };
 const batchSummaryStyle = { display: "flex", alignItems: "center", minHeight: 36, padding: "0 4px", color: "#C7D3CC", fontSize: 12 };
 const bulkPayslipEmailBarStyle = { display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap", margin: "14px 0", padding: 14, border: "1px solid rgba(212,175,55,.30)", borderRadius: 12, background: "rgba(255,255,255,.035)" };
 

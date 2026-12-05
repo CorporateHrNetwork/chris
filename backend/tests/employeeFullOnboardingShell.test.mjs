@@ -20,13 +20,13 @@ for (const step of [
 
 // One in-memory draft survives navigation; moving steps performs no API write.
 assert.match(shell, /const \[form, setForm\] = useState\(initialForm\)/);
-assert.match(shell, /const \[payment, setPayment\] = useState/);
+assert.match(shell, /const \[paymentDraft, setPayment\] = useState/);
 assert.match(shell, /const \[statutory, setStatutory\] = useState/);
 const nextBody = shell.slice(shell.indexOf("function goNext"), shell.indexOf("function addDocument"));
 assert.doesNotMatch(nextBody, /apiRequest/);
 
 // Shared Quick Add date semantics and authoritative create endpoint are reused.
-assert.match(shell, /import \{ tenantLocalDate \} from "\.\/QuickAddEmployeeWizard"/);
+assert.match(shell, /import \{ tenantLocalDate \} from "\.\.\/utils\/dateFormat"/);
 assert.match(shell, /runFullOnboarding\(\{/);
 assert.match(orchestration, /apiRequest\("\/api\/employees", \{[\s\S]*method: "POST"/);
 assert.ok(orchestration.indexOf('apiRequest("/api/employees",') < orchestration.indexOf("/api/employees/onboarding/${encodeURIComponent(currentEmployee.employeeNumber)}"));

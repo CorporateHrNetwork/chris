@@ -1540,12 +1540,6 @@ function RolesTab({
                 role.name ===
                 "Administrator";
 
-              const buttonLabel =
-                administrator ||
-                !canManage
-                  ? "View Permissions"
-                  : "Manage Permissions";
-
               return (
                 <div
                   key={

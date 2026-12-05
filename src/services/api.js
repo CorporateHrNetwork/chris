@@ -215,7 +215,7 @@ export async function apiDownload(endpoint, options = {}) {
   }
   if (!response.ok) {
     let message = "Unable to download the requested file.";
-    try { const result = await response.json(); message = result.message || message; } catch {}
+    try { const result = await response.json(); message = result.message || message; } catch { /* Keep the generic download error for a non-JSON response. */ }
     throw new Error(message);
   }
   const blob = await response.blob();

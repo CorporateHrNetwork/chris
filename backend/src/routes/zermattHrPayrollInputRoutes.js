@@ -51,7 +51,8 @@ function dateValue(value) {
 }
 
 function mapScopedSalaryRate(row) {
-  const { employeeLocationId, ...rest } = row;
+  const rest = { ...row };
+  delete rest.employeeLocationId;
   return {
     ...rest,
     amount: Number(row.amount || 0),
@@ -61,7 +62,8 @@ function mapScopedSalaryRate(row) {
 }
 
 function mapScopedSalaryAdvance(row) {
-  const { employeeLocationId, ...rest } = row;
+  const rest = { ...row };
+  delete rest.employeeLocationId;
   return {
     ...rest,
     amount: Number(row.amount || 0),

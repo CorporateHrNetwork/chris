@@ -87,7 +87,7 @@ async function aiKpis({ title, department, level }) {
   }
 }
 
-async function ensureCycle(organizationId, year, quarter, actorUserId) {
+async function ensureCycle(organizationId, year, quarter) {
   const y = Number(year);
   const q = Number(quarter);
   if (!Number.isInteger(y) || !Number.isInteger(q) || q < 1 || q > 4) throw new Error("Valid year and quarter are required.");
@@ -151,7 +151,7 @@ router.post("/performance/kpis/generate", requirePermission("performance.manage"
       WHERE e."organizationId"=$1 AND e."id"=$2 LIMIT 1`, req.auth.organizationId,employeeId
   ))[0];
   if(!employee) return res.status(404).json({status:"error",message:"Employee not found."});
-  const cycle=await ensureCycle(req.auth.organizationId,req.body?.year || new Date().getUTCFullYear(),req.body?.quarter || Math.floor(new Date().getUTCMonth()/3)+1,req.auth.userId);
+  const cycle=await ensureCycle(req.auth.organizationId,req.body?.year || new Date().getUTCFullYear(),req.body?.quarter || Math.floor(new Date().getUTCMonth()/3)+1);
   const generated=await aiKpis({title:employee.designation,department:employee.department,level:req.body?.level});
   const saved=[];
   for(const k of generated.kpis){

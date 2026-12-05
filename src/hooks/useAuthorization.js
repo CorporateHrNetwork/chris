@@ -1,4 +1,4 @@
-﻿import {
+import {
   useCallback,
   useEffect,
   useState,
@@ -9,55 +9,53 @@ import {
   getAuthToken,
 } from "../services/api";
 
+const emptyList = [];
+
 function useAuthorization() {
   const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(getAuthToken()));
   const [error, setError] = useState("");
 
-  const loadAuthorization = useCallback(async () => {
-    const token = getAuthToken();
-
-    if (!token) {
-      setProfile(null);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      setLoading(true);
-      setError("");
-
-      const result = await apiRequest(
-        "/api/auth/me"
-      );
-
-      setProfile(result.data || null);
-    } catch (err) {
-      console.error(
-        "CHRIS authorization profile error:",
-        err
-      );
-
-      setProfile(null);
-
-      setError(
-        err.message ||
-          "Unable to load access permissions."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchAuthorization = useCallback((signal) =>
+    apiRequest("/api/auth/me", { signal })
+      .then((result) => {
+        if (signal?.aborted) return;
+        setProfile(result.data || null);
+        setError("");
+      })
+      .catch((err) => {
+        if (signal?.aborted) return;
+        console.error("CHRIS authorization profile error:", err);
+        setProfile(null);
+        setError(err.message || "Unable to load access permissions.");
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      }), []);
 
   useEffect(() => {
-    loadAuthorization();
-  }, [loadAuthorization]);
+    if (!getAuthToken()) return;
+    const controller = new AbortController();
+    fetchAuthorization(controller.signal);
+    return () => controller.abort();
+  }, [fetchAuthorization]);
+
+  const loadAuthorization = useCallback(() => {
+    setError("");
+    if (!getAuthToken()) {
+      setProfile(null);
+      setLoading(false);
+      return Promise.resolve();
+    }
+    setLoading(true);
+    return fetchAuthorization();
+  }, [fetchAuthorization]);
 
   const permissions =
-    profile?.permissions || [];
+    profile?.permissions || emptyList;
 
   const roles =
-    profile?.roles || [];
+    profile?.roles || emptyList;
 
   const hasPermission = useCallback(
     (permission) =>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 
@@ -14,18 +14,17 @@ export default function EmploymentTypeManagement() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  async function load() {
-    const [employeeResult, catalogResult] = await Promise.all([
+  const load = useCallback(() => Promise.all([
       apiRequest("/api/employees"),
       apiRequest("/api/employees/employment-types/catalog"),
-    ]);
+    ]).then(([employeeResult, catalogResult]) => {
     setEmployees(Array.isArray(employeeResult?.data) ? employeeResult.data : []);
     setTypes(catalogResult?.data?.employmentTypes || []);
-  }
+  }), []);
 
   useEffect(() => {
     load().catch((err) => setError(err?.message || "Unable to load Employment Types."));
-  }, []);
+  }, [load]);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();

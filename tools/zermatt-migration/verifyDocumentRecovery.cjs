@@ -37,7 +37,7 @@ async function verifyDocumentRecovery({ root, manifest, manifestSha256, expected
     const parts = entry.path.split("/");
     const key = entry.path.toLowerCase();
     if (parts.length < 2 || !documentRoots.has(parts[0]) || seen.has(key) ||
-        parts.some(part => !part || part === "." || part === ".." || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part) || /[\\:\x00-\x1f]/.test(part))) {
+        parts.some(part => !part || part === "." || part === ".." || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part) || /[\\:]/.test(part) || [...part].some(character => character.charCodeAt(0) < 32))) {
       throw new Error("DOCUMENT_MANIFEST_PATH_INVALID");
     }
     seen.add(key);

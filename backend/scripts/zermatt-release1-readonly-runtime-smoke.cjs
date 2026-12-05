@@ -36,7 +36,7 @@ async function jsonGet(baseUrl, path, token = null) {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   const text = await response.text();
-  let body = null;
+  let body;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
@@ -261,6 +261,6 @@ async function main() {
 
 main().catch(async (error) => {
   console.error(error?.stack || error);
-  try { await prisma.$disconnect(); } catch {}
+  try { await prisma.$disconnect(); } catch { /* Preserve the original failure if disconnect also fails. */ }
   process.exitCode = 1;
 });

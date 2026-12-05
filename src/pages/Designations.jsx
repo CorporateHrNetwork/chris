@@ -44,10 +44,6 @@ function Designations() {
     setCareerTemplates,
   ] = useState([]);
 
-  const [
-    selectedTemplateKey,
-    setSelectedTemplateKey,
-  ] = useState("");
 
   const [
     applyingTemplate,
@@ -739,9 +735,6 @@ You can customize the department and its positions afterward.`
         );
 
 
-        setSelectedTemplateKey(
-          template.key
-        );
 
 
         setSuccess(
@@ -808,9 +801,6 @@ You can customize the department and its positions afterward.`
         []
       );
 
-      setSelectedTemplateKey(
-        ""
-      );
 
       setEditingId(
         ""
@@ -868,9 +858,6 @@ You can customize the department and its positions afterward.`
         []
       );
 
-      setSelectedTemplateKey(
-        ""
-      );
     };
 
 
@@ -2332,13 +2319,6 @@ Unmapping will be blocked if current employees or reporting positions still depe
                   ""
                 }
                 disabled
-                onChange={(
-                  event
-                ) =>
-                  setSelectedTemplateKey(
-                    event.target.value
-                  )
-                }
                 style={
                   selectStyle
                 }
