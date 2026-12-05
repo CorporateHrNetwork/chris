@@ -77,7 +77,7 @@ router.get("/outstation-voucher/employees", requirePermission("employees.view"),
 router.get("/career/levels",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await listEmploymentLevels({organizationId:req.auth.organizationId})})}catch(error){return res.status(400).json({status:"error",code:error.message,message:error.message.replaceAll("_"," ").toLowerCase(),details:error.details})}});
 router.post("/career/levels",requirePermission("employees.update"),async(req,res)=>{try{return res.status(201).json({status:"success",data:await saveEmploymentLevel({organizationId:req.auth.organizationId,input:req.body})})}catch(error){return res.status(400).json({status:"error",code:error.message,message:error.message.replaceAll("_"," ").toLowerCase()})}});
 router.patch("/career/levels/:levelNumber",requirePermission("employees.update"),async(req,res)=>{try{return res.json({status:"success",data:await saveEmploymentLevel({organizationId:req.auth.organizationId,input:{...req.body,levelNumber:req.params.levelNumber}})})}catch(error){return res.status(400).json({status:"error",code:error.message,message:error.message.replaceAll("_"," ").toLowerCase()})}});
-router.get("/career/employment-level-exceptions",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await listEmploymentLevelExceptions({organizationId:req.auth.organizationId})})}catch(error){return res.status(500).json({status:"error",message:"Unable to load Employment Level exceptions."})}});
+router.get("/career/employment-level-exceptions",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await listEmploymentLevelExceptions({organizationId:req.auth.organizationId})})}catch {return res.status(500).json({status:"error",message:"Unable to load Employment Level exceptions."})}});
 router.get("/career/designations/:designationId/employment-level",requirePermission("employees.view"),async(req,res)=>{try{return res.json({status:"success",data:await resolveEmploymentLevelFromDesignation({organizationId:req.auth.organizationId,designationId:req.params.designationId})})}catch(error){return res.status(400).json({status:"error",code:error.message,message:error.message.replaceAll("_"," ").toLowerCase(),details:error.details})}});
 
 router.get(
@@ -1296,11 +1296,17 @@ router.patch(
         notes,
       } = req.body || {};
 
-      return res.status(409).json({
-        status: "error",
-        code: "CONTROLLED_EXIT_WORKFLOW_REQUIRED",
-        message: "Direct employee exit is disabled. Initiate and complete the controlled /api/exits workflow so governance, clearance and settlement controls cannot be bypassed.",
+      const organization = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { slug: true },
       });
+      if (organization?.slug === "zermatt-liquor-limited") {
+        return res.status(409).json({
+          status: "error",
+          code: "PROBATION_REVIEW_REQUIRED",
+          message: "Confirm Zermatt employees through the probation review workflow.",
+        });
+      }
 
 
       /*
@@ -1448,6 +1454,8 @@ router.patch(
                 where: {
                   id:
                     existingEmployee.id,
+                  organizationId,
+                  status: "PROBATION",
                 },
 
                 data: {
@@ -1542,6 +1550,14 @@ router.patch(
         data: employee,
       });
     } catch (error) {
+      if (error.code === "P2025") {
+        return res.status(409).json({
+          status: "error",
+          code: "EMPLOYEE_NOT_ON_PROBATION",
+          message: "The employee's status changed before confirmation. Refresh the record and try again.",
+        });
+      }
+
       console.error(
         "Employee confirmation error:",
         error
@@ -2384,571 +2400,16 @@ router.patch(
   }
 );
 
-/*
-============================================================
-EXIT EMPLOYEE
-Permission: employees.update
-============================================================
-
-Controlled employee exit supports:
-
-- RESIGNED
-- TERMINATED
-- RETIRED
-
-The transaction:
-- requires an exit type
-- requires an exit effective date / last working day
-- requires a reason
-- accepts optional notes
-- prevents future-dated exit transactions for now
-- prevents duplicate exit processing
-- changes the employee's live status
-- records exitDate
-- disables linked CHRIS access
-- preserves department, designation and location
-- creates a permanent EXITED lifecycle event
-
-Future-dated exits will be supported later through CHRIS'
-scheduled HR transaction engine.
-============================================================
-*/
-
+/* Legacy clients must use the governed exit workflow. */
 router.patch(
   "/:employeeNumber/exit",
-  requirePermission(
-    "employees.update"
-  ),
-  async (req, res) => {
-    try {
-      const organizationId =
-        req.auth.organizationId;
-
-      const {
-        employeeNumber,
-      } = req.params;
-
-      const {
-        exitStatus,
-        exitDate,
-        reason,
-        notes,
-      } = req.body || {};
-
-
-      /*
-      --------------------------------------------------------
-      EXIT TYPE
-      --------------------------------------------------------
-      */
-
-      if (
-        !EXIT_STATUSES.includes(
-          exitStatus
-        )
-      ) {
-        return res.status(400).json({
-          status:
-            "error",
-
-          code:
-            "INVALID_EXIT_STATUS",
-
-          message:
-            "Select a valid exit type: Resigned, Terminated or Retired.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      REQUIRED EXIT DATE
-      --------------------------------------------------------
-      */
-
-      if (
-        !exitDate ||
-        !String(exitDate).trim()
-      ) {
-        return res.status(400).json({
-          status:
-            "error",
-
-          code:
-            "EXIT_DATE_REQUIRED",
-
-          message:
-            "Exit effective date is required.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      REQUIRED REASON
-      --------------------------------------------------------
-      */
-
-      if (
-        !reason ||
-        !String(reason).trim()
-      ) {
-        return res.status(400).json({
-          status:
-            "error",
-
-          code:
-            "EXIT_REASON_REQUIRED",
-
-          message:
-            "A reason is required to process an employee exit.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      DATE VALIDATION
-      --------------------------------------------------------
-      */
-
-      const parsedExitDate =
-        new Date(exitDate);
-
-      if (
-        Number.isNaN(
-          parsedExitDate.getTime()
-        )
-      ) {
-        return res.status(400).json({
-          status:
-            "error",
-
-          code:
-            "INVALID_EXIT_DATE",
-
-          message:
-            "The supplied exit effective date is invalid.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      FUTURE DATE PROTECTION
-
-      Exit changes the live employment status immediately and
-      disables linked CHRIS access.
-
-      Until CHRIS supports scheduled HR transactions, only
-      today's date or an earlier effective date may be used.
-      --------------------------------------------------------
-      */
-
-      const exitDateOnly =
-        new Date(parsedExitDate);
-
-      exitDateOnly.setHours(
-        0,
-        0,
-        0,
-        0
-      );
-
-      const today =
-        new Date();
-
-      today.setHours(
-        0,
-        0,
-        0,
-        0
-      );
-
-      if (
-        exitDateOnly >
-        today
-      ) {
-        return res.status(409).json({
-          status:
-            "error",
-
-          code:
-            "FUTURE_EXIT_NOT_SUPPORTED",
-
-          message:
-            "Future-dated employee exits are not yet supported. Select today or an earlier effective date.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      LOAD CURRENT EMPLOYEE
-      --------------------------------------------------------
-      */
-
-      const existingEmployee =
-        await getEmployee(
-          organizationId,
-          employeeNumber
-        );
-
-      if (!existingEmployee) {
-        return res.status(404).json({
-          status:
-            "error",
-
-          code:
-            "EMPLOYEE_NOT_FOUND",
-
-          message:
-            "Employee not found.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      ALREADY EXITED PROTECTION
-      --------------------------------------------------------
-      */
-
-      if (
-        EXIT_STATUSES.includes(
-          existingEmployee.status
-        )
-      ) {
-        return res.status(409).json({
-          status:
-            "error",
-
-          code:
-            "EMPLOYEE_ALREADY_EXITED",
-
-          message:
-            "This employee has already been exited from employment.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      SUSPENDED EMPLOYEE PROTECTION
-
-      Suspension should first be resolved before a separate
-      final exit transaction is processed.
-
-      This preserves a clear and auditable lifecycle sequence.
-      --------------------------------------------------------
-      */
-
-      if (
-        existingEmployee.status ===
-        "SUSPENDED"
-      ) {
-        return res.status(409).json({
-          status:
-            "error",
-
-          code:
-            "EMPLOYEE_SUSPENDED",
-
-          message:
-            "A suspended employee cannot be exited directly. Resolve the suspension first.",
-        });
-      }
-
-
-      /*
-      --------------------------------------------------------
-      TRANSACTION
-      --------------------------------------------------------
-      */
-
-      const employee =
-        await prisma.$transaction(
-          async (tx) => {
-
-            /*
-            ----------------------------------------------------
-            LOAD CURRENT OPEN EMPLOYMENT EPISODE
-            ----------------------------------------------------
-
-            Exit must close the employee's current service period.
-            There should be exactly one open episode.
-            ----------------------------------------------------
-            */
-
-            const openEpisode =
-              await tx.employeeEmploymentEpisode.findFirst({
-                where: {
-                  organizationId,
-
-                  employeeId:
-                    existingEmployee.id,
-
-                  endDate:
-                    null,
-                },
-
-                orderBy: {
-                  sequenceNumber:
-                    "desc",
-                },
-              });
-
-            if (!openEpisode) {
-              throw new Error(
-                "OPEN_EMPLOYMENT_EPISODE_NOT_FOUND"
-              );
-            }
-
-            if (
-              parsedExitDate <
-              openEpisode.startDate
-            ) {
-              throw new Error(
-                "EXIT_BEFORE_EPISODE_START"
-              );
-            }
-
-
-            /*
-            ----------------------------------------------------
-            UPDATE EMPLOYEE MASTER RECORD
-            ----------------------------------------------------
-            */
-
-            const updatedEmployee =
-              await tx.employee.update({
-                where: {
-                  id:
-                    existingEmployee.id,
-                },
-
-                data: {
-                  status:
-                    exitStatus,
-
-                  exitDate:
-                    parsedExitDate,
-
-                  /*
-                  Any current suspension expiry is irrelevant
-                  once employment has ended.
-                  */
-
-                  suspensionEndDate:
-                    null,
-                },
-
-                include: {
-                  department:
-                    true,
-
-                  designation:
-                    true,
-
-                  location:
-                    true,
-
-                  user: {
-                    select: {
-                      id:
-                        true,
-
-                      isActive:
-                        true,
-                    },
-                  },
-                },
-              });
-
-
-            /*
-            ----------------------------------------------------
-            DISABLE LINKED CHRIS ACCESS
-            ----------------------------------------------------
-            */
-
-            if (
-              existingEmployee.user
-            ) {
-              await tx.user.update({
-                where: {
-                  id:
-                    existingEmployee.user.id,
-                },
-
-                data: {
-                  isActive:
-                    false,
-                },
-              });
-            }
-
-
-            /*
-            ----------------------------------------------------
-            CLOSE CURRENT EMPLOYMENT EPISODE
-            ----------------------------------------------------
-            */
-
-            await tx.employeeEmploymentEpisode.update({
-              where: {
-                id:
-                  openEpisode.id,
-              },
-
-              data: {
-                endDate:
-                  parsedExitDate,
-
-                endStatus:
-                  exitStatus,
-
-                endDepartmentId:
-                  existingEmployee.departmentId,
-
-                endDesignationId:
-                  existingEmployee.designationId,
-
-                endLocationId:
-                  existingEmployee.locationId,
-
-                endReason:
-                  String(reason).trim(),
-              },
-            });
-
-
-            /*
-            ----------------------------------------------------
-            PERMANENT EMPLOYMENT LIFECYCLE RECORD
-            ----------------------------------------------------
-            */
-
-            await tx.employeeLifecycleEvent.create({
-              data: {
-                organizationId,
-
-                employeeId:
-                  existingEmployee.id,
-
-                eventType:
-                  "EXITED",
-
-                effectiveDate:
-                  parsedExitDate,
-
-                previousStatus:
-                  existingEmployee.status,
-
-                newStatus:
-                  exitStatus,
-
-                fromLocationId:
-                  existingEmployee.locationId,
-
-                toLocationId:
-                  existingEmployee.locationId,
-
-                previousDepartmentId:
-                  existingEmployee.departmentId,
-
-                newDepartmentId:
-                  existingEmployee.departmentId,
-
-                previousDesignationId:
-                  existingEmployee.designationId,
-
-                newDesignationId:
-                  existingEmployee.designationId,
-
-                reason:
-                  String(reason).trim(),
-
-                notes:
-                  notes &&
-                  String(notes).trim()
-                    ? String(notes).trim()
-                    : null,
-
-                performedByUserId:
-                  req.auth.userId ||
-                  null,
-              },
-            });
-
-
-            return updatedEmployee;
-          }
-        );
-
-
-      /*
-      --------------------------------------------------------
-      SUCCESS RESPONSE
-      --------------------------------------------------------
-      */
-
-      return res.status(200).json({
-        status:
-          "success",
-
-        message:
-          "Employee exit recorded successfully. Linked CHRIS access has been disabled.",
-
-        data:
-          employee,
-      });
-    } catch (error) {
-      console.error(
-        "Employee exit error:",
-        error
-      );
-
-      if (
-        error.message ===
-        "OPEN_EMPLOYMENT_EPISODE_NOT_FOUND"
-      ) {
-        return res.status(409).json({
-          status:
-            "error",
-
-          code:
-            "OPEN_EMPLOYMENT_EPISODE_NOT_FOUND",
-
-          message:
-            "CHRIS could not find the employee's current open employment episode. Resolve the employment history before processing the exit.",
-        });
-      }
-
-      if (
-        error.message ===
-        "EXIT_BEFORE_EPISODE_START"
-      ) {
-        return res.status(409).json({
-          status:
-            "error",
-
-          code:
-            "EXIT_BEFORE_EPISODE_START",
-
-          message:
-            "The exit effective date cannot be earlier than the start date of the current employment episode.",
-        });
-      }
-
-      return res.status(500).json({
-        status:
-          "error",
-
-        message:
-          "Unable to process employee exit.",
-      });
-    }
+  requirePermission("employees.update"),
+  (_req, res) => {
+    return res.status(409).json({
+      status: "error",
+      code: "CONTROLLED_EXIT_WORKFLOW_REQUIRED",
+      message: "Direct employee exit is disabled. Initiate and complete the controlled /api/exits workflow so governance, clearance and settlement controls cannot be bypassed.",
+    });
   }
 );
 

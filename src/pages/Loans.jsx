@@ -64,7 +64,7 @@ const emptyForm = () => ({
 });
 
 function addMonths(month, offset) {
-  if (!/^\d{4}-\d{2}$/.test(month || "")) return "";
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month || "")) return "";
   if (!Number.isSafeInteger(offset) || offset < 0 || offset >= MAX_REPAYMENT_MONTHS) return "";
   const [year, monthNumber] = month.split("-").map(Number);
   const timestamp = Date.UTC(year, monthNumber - 1 + offset, 1);
@@ -78,30 +78,14 @@ function addMonths(month, offset) {
   }
 }
 
-function repaymentPlan(balanceValue, installmentValue, startMonth) {
-  const balance = Number(balanceValue);
-  const installment = Number(installmentValue);
-  if (!Number.isFinite(balance) || balance <= 0 || !Number.isFinite(installment) || installment <= 0 || !/^\d{4}-\d{2}$/.test(startMonth || "")) {
-    return null;
-  }
-  const installmentCount = Math.ceil(balance / installment);
-  if (!Number.isSafeInteger(installmentCount) || installmentCount < 1 || installmentCount > MAX_REPAYMENT_MONTHS) {
-    return {
-      invalidReason: `The installment is too small for this balance. Increase it so recovery completes within ${MAX_REPAYMENT_MONTHS} months.`,
-      installmentCount,
-    };
-  }
-  const endMonth = addMonths(startMonth, installmentCount - 1);
+function repaymentPlan(terms, startMonth) {
+  if (!terms || terms.invalidReason) return terms;
+  if (!startMonth) return null;
+  const endMonth = addMonths(startMonth, terms.installmentCount - 1);
   if (!endMonth) {
     return { invalidReason: "CHRiS could not calculate a safe repayment end month. Review the installment and recovery start month." };
   }
-  const finalInstallment = Math.round((balance - installment * Math.max(0, installmentCount - 1)) * 100) / 100;
-  return {
-    installmentCount,
-    startMonth,
-    endMonth,
-    finalInstallment: finalInstallment || installment,
-  };
+  return { ...terms, startMonth, endMonth };
 }
 
 function Loans({ completedOnly = false }) {
@@ -128,9 +112,11 @@ function Loans({ completedOnly = false }) {
   const [topUpParent, setTopUpParent] = useState(null);
   const [editingLoan, setEditingLoan] = useState(null);
   const [form, setForm] = useState(emptyForm());
-  const [collateral, setCollateral] = useState(null);
-  const [collateralLoading, setCollateralLoading] = useState(false);
+  const [collateralResult, setCollateralResult] = useState(null);
   const [suretyCheck, setSuretyCheck] = useState(null);
+  const collateralEmployee = editingLoan ? "" : topUpParent?.employeeNumber || form.employeeNumber;
+  const collateral = collateralResult?.employeeNumber === collateralEmployee ? collateralResult.statement : null;
+  const collateralLoading = Boolean(collateralEmployee && collateralResult?.employeeNumber !== collateralEmployee);
 
   const load = async () => {
     try {
@@ -175,30 +161,17 @@ function Loans({ completedOnly = false }) {
   }, [message]);
 
   useEffect(() => {
-    if (editingLoan) {
-      setCollateral(null);
-      setCollateralLoading(false);
-      return undefined;
-    }
-    const employeeNumber = topUpParent?.employeeNumber || form.employeeNumber;
-    if (!employeeNumber) {
-      setCollateral(null);
-      return undefined;
-    }
-    let active = true;
-    (async () => {
-      try {
-        setCollateralLoading(true);
-        const result = await apiRequest(`/api/eosb/collateral/${encodeURIComponent(employeeNumber)}`);
-        if (active) setCollateral(result?.data?.statement || null);
-      } catch {
-        if (active) setCollateral(null);
-      } finally {
-        if (active) setCollateralLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, [form.employeeNumber, topUpParent, editingLoan]);
+    if (!collateralEmployee) return undefined;
+    const controller = new AbortController();
+    apiRequest(`/api/eosb/collateral/${encodeURIComponent(collateralEmployee)}`, { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted) setCollateralResult({ employeeNumber: collateralEmployee, statement: result?.data?.statement || null });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCollateralResult({ employeeNumber: collateralEmployee, statement: null });
+      });
+    return () => controller.abort();
+  }, [collateralEmployee]);
 
   useEffect(() => {
     setSuretyCheck(null);
@@ -231,7 +204,7 @@ function Loans({ completedOnly = false }) {
   const resetForm = () => {
     setTopUpParent(null);
     setEditingLoan(null);
-    setCollateral(null);
+    setCollateralResult(null);
     setForm(emptyForm());
   };
 
@@ -260,7 +233,7 @@ function Loans({ completedOnly = false }) {
   const startEdit = (loan) => {
     setTopUpParent(null);
     setEditingLoan(loan);
-    setCollateral(null);
+    setCollateralResult(null);
     setForm({
       employeeNumber: loan.employeeNumber,
       approvedAmount: String(loan.principalAmount ?? ""),
@@ -301,13 +274,8 @@ function Loans({ completedOnly = false }) {
     form.repaymentMonths,
   );
   const effectiveInstallment = repaymentTerms?.installmentAmount || "";
-  const plan = repaymentTerms?.invalidReason
-    ? { invalidReason: repaymentTerms.invalidReason }
-    : repaymentTerms
-      ? repaymentPlan(proposedBalance, effectiveInstallment, form.recoveryStartMonth)
-      : null;
-  const validPlan = Boolean(plan && !plan.invalidReason
-    && plan.installmentCount === repaymentTerms?.installmentCount);
+  const plan = repaymentPlan(repaymentTerms, form.recoveryStartMonth);
+  const validPlan = Boolean(plan?.endMonth && !plan.invalidReason);
   const loanDatesChanged = Boolean(editingLoan && (
     form.gmApprovalDate !== String(editingLoan.approvedDate || editingLoan.applicationDate || "").slice(0, 10)
     || form.disbursedDate !== String(editingLoan.disbursedDate || "").slice(0, 10)

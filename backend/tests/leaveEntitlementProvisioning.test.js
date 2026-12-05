@@ -1,6 +1,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const test = require("node:test");
 
 const provisioning = fs.readFileSync(
   path.resolve(
@@ -79,3 +80,45 @@ assert.match(policies, /Use Policy/);
 console.log(
   "PASS: controlled entitlement provisioning tests passed."
 );
+
+test("provisioning uses the entitlement matrix rule in force for the requested leave year", async () => {
+  const { buildProvisioningPreview } = require("../src/services/leaveEntitlementProvisioningService");
+  const date = (value) => new Date(value + "T00:00:00Z");
+  const rules = [
+    { effectiveFrom: date("2026-01-01"), effectiveTo: new Date("2026-06-30T23:59:59.999Z"), defaultEntitlement: 16 },
+    { effectiveFrom: date("2026-07-01"), effectiveTo: null, defaultEntitlement: 21 },
+  ];
+  const tx = {
+    employee: { findMany: async () => [{
+      id: "employee", employeeNumber: "E001", designation: {
+        employmentLevel: { levelNumber: 2, isActive: true },
+      },
+    }] },
+    leavePolicy: { findMany: async () => [{
+      id: "policy", leaveTypeId: "annual", leaveType: { code: "ANNUAL" },
+    }] },
+    leaveBalance: { findMany: async () => [{ employeeId: "employee", leaveTypeId: "annual", used: 5 }] },
+    leaveRequest: { groupBy: async () => [{ employeeId: "employee", leavePolicyId: "policy", _sum: { requestedUnits: 2 } }] },
+    leaveEntitlementAllocation: { findMany: async () => [] },
+    leaveEntitlementMatrixRule: { findMany: async ({ where }) => {
+      assert.equal(where.organizationId, "fictional");
+      assert.deepEqual(where.leavePolicyId.in, ["policy"]);
+      const asOf = where.effectiveFrom.lte;
+      assert.equal(where.OR[1].effectiveTo.gte, asOf);
+      return rules.filter((rule) => rule.effectiveFrom <= asOf && (!rule.effectiveTo || rule.effectiveTo >= asOf))
+        .map((rule) => ({ ...rule, levelNumber: 2, leavePolicyId: "policy" }));
+    } },
+  };
+  const preview = (asOf) => buildProvisioningPreview({
+    organizationId: "fictional", leaveYear: 2026, tx, asOf: date(asOf), rebaseExisting: true,
+  });
+  const [earlier] = (await preview("2026-06-30")).rows;
+  const [effective] = (await preview("2026-07-01")).rows;
+  const [historical] = (await preview("2027-02-01")).rows;
+  assert.equal(earlier.proposedOpeningBalance, 16);
+  assert.equal(effective.proposedOpeningBalance, 21);
+  assert.equal(historical.proposedOpeningBalance, 21);
+  assert.equal(effective.retainedUsed, 5);
+  assert.equal(effective.retainedPending, 2);
+  assert.equal(effective.retainedAvailable, 14);
+});

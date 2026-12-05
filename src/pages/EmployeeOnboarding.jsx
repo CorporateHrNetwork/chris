@@ -265,6 +265,7 @@ function EmployeeOnboarding({
   const continuationOpenedFor = useRef("");
   const sectionEditorRef = useRef(null);
   const workflowCompletionRef = useRef(null);
+  const personalDetailsRequest = useRef(null);
   const [tab, setTab] =
     useState(routeEmployeeNumber ? "STATUS" : initialTab);
 
@@ -337,6 +338,7 @@ function EmployeeOnboarding({
   ] = useState(
     EMPTY_PERSONAL_FORM
   );
+  const [personalDetailsStatus, setPersonalDetailsStatus] = useState("idle");
   const [
     sectionDataForm,
     setSectionDataForm,
@@ -423,6 +425,7 @@ function EmployeeOnboarding({
   useEffect(() => {
     load();
   }, []);
+  useEffect(() => () => personalDetailsRequest.current?.abort(), []);
   /*
   AUTO-CLEAR ONBOARDING FEEDBACK
   */
@@ -708,6 +711,11 @@ function EmployeeOnboarding({
     record,
     section
   ) {
+    personalDetailsRequest.current?.abort();
+    personalDetailsRequest.current = null;
+    setPersonalDetailsStatus(section.key === "personal-details" ? "loading" : "idle");
+    setSectionForm(EMPTY_PERSONAL_FORM);
+    setError("");
     setFieldErrors([]);
     setWorkflowCompleteRecordId("");
     setSelectedRecord(record);
@@ -775,14 +783,18 @@ function EmployeeOnboarding({
       section.key ===
       "personal-details"
     ) {
+      const request = new AbortController();
+      personalDetailsRequest.current = request;
       try {
         const employeeResult =
           await apiRequest(
             `/api/employees/${encodeURIComponent(
               record.employee
                 ?.employeeNumber
-            )}`
+            )}`,
+            { signal: request.signal }
           );
+        if (request.signal.aborted) return;
 
         const employee =
           employeeResult?.data ||
@@ -895,8 +907,12 @@ function EmployeeOnboarding({
             "NG",
           alternativePhoneCountryCode:
             saved.alternativePhoneCountryCode ||
-            "NG",        });
+            "NG",
+        });
+        setPersonalDetailsStatus("ready");
       } catch (err) {
+        if (request.signal.aborted) return;
+        setPersonalDetailsStatus("failed");
         setError(
           err?.message ||
             "Unable to load employee personal details."
@@ -906,6 +922,9 @@ function EmployeeOnboarding({
   }
 
   function clearSectionEditor() {
+    personalDetailsRequest.current?.abort();
+    personalDetailsRequest.current = null;
+    setPersonalDetailsStatus("idle");
     setSelectedSectionKey("");
     setSectionItems([]);
     setSectionForm(EMPTY_PERSONAL_FORM);
@@ -1097,7 +1116,8 @@ function EmployeeOnboarding({
   async function saveSection() {
     if (
       !selectedRecord ||
-      !activeSection
+      !activeSection ||
+      (activeSection.key === "personal-details" && personalDetailsStatus !== "ready")
     ) {
       return;
     }
@@ -2410,28 +2430,17 @@ function EmployeeOnboarding({
                     secondaryButtonStyle
                   }
                   onClick={() => {
-                    setSelectedRecord(
-                      null
-                    );
-                    setSelectedSectionKey(
-                      ""
-                    );
-                    setSectionItems(
-                      []
-                    );
-                    setSectionForm(
-                      EMPTY_PERSONAL_FORM
-                    );
-                    setSectionDataForm(
-                      {}
-                    );
+                    clearSectionEditor();
+                    setSelectedRecord(null);
                   }}
                 >
                   Close
                 </button>
               </div>
 
-                            {activeSection.key === "personal-details" ? (
+              {activeSection.key === "personal-details" && personalDetailsStatus !== "ready" ? (
+                personalDetailsStatus === "loading" ? <p role="status">Loading employee personal details…</p> : null
+              ) : activeSection.key === "personal-details" ? (
                 <>
                   <div style={personalFormGridStyle}>
                     <Field label="Employee ID">
@@ -2922,7 +2931,8 @@ function EmployeeOnboarding({
                       primaryButtonStyle
                     }
                     disabled={
-                      savingSection
+                      savingSection ||
+                      (activeSection.key === "personal-details" && personalDetailsStatus !== "ready")
                     }
                     onClick={
                       saveSection
