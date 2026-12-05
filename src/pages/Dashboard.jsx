@@ -217,6 +217,13 @@ function Dashboard() {
       }}
     >
       <DashboardHeader />
+      {profile?.organization?.slug === "zermatt-liquor-limited" && (
+        <p role="status">
+          {profile.activeLocationId
+            ? profile.availableLocations?.find(location => location.id === profile.activeLocationId)?.name || "Selected branch"
+            : profile.consolidatedHeadOffice ? "Head Office · All branches" : "Assigned locations"}
+        </p>
+      )}
 
       <WorkforceKpis />
 

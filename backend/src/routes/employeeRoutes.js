@@ -360,6 +360,7 @@ router.get(
         await prisma.employee.findMany({
           where: {
             organizationId,
+            ...(req.auth.activeLocationId && { locationId: req.auth.activeLocationId }),
             ...(statuses && { status: { in: statuses } }),
           },
 
