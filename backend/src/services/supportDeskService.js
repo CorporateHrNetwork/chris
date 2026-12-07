@@ -565,7 +565,100 @@ async function escalateToEngineering(prisma, input) {
   return linkGitHubIssue(prisma, { ...input, issueNumber: issue.number });
 }
 
-async function sendWhatsAppText({ to, body }) {
+async function deliverQueuedWhatsAppUpdates(prisma) {
+  if (process.env.SUPPORT_WHATSAPP_DELIVERY_ENABLED !== "true" ||
+      !process.env.WHATSAPP_ACCESS_TOKEN || !process.env.WHATSAPP_PHONE_NUMBER_ID ||
+      !process.env.WHATSAPP_GRAPH_VERSION || !process.env.SUPPORT_PILOT_ORGANIZATION_SLUG) return;
+
+  const organization = await prisma.organization.findFirst({
+    where: { slug: process.env.SUPPORT_PILOT_ORGANIZATION_SLUG, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!organization) return;
+  const queue = await prisma.$queryRaw`
+    SELECT q.id, q."organizationId", q."entityId", q."newValue"
+    FROM organization_audits q
+    WHERE q."organizationId" = ${organization.id}
+      AND q."entityType" = 'SupportOutbound'
+      AND q.action = 'SUPPORT_OUTBOUND_QUEUED'
+      AND NOT EXISTS (
+        SELECT 1 FROM organization_audits d
+        WHERE d."organizationId" = q."organizationId"
+          AND d."entityType" = 'SupportOutboundDelivery'
+          AND d."entityId" = q.id
+      )
+    ORDER BY q."createdAt", q.id
+    LIMIT 20
+  `;
+
+  for (const queued of queue) {
+    const { id, organizationId, entityId: ticketNumber, newValue: payload } = queued;
+    const delivery = { organizationId, entityType: "SupportOutboundDelivery", entityId: id };
+    const claimed = await prisma.$transaction(async (tx) => {
+      await lockEngineeringCase(tx, { organizationId, ticketNumber });
+      if (await tx.organizationAudit.findFirst({ where: delivery, select: { id: true } })) return false;
+      const ticket = await getTicket(tx, { organizationId, ticketNumber });
+      const valid = ticket && isOriginatingWhatsAppCase(ticket) && payload?.channel === "WHATSAPP" &&
+        payload.destination === ticket.contactPhone && payload.originatingMessageId === ticket.sourceMessageId &&
+        Boolean(normalize(payload.body));
+      await audit(tx, {
+        ...delivery,
+        action: valid ? "SUPPORT_OUTBOUND_CLAIMED" : "SUPPORT_OUTBOUND_BLOCKED",
+        newValue: { ticketNumber },
+      });
+      return valid;
+    });
+    if (!claimed) continue;
+
+    let action = "SUPPORT_OUTBOUND_UNCERTAIN";
+    let providerMessageId;
+    try {
+      const result = await sendWhatsAppText({
+        to: payload.destination,
+        body: payload.body,
+        replyTo: payload.originatingMessageId,
+      });
+      providerMessageId = result.data?.messages?.[0]?.id;
+      if (providerMessageId) action = "SUPPORT_OUTBOUND_PROVIDER_ACCEPTED";
+      else if (!result.configured) action = "SUPPORT_OUTBOUND_BLOCKED";
+    } catch (error) {
+      if (error.httpStatus >= 400 && error.httpStatus < 500) action = "SUPPORT_OUTBOUND_PROVIDER_REJECTED";
+    }
+    await audit(prisma, {
+      ...delivery,
+      action,
+      newValue: { ticketNumber, ...(providerMessageId ? { providerMessageId } : {}) },
+    });
+  }
+}
+
+function createSupportWhatsAppScheduler({ prisma }) {
+  let timer;
+  let running = false;
+
+  async function run() {
+    if (running) return;
+    running = true;
+    try {
+      await deliverQueuedWhatsAppUpdates(prisma);
+    } catch {
+      console.error("CHRiS Support Desk WhatsApp delivery worker failed.");
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    start() {
+      if (timer || process.env.SUPPORT_WHATSAPP_DELIVERY_ENABLED !== "true") return;
+      void run();
+      timer = setInterval(run, 60_000);
+      timer.unref?.();
+    },
+  };
+}
+
+async function sendWhatsAppText({ to, body, replyTo }) {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const graphVersion = normalize(process.env.WHATSAPP_GRAPH_VERSION);
@@ -574,6 +667,7 @@ async function sendWhatsAppText({ to, body }) {
   }
   const response = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`, {
     method: "POST",
+    signal: AbortSignal.timeout(10000),
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
@@ -583,9 +677,14 @@ async function sendWhatsAppText({ to, body }) {
       to,
       type: "text",
       text: { body },
+      ...(replyTo ? { context: { message_id: replyTo } } : {}),
     }),
   });
-  if (!response.ok) throw new Error(`WHATSAPP_SEND_FAILED:${response.status}:${(await response.text()).slice(0, 300)}`);
+  if (!response.ok) {
+    const error = new Error(`WHATSAPP_SEND_FAILED:${response.status}`);
+    error.httpStatus = response.status;
+    throw error;
+  }
   return { configured: true, data: await response.json() };
 }
 
@@ -608,4 +707,6 @@ module.exports = {
   updateSupportOperatorTicket,
   linkGitHubIssue,
   sendWhatsAppText,
+  createSupportWhatsAppScheduler,
+  deliverQueuedWhatsAppUpdates,
 };
