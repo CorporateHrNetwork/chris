@@ -11,6 +11,7 @@ const {
   addMessage,
   updateTicket,
   escalateToEngineering,
+  linkGitHubIssue,
   sendWhatsAppText,
 } = require("../services/supportDeskService");
 
@@ -360,6 +361,22 @@ router.post("/internal/tickets/:ticketNumber/escalate", requireAuth, requirePerm
   } catch (error) {
     console.error("Support Desk engineering escalation error:", error);
     return res.status(502).json({ status: "error", message: "Unable to complete engineering escalation.", code: error.message });
+  }
+});
+
+router.post("/internal/tickets/:ticketNumber/github-issues", requireAuth, requirePermission("support.engineering.escalate"), async (req, res) => {
+  try {
+    const organizationId = internalOrganizationId(req);
+    if (!organizationId) return res.status(400).json({ status: "error", message: "Client organization is required." });
+    const result = await linkGitHubIssue(prisma, {
+      organizationId,
+      ticketNumber: req.params.ticketNumber,
+      actorUserId: req.auth.userId,
+      issueNumber: req.body?.issueNumber,
+    });
+    return res.json({ status: "success", data: result });
+  } catch (error) {
+    return res.status(400).json({ status: "error", message: "Unable to link GitHub issue.", code: error.message });
   }
 });
 

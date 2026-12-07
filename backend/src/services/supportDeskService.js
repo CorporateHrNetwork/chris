@@ -315,27 +315,85 @@ async function createGitHubIssue(ticket) {
   return { configured: true, number: issue.number, url: issue.html_url, title: issue.title };
 }
 
-async function escalateToEngineering(prisma, input) {
-  const ticket = await getTicket(prisma, input);
-  if (!ticket) throw new Error("SUPPORT_TICKET_NOT_FOUND");
-  const result = await createGitHubIssue(ticket);
-  const patch = result.configured
-    ? {
-        status: "ESCALATED",
-        githubIssueNumber: result.number,
-        githubIssueUrl: result.url,
-        engineeringEscalatedAt: new Date().toISOString(),
-      }
-    : {
-        status: "ESCALATED",
-        engineeringEscalationPending: true,
-        engineeringEscalationReason: result.reason,
-      };
-  return updateTicket(prisma, {
-    ...input,
-    patch,
-    reason: "Engineering escalation",
+function engineeringIssues(ticket) {
+  return ticket.githubIssues || (ticket.githubIssueNumber && ticket.githubIssueUrl
+    ? [{ number: ticket.githubIssueNumber, url: ticket.githubIssueUrl }]
+    : []);
+}
+
+async function linkGitHubIssue(prisma, input) {
+  const issueNumber = String(input.issueNumber ?? "");
+  const number = Number(issueNumber);
+  if (!/^\d+$/.test(issueNumber) || !Number.isSafeInteger(number) || number < 1) {
+    throw new Error("INVALID_GITHUB_ISSUE_NUMBER");
+  }
+  const repository = process.env.GITHUB_SUPPORT_REPO || "CorporateHrNetwork/chris";
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("INVALID_GITHUB_SUPPORT_REPO");
+  const url = `https://github.com/${repository}/issues/${number}`;
+
+  return prisma.$transaction(async (tx) => {
+    await lockEngineeringCase(tx, input);
+    const ticket = await getTicket(tx, input);
+    assertEngineeringCase(ticket);
+    const existing = engineeringIssues(ticket);
+    if (existing.some((issue) => issue.url.toLowerCase() === url.toLowerCase())) {
+      return { ticket, clientResponse: null };
+    }
+    const githubIssues = [...existing, { number, url }];
+    return updateTicket(tx, {
+      ...input,
+      patch: {
+        githubIssues,
+        githubIssueNumber: githubIssues[0].number,
+        githubIssueUrl: githubIssues[0].url,
+        engineeringEscalationPending: false,
+        engineeringEscalationReason: null,
+      },
+      reason: "Linked GitHub engineering issue",
+    });
   });
+}
+
+async function lockEngineeringCase(tx, input) {
+  const key = JSON.stringify(["support-engineering", input.organizationId, input.ticketNumber]);
+  await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+}
+
+function assertEngineeringCase(ticket) {
+  if (!ticket) throw new Error("SUPPORT_TICKET_NOT_FOUND");
+  if (ticket.status === "CANCELLED") throw new Error("SUPPORT_TICKET_CANCELLED");
+}
+
+async function escalateToEngineering(prisma, input) {
+  const prepared = await prisma.$transaction(async (tx) => {
+    await lockEngineeringCase(tx, input);
+    const ticket = await getTicket(tx, input);
+    assertEngineeringCase(ticket);
+    const configured = Boolean(process.env.GITHUB_SUPPORT_TOKEN);
+    if (engineeringIssues(ticket).length || ticket.engineeringIssueCreationClaimed ||
+        (!configured && ticket.engineeringEscalationPending)) {
+      return { ticket, clientResponse: null };
+    }
+
+    const result = await updateTicket(tx, {
+      ...input,
+      patch: {
+        status: "ESCALATED",
+        engineeringIssueCreationClaimed: configured,
+        engineeringEscalationPending: true,
+        engineeringEscalationReason: configured
+          ? "GITHUB_ISSUE_CREATION_REQUIRES_RECONCILIATION"
+          : "GITHUB_SUPPORT_TOKEN_NOT_CONFIGURED",
+      },
+      reason: "Engineering escalation",
+    });
+    return { ...result, createIssue: configured };
+  });
+  if (!prepared.createIssue) return prepared;
+
+  // An uncertain provider response may already have created an issue.
+  const issue = await createGitHubIssue(prepared.ticket);
+  return linkGitHubIssue(prisma, { ...input, issueNumber: issue.number });
 }
 
 async function sendWhatsAppText({ to, body }) {
@@ -375,5 +433,6 @@ module.exports = {
   addMessage,
   updateTicket,
   escalateToEngineering,
+  linkGitHubIssue,
   sendWhatsAppText,
 };

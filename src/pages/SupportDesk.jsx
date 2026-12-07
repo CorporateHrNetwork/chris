@@ -164,17 +164,18 @@ export default function SupportDesk() {
     }
   }
 
-  async function escalate(ticket) {
+  async function escalate(ticket, issueNumber) {
     if (!access?.canEscalate || ticket.status === "CANCELLED") return;
     try {
       setCaseAction("escalate");
-      const result = await apiRequest(`/api/support-desk/internal/tickets/${encodeURIComponent(ticket.ticketNumber)}/escalate`, {
+      const action = issueNumber ? "github-issues" : "escalate";
+      const result = await apiRequest(`/api/support-desk/internal/tickets/${encodeURIComponent(ticket.ticketNumber)}/${action}`, {
         method: "POST",
-        body: { organizationId: ticket.organizationId },
+        body: { organizationId: ticket.organizationId, ...(issueNumber ? { issueNumber } : {}) },
       });
       const updated = result.data?.ticket;
       setMessage(updated?.githubIssueNumber
-        ? `Engineering escalation created as GitHub issue #${updated.githubIssueNumber}.`
+        ? issueNumber ? `Linked GitHub issue #${issueNumber}.` : `Engineering issue #${updated.githubIssueNumber} is linked.`
         : "Case marked for engineering escalation. GitHub runtime credentials must be configured before automatic issue creation can complete.");
       await load({ preserveMessage: true });
       if (selectedCase?.ticketNumber === ticket.ticketNumber && selectedCase?.organizationId === ticket.organizationId) {
@@ -317,13 +318,33 @@ export default function SupportDesk() {
 
                   <div style={operatorCard}>
                     <div style={eyebrow}>ENGINEERING</div>
-                    {activeTicket.githubIssueUrl ? (
-                      <a href={activeTicket.githubIssueUrl} target="_blank" rel="noreferrer" style={{ ...link, marginTop: 9 }}>GitHub #{activeTicket.githubIssueNumber}</a>
-                    ) : access?.canEscalate ? (
-                      <button type="button" style={{ ...secondaryButton, marginTop: 8 }} disabled={Boolean(caseAction)} onClick={() => escalate(activeTicket)}>
-                        {caseAction === "escalate" ? "Escalating…" : "Escalate to Engineering"}
-                      </button>
-                    ) : <span style={{ ...muted, marginTop: 8 }}>Engineering escalation permission required.</span>}
+                    {(activeTicket.githubIssues || (activeTicket.githubIssueUrl
+                      ? [{ number: activeTicket.githubIssueNumber, url: activeTicket.githubIssueUrl }]
+                      : [])).map((issue) => (
+                      <a key={issue.url} href={issue.url} target="_blank" rel="noreferrer" style={{ ...link, display: "block", marginTop: 9 }}>
+                        GitHub #{issue.number}
+                      </a>
+                    ))}
+                    {access?.canEscalate && (
+                      <>
+                        {!activeTicket.githubIssueUrl && !activeTicket.engineeringIssueCreationClaimed && (
+                          <button type="button" style={{ ...secondaryButton, marginTop: 8 }} disabled={Boolean(caseAction)} onClick={() => escalate(activeTicket)}>
+                            Escalate to Engineering
+                          </button>
+                        )}
+                        {!activeTicket.githubIssueUrl && activeTicket.engineeringIssueCreationClaimed && (
+                          <small style={muted}>Check GitHub for the existing issue before linking it here.</small>
+                        )}
+                        <form onSubmit={(event) => {
+                          event.preventDefault();
+                          const issueNumber = new FormData(event.currentTarget).get("issueNumber");
+                          void escalate(activeTicket, issueNumber);
+                        }}>
+                          <input name="issueNumber" aria-label="GitHub issue number" placeholder="GitHub issue number" type="number" min="1" required style={field} disabled={Boolean(caseAction)} />
+                          <button type="submit" style={secondaryButton} disabled={Boolean(caseAction)}>Link GitHub issue</button>
+                        </form>
+                      </>
+                    )}
                   </div>
                 </div>
               ) : null}
