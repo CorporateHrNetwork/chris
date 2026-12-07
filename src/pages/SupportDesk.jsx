@@ -310,6 +310,7 @@ export default function SupportDesk() {
                 <div style={operatorGrid}>
                   <div style={operatorCard}>
                     <div style={eyebrow}>CASE STATUS</div>
+                    {activeTicket.suggestedRoute && <p style={muted}>AI routing suggestion: {activeTicket.suggestedRoute.toLowerCase().replaceAll("_", " ")}</p>}
                     <select style={{ ...select, width: "100%", marginTop: 8 }} value={activeTicket.status || "NEW"} disabled={Boolean(caseAction)} onChange={(event) => updateStatus(activeTicket, event.target.value)}>
                       {statusOptions.filter((status) => status !== "CANCELLED").map((status) => <option key={status}>{status}</option>)}
                     </select>

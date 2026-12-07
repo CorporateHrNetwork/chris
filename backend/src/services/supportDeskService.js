@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { recommendSupportRoute } = require("./supportDeskOpenAI");
 const {
   SUPPORT_STATUSES,
   supportAgent,
@@ -156,6 +157,12 @@ async function createTicket(prisma, input) {
     message: description,
   });
 
+  const suggestedRoute = await recommendSupportRoute({
+    organizationSlug: organization.slug,
+    triage,
+    privacySafe: support.guard.safe,
+  });
+
   const ticket = {
     ticketNumber,
     organizationId: organization.id,
@@ -180,6 +187,7 @@ async function createTicket(prisma, input) {
     acceptanceCriteria: normalize(input.acceptanceCriteria) || null,
     missingInformation: triage.missingInformation,
     needsEngineering: triage.needsEngineering,
+    ...(suggestedRoute ? { suggestedRoute } : {}),
     status: triage.status,
     sourceMessageId: normalize(input.sourceMessageId) || null,
     assignedEngineer: null,
