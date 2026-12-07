@@ -11,6 +11,7 @@ const {
   addMessage,
   updateTicket,
   escalateToEngineering,
+  recordRequesterValidation,
   linkGitHubIssue,
   sendWhatsAppText,
 } = require("../services/supportDeskService");
@@ -206,19 +207,20 @@ router.post("/client/tickets/:ticketNumber/messages", requireAuth, requireReques
 
 router.post("/client/tickets/:ticketNumber/validate", requireAuth, requireRequesterTicket, async (req, res) => {
   try {
-    if (req.supportTicket.status !== "CLIENT_VALIDATION") {
-      return res.status(409).json({ status: "error", message: "This case is not awaiting client validation." });
-    }
-    const result = await updateTicket(prisma, {
+    const result = await recordRequesterValidation(prisma, {
       organizationId: req.auth.organizationId,
       ticketNumber: req.params.ticketNumber,
       actorUserId: req.auth.userId,
-      patch: { status: "CLIENT_VALIDATION" },
-      reason: "Client confirmed resolution",
-      clientValidated: true,
+      accepted: req.body?.accepted !== false,
     });
     return res.json({ status: "success", data: result });
-  } catch  {
+  } catch (error) {
+    if (error.message === "SUPPORT_CASE_NOT_AWAITING_VALIDATION") {
+      return res.status(409).json({ status: "error", message: "This case is not awaiting client validation." });
+    }
+    if (error.message === "SUPPORT_TICKET_NOT_FOUND") {
+      return res.status(404).json({ status: "error", message: "Support request not found." });
+    }
     return res.status(400).json({ status: "error", message: "Unable to validate this support request." });
   }
 });

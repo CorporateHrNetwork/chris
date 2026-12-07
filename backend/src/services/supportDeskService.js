@@ -290,6 +290,49 @@ async function updateTicket(prisma, input) {
   return { ticket: updated, clientResponse };
 }
 
+async function recordRequesterValidation(prisma, input) {
+  return prisma.$transaction(async (tx) => {
+    await lockEngineeringCase(tx, input);
+    const ticket = await getTicket(tx, input);
+    if (!ticket || ticket.requesterUserId !== input.actorUserId) {
+      throw new Error("SUPPORT_TICKET_NOT_FOUND");
+    }
+    if (input.accepted && ticket.status === "CLOSED" && ticket.clientValidatedAt) {
+      return { ticket, clientResponse: null };
+    }
+    if (ticket.status !== "CLIENT_VALIDATION") throw new Error("SUPPORT_CASE_NOT_AWAITING_VALIDATION");
+
+    const portalCase = ticket.channel === "CHRIS_CLIENT_PORTAL";
+    if (!input.accepted) {
+      return updateTicket(tx, {
+        ...input,
+        patch: { status: "REOPENED", clientValidatedAt: null, closedAt: null },
+        reason: "Requester reported that the resolution did not work",
+      });
+    }
+    const result = await updateTicket(tx, {
+      ...input,
+      patch: portalCase
+        ? { status: "CLOSED", clientValidatedAt: new Date().toISOString() }
+        : { status: "CLIENT_VALIDATION" },
+      clientValidated: true,
+      reason: "Requester confirmed resolution",
+    });
+    if (portalCase) {
+      await addMessage(tx, {
+        ...input,
+        actorUserId: null,
+        direction: "OUTBOUND",
+        channel: ticket.channel,
+        sender: "CHRiS Resolution Agent",
+        body: result.clientResponse,
+        visibility: "CLIENT",
+      });
+    }
+    return result;
+  });
+}
+
 async function createGitHubIssue(ticket) {
   const token = process.env.GITHUB_SUPPORT_TOKEN;
   const repository = process.env.GITHUB_SUPPORT_REPO || "CorporateHrNetwork/chris";
@@ -441,6 +484,7 @@ module.exports = {
   addMessage,
   updateTicket,
   escalateToEngineering,
+  recordRequesterValidation,
   linkGitHubIssue,
   sendWhatsAppText,
 };
