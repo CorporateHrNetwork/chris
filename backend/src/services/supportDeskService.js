@@ -324,10 +324,10 @@ async function updateSupportOperatorTicket(prisma, input) {
     const current = await getTicket(tx, input);
     if (!current) throw new Error("SUPPORT_TICKET_NOT_FOUND");
     const patch = { ...input.patch };
-    for (const field of ["channel", "requesterUserId", "clientValidatedAt", "closedAt", "sourceMessageId", "contactPhone", "organizationSlug", "organizationName", "verifiedWhatsAppOrigin"]) delete patch[field];
+    for (const field of ["channel", "requesterUserId", "clientValidatedAt", "closedAt", "sourceMessageId", "contactPhone", "organizationSlug", "organizationName", "verifiedWhatsAppOrigin", "whatsAppValidationRequestedAt"]) delete patch[field];
     const portalCase = current.channel === "CHRIS_CLIENT_PORTAL";
     const whatsappCase = isOriginatingWhatsAppCase(current);
-    if (portalCase && ["RESOLVED", "CLOSED"].includes(patch.status) && current.status !== patch.status) {
+    if ((portalCase || whatsappCase) && ["RESOLVED", "CLOSED"].includes(patch.status) && current.status !== patch.status) {
       throw new Error("SUPPORT_REQUESTER_CONFIRMATION_REQUIRED");
     }
     if (patch.status === current.status) delete patch.status;
@@ -339,13 +339,19 @@ async function updateSupportOperatorTicket(prisma, input) {
     }
 
     if (!Object.keys(patch).length) return { ticket: current, clientResponse: null };
+    if (whatsappCase && patch.status === "CLIENT_VALIDATION") {
+      patch.whatsAppValidationRequestedAt = new Date().toISOString();
+    }
     const result = await updateTicket(tx, { ...input, patch });
     if (publish) {
       const body = patch.status === "CLIENT_VALIDATION"
         ? `Resolution summary: ${summary}\n\nPlease verify the affected workflow and confirm the resolution in this case.`
         : result.clientResponse;
       if (whatsappCase) {
-        await queueWhatsAppSupportUpdate(tx, input, current, body, patch.status);
+        const instructions = patch.status === "CLIENT_VALIDATION"
+          ? `\n\nReply CONFIRM ${input.ticketNumber} or STILL OPEN ${input.ticketNumber}.`
+          : "";
+        await queueWhatsAppSupportUpdate(tx, input, current, body + instructions, patch.status);
         return result;
       }
       await addMessage(tx, {
@@ -358,6 +364,46 @@ async function updateSupportOperatorTicket(prisma, input) {
         visibility: "CLIENT",
       });
     }
+    return result;
+  });
+}
+
+function parseWhatsAppValidationReply(text) {
+  const match = /^(CONFIRM|STILL OPEN)\s+(CHR-SD-[A-Z0-9]{1,6}-\d{8}-[A-F0-9]{6})$/i.exec(normalize(text));
+  if (!match) return null;
+  return { accepted: match[1].toUpperCase() === "CONFIRM", ticketNumber: match[2].toUpperCase() };
+}
+
+async function recordWhatsAppValidation(prisma, input) {
+  return prisma.$transaction(async (tx) => {
+    await lockEngineeringCase(tx, input);
+    const ticket = await getTicket(tx, input);
+    if (!ticket || !isOriginatingWhatsAppCase(ticket) || ticket.contactPhone !== input.from ||
+        ticket.status !== "CLIENT_VALIDATION" || !input.sourceMessageId) return null;
+    const receivedAt = Number(input.timestamp) * 1000;
+    const requestedAt = Date.parse(ticket.whatsAppValidationRequestedAt);
+    if (!Number.isFinite(receivedAt) || !Number.isFinite(requestedAt) ||
+        receivedAt < Math.floor(requestedAt / 1000) * 1000) return null;
+    const messages = await getMessages(tx, input);
+    if (messages.some((message) => message.direction === "INBOUND" && message.sourceMessageId === input.sourceMessageId)) return null;
+
+    await addMessage(tx, {
+      ...input,
+      channel: "WHATSAPP",
+      sender: "WhatsApp requester",
+      visibility: "CLIENT",
+    });
+    const status = input.accepted ? "CLOSED" : "REOPENED";
+    const result = await updateTicket(tx, {
+      ...input,
+      patch: {
+        status,
+        clientValidatedAt: input.accepted ? new Date().toISOString() : null,
+        closedAt: null,
+      },
+      reason: input.accepted ? "Verified WhatsApp requester confirmed resolution" : "Verified WhatsApp requester rejected resolution",
+    });
+    await queueWhatsAppSupportUpdate(tx, input, ticket, result.clientResponse, status);
     return result;
   });
 }
@@ -557,6 +603,8 @@ module.exports = {
   updateTicket,
   escalateToEngineering,
   recordRequesterValidation,
+  parseWhatsAppValidationReply,
+  recordWhatsAppValidation,
   updateSupportOperatorTicket,
   linkGitHubIssue,
   sendWhatsAppText,

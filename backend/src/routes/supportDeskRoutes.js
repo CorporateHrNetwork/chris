@@ -12,6 +12,8 @@ const {
   updateTicket,
   escalateToEngineering,
   recordRequesterValidation,
+  parseWhatsAppValidationReply,
+  recordWhatsAppValidation,
   updateSupportOperatorTicket,
   linkGitHubIssue,
   sendWhatsAppText,
@@ -47,6 +49,7 @@ function extractWhatsAppMessage(body) {
     from: message.from,
     contactName: contact?.profile?.name || null,
     type: message.type,
+    timestamp: message.timestamp,
     text,
   };
 }
@@ -104,6 +107,21 @@ router.post("/whatsapp/webhook", async (req, res) => {
     const organization = await prisma.organization.findFirst({ where: { slug, status: "ACTIVE" } });
     if (!organization) {
       console.error("CHRiS Support Desk WhatsApp organization not found:", slug);
+      return res.sendStatus(200);
+    }
+
+    const validation = parseWhatsAppValidationReply(inbound.text);
+    if (validation) {
+      if (process.env.WHATSAPP_APP_SECRET) {
+        await recordWhatsAppValidation(prisma, {
+          ...validation,
+          organizationId: organization.id,
+          from: inbound.from,
+          sourceMessageId: inbound.sourceMessageId,
+          timestamp: inbound.timestamp,
+          body: inbound.text,
+        });
+      }
       return res.sendStatus(200);
     }
 
@@ -330,7 +348,7 @@ router.patch("/internal/tickets/:ticketNumber", requireAuth, requirePermission("
       return res.status(409).json({ status: "error", message: "Save a client-facing resolution summary before requesting confirmation." });
     }
     if (error.message === "SUPPORT_REQUESTER_CONFIRMATION_REQUIRED") {
-      return res.status(409).json({ status: "error", message: "Only requester confirmation can close this portal case." });
+      return res.status(409).json({ status: "error", message: "Only requester confirmation can close this case." });
     }
     return res.status(400).json({ status: "error", message: "Unable to update Support Desk ticket.", code: error.message });
   }
