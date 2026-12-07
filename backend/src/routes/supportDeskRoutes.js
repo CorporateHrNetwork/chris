@@ -12,6 +12,7 @@ const {
   updateTicket,
   escalateToEngineering,
   recordRequesterValidation,
+  updateSupportOperatorTicket,
   linkGitHubIssue,
   sendWhatsAppText,
 } = require("../services/supportDeskService");
@@ -315,7 +316,7 @@ router.patch("/internal/tickets/:ticketNumber", requireAuth, requirePermission("
   try {
     const organizationId = internalOrganizationId(req);
     if (!organizationId) return res.status(400).json({ status: "error", message: "Client organization is required." });
-    const result = await updateTicket(prisma, {
+    const result = await updateSupportOperatorTicket(prisma, {
       organizationId,
       ticketNumber: req.params.ticketNumber,
       actorUserId: req.auth.userId,
@@ -324,6 +325,12 @@ router.patch("/internal/tickets/:ticketNumber", requireAuth, requirePermission("
     });
     return res.json({ status: "success", data: result });
   } catch (error) {
+    if (error.message === "SUPPORT_RESOLUTION_SUMMARY_REQUIRED") {
+      return res.status(409).json({ status: "error", message: "Save a client-facing resolution summary before requesting confirmation." });
+    }
+    if (error.message === "SUPPORT_REQUESTER_CONFIRMATION_REQUIRED") {
+      return res.status(409).json({ status: "error", message: "Only requester confirmation can close this portal case." });
+    }
     return res.status(400).json({ status: "error", message: "Unable to update Support Desk ticket.", code: error.message });
   }
 });

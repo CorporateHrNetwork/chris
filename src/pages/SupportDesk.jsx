@@ -253,7 +253,7 @@ export default function SupportDesk() {
                           <span style={cancelledBadge} title={ticket.cancellationReason || "Cancelled by requester before Support attendance"}>CANCELLED</span>
                         ) : access?.canManage ? (
                           <select style={select} value={ticket.status || "NEW"} disabled={Boolean(caseAction)} onChange={(event) => updateStatus(ticket, event.target.value)}>
-                            {statusOptions.filter((status) => status !== "CANCELLED").map((status) => <option key={status}>{status}</option>)}
+                            {statusOptions.filter((status) => status !== "CANCELLED" && (activeTicket.channel !== "CHRIS_CLIENT_PORTAL" || !["RESOLVED", "CLOSED"].includes(status) || status === activeTicket.status)).map((status) => <option key={status}>{status}</option>)}
                           </select>
                         ) : <span>{formatStatus(ticket.status)}</span>}
                       </td>
@@ -355,7 +355,7 @@ export default function SupportDesk() {
                   <div style={eyebrow}>RESOLUTION RECORD</div>
                   <textarea
                     style={{ ...field, minHeight: 82, marginTop: 8 }}
-                    placeholder="Summarize the fix, configuration change, answer or action taken."
+                    placeholder="Summarize the resolution for the requester."
                     value={resolutionDraft}
                     onChange={(event) => setResolutionDraft(event.target.value)}
                   />

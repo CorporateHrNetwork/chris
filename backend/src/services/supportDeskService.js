@@ -290,6 +290,47 @@ async function updateTicket(prisma, input) {
   return { ticket: updated, clientResponse };
 }
 
+const PORTAL_PROGRESS_STATUSES = new Set(["ASSIGNED", "IN_PROGRESS", "FIX_READY", "DEPLOYED", "CLIENT_VALIDATION"]);
+
+async function updateSupportOperatorTicket(prisma, input) {
+  return prisma.$transaction(async (tx) => {
+    await lockEngineeringCase(tx, input);
+    const current = await getTicket(tx, input);
+    if (!current) throw new Error("SUPPORT_TICKET_NOT_FOUND");
+    const patch = { ...input.patch };
+    for (const field of ["channel", "requesterUserId", "clientValidatedAt", "closedAt"]) delete patch[field];
+    const portalCase = current.channel === "CHRIS_CLIENT_PORTAL";
+    if (portalCase && ["RESOLVED", "CLOSED"].includes(patch.status) && current.status !== patch.status) {
+      throw new Error("SUPPORT_REQUESTER_CONFIRMATION_REQUIRED");
+    }
+    if (patch.status === current.status) delete patch.status;
+
+    const publish = portalCase && PORTAL_PROGRESS_STATUSES.has(patch.status);
+    const summary = normalize(patch.resolutionSummary ?? current.resolutionSummary);
+    if (publish && patch.status === "CLIENT_VALIDATION" && !summary) {
+      throw new Error("SUPPORT_RESOLUTION_SUMMARY_REQUIRED");
+    }
+
+    if (!Object.keys(patch).length) return { ticket: current, clientResponse: null };
+    const result = await updateTicket(tx, { ...input, patch });
+    if (publish) {
+      const body = patch.status === "CLIENT_VALIDATION"
+        ? `Resolution summary: ${summary}\n\nPlease verify the affected workflow and confirm the resolution in this case.`
+        : result.clientResponse;
+      await addMessage(tx, {
+        ...input,
+        actorUserId: null,
+        direction: "OUTBOUND",
+        channel: current.channel,
+        sender: "CHRiS Resolution Agent",
+        body,
+        visibility: "CLIENT",
+      });
+    }
+    return result;
+  });
+}
+
 async function recordRequesterValidation(prisma, input) {
   return prisma.$transaction(async (tx) => {
     await lockEngineeringCase(tx, input);
@@ -485,6 +526,7 @@ module.exports = {
   updateTicket,
   escalateToEngineering,
   recordRequesterValidation,
+  updateSupportOperatorTicket,
   linkGitHubIssue,
   sendWhatsAppText,
 };
