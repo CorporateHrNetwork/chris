@@ -365,6 +365,21 @@ export default function SupportDesk() {
                 </div>
               ) : null}
 
+              {caseDetail?.whatsAppDeliveries?.length > 0 && (
+                <div style={operatorCard}>
+                  <h3 style={conversationTitle}>WhatsApp delivery history</h3>
+                  <ul>
+                    {caseDetail.whatsAppDeliveries.map((delivery) => (
+                      <li key={delivery.id}>
+                        <strong>{formatStatus(delivery.milestone)} ? {delivery.status}</strong>
+                        {delivery.updatedAt && <div style={muted}>{new Date(delivery.updatedAt).toLocaleString()}</div>}
+                        {delivery.providerErrorCode && <div style={muted}>WhatsApp error {delivery.providerErrorCode}</div>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div style={conversationHeader}>
                 <div><div style={eyebrow}>CASE CONVERSATION</div><h3 style={conversationTitle}>Client & Internal History</h3></div>
                 <span style={messageCount}>{activeMessages.length} message{activeMessages.length === 1 ? "" : "s"}</span>

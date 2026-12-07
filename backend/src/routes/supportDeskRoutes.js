@@ -18,6 +18,7 @@ const {
   linkGitHubIssue,
   sendWhatsAppText,
   recordWhatsAppDeliveryReceipt,
+  getWhatsAppDeliveryHistory,
 } = require("../services/supportDeskService");
 
 const router = express.Router();
@@ -339,8 +340,12 @@ router.get("/internal/tickets/:ticketNumber", requireAuth, requirePermission("su
   if (!organizationId) return res.status(400).json({ status: "error", message: "Client organization is required." });
   const ticket = await getTicket(prisma, { organizationId, ticketNumber: req.params.ticketNumber });
   if (!ticket) return res.status(404).json({ status: "error", message: "Support ticket not found." });
-  const messages = await getMessages(prisma, { organizationId, ticketNumber: req.params.ticketNumber });
-  return res.json({ status: "success", data: { ticket, messages } });
+  const scope = { organizationId, ticketNumber: req.params.ticketNumber };
+  const [messages, whatsAppDeliveries] = await Promise.all([
+    getMessages(prisma, scope),
+    ticket.channel === "WHATSAPP" ? getWhatsAppDeliveryHistory(prisma, scope) : [],
+  ]);
+  return res.json({ status: "success", data: { ticket, messages, whatsAppDeliveries } });
 });
 
 router.patch("/internal/tickets/:ticketNumber", requireAuth, requirePermission("support.internal.manage"), async (req, res) => {

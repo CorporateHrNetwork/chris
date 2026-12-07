@@ -565,6 +565,52 @@ async function escalateToEngineering(prisma, input) {
   return linkGitHubIssue(prisma, { ...input, issueNumber: issue.number });
 }
 
+const WHATSAPP_DELIVERY_PROGRESS = [
+  ["SUPPORT_OUTBOUND_READ", "Read"],
+  ["SUPPORT_OUTBOUND_DELIVERED", "Delivered"],
+  ["SUPPORT_OUTBOUND_FAILED", "Delivery failed"],
+  ["SUPPORT_OUTBOUND_SENT", "Sent"],
+  ["SUPPORT_OUTBOUND_PROVIDER_ACCEPTED", "Accepted by WhatsApp"],
+  ["SUPPORT_OUTBOUND_PROVIDER_REJECTED", "Rejected by WhatsApp"],
+  ["SUPPORT_OUTBOUND_UNCERTAIN", "Needs review"],
+  ["SUPPORT_OUTBOUND_BLOCKED", "Blocked"],
+  ["SUPPORT_OUTBOUND_CLAIMED", "Sending"],
+];
+
+async function getWhatsAppDeliveryHistory(prisma, { organizationId, ticketNumber }) {
+  const queued = await prisma.organizationAudit.findMany({
+    where: { organizationId, entityId: ticketNumber, entityType: "SupportOutbound", action: "SUPPORT_OUTBOUND_QUEUED" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, createdAt: true, newValue: true },
+    take: 50,
+  });
+  if (!queued.length) return [];
+  const events = await prisma.organizationAudit.findMany({
+    where: { organizationId, entityType: "SupportOutboundDelivery", entityId: { in: queued.map(({ id }) => id) } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { entityId: true, action: true, createdAt: true, newValue: true },
+  });
+  const byDelivery = new Map();
+  for (const event of events) {
+    if (!byDelivery.has(event.entityId)) byDelivery.set(event.entityId, new Map());
+    const actions = byDelivery.get(event.entityId);
+    if (!actions.has(event.action)) actions.set(event.action, event);
+  }
+
+  return queued.map((item) => {
+    const actions = byDelivery.get(item.id);
+    const [action, status] = WHATSAPP_DELIVERY_PROGRESS.find(([key]) => actions?.has(key)) || [null, "Queued"];
+    const event = actions?.get(action);
+    return {
+      id: item.id,
+      milestone: item.newValue?.milestone,
+      status,
+      updatedAt: event?.createdAt || item.createdAt,
+      providerErrorCode: event?.newValue?.providerErrorCode,
+    };
+  });
+}
+
 async function recordWhatsAppDeliveryReceipt(prisma, receipt) {
   const action = {
     sent: "SUPPORT_OUTBOUND_SENT",
@@ -758,4 +804,5 @@ module.exports = {
   createSupportWhatsAppScheduler,
   deliverQueuedWhatsAppUpdates,
   recordWhatsAppDeliveryReceipt,
+  getWhatsAppDeliveryHistory,
 };
