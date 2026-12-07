@@ -17,6 +17,7 @@ const {
   updateSupportOperatorTicket,
   linkGitHubIssue,
   sendWhatsAppText,
+  recordWhatsAppDeliveryReceipt,
 } = require("../services/supportDeskService");
 
 const router = express.Router();
@@ -100,6 +101,17 @@ router.get("/whatsapp/webhook", (req, res) => {
 router.post("/whatsapp/webhook", async (req, res) => {
   try {
     if (!verifyWhatsAppSignature(req)) return res.sendStatus(401);
+    if (process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+      for (const entry of req.body?.entry || []) {
+        for (const change of entry.changes || []) {
+          const value = change.value;
+          if (value?.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
+          for (const receipt of value.statuses || []) {
+            await recordWhatsAppDeliveryReceipt(prisma, receipt);
+          }
+        }
+      }
+    }
     const inbound = extractWhatsAppMessage(req.body);
     if (!inbound || !inbound.text) return res.sendStatus(200);
 

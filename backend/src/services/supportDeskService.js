@@ -565,6 +565,54 @@ async function escalateToEngineering(prisma, input) {
   return linkGitHubIssue(prisma, { ...input, issueNumber: issue.number });
 }
 
+async function recordWhatsAppDeliveryReceipt(prisma, receipt) {
+  const action = {
+    sent: "SUPPORT_OUTBOUND_SENT",
+    delivered: "SUPPORT_OUTBOUND_DELIVERED",
+    read: "SUPPORT_OUTBOUND_READ",
+    failed: "SUPPORT_OUTBOUND_FAILED",
+  }[receipt?.status];
+  if (typeof action !== "string" || !receipt.id || !receipt.recipient_id ||
+      !process.env.SUPPORT_PILOT_ORGANIZATION_SLUG) return false;
+  const organization = await prisma.organization.findFirst({
+    where: { slug: process.env.SUPPORT_PILOT_ORGANIZATION_SLUG, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!organization) return false;
+  const organizationId = organization.id;
+  const accepted = await prisma.organizationAudit.findFirst({
+    where: {
+      organizationId,
+      entityType: "SupportOutboundDelivery",
+      action: "SUPPORT_OUTBOUND_PROVIDER_ACCEPTED",
+      newValue: { path: ["providerMessageId"], equals: receipt.id },
+    },
+  });
+  if (!accepted) return false;
+  const queued = await prisma.organizationAudit.findFirst({
+    where: { id: accepted.entityId, organizationId, entityType: "SupportOutbound", action: "SUPPORT_OUTBOUND_QUEUED" },
+  });
+  if (queued?.newValue?.destination !== receipt.recipient_id) return false;
+
+  return prisma.$transaction(async (tx) => {
+    await lockEngineeringCase(tx, { organizationId, ticketNumber: queued.entityId });
+    const delivery = { organizationId, entityType: "SupportOutboundDelivery", entityId: queued.id, action };
+    if (await tx.organizationAudit.findFirst({ where: delivery, select: { id: true } })) return false;
+    const errorCode = Number(receipt.errors?.[0]?.code);
+    await audit(tx, {
+      ...delivery,
+      newValue: {
+        ticketNumber: queued.entityId,
+        providerMessageId: receipt.id,
+        ...(typeof receipt.timestamp === "string" && /^\d{1,12}$/.test(receipt.timestamp)
+          ? { providerTimestamp: receipt.timestamp } : {}),
+        ...(Number.isSafeInteger(errorCode) && errorCode > 0 ? { providerErrorCode: errorCode } : {}),
+      },
+    });
+    return true;
+  });
+}
+
 async function deliverQueuedWhatsAppUpdates(prisma) {
   if (process.env.SUPPORT_WHATSAPP_DELIVERY_ENABLED !== "true" ||
       !process.env.WHATSAPP_ACCESS_TOKEN || !process.env.WHATSAPP_PHONE_NUMBER_ID ||
@@ -709,4 +757,5 @@ module.exports = {
   sendWhatsAppText,
   createSupportWhatsAppScheduler,
   deliverQueuedWhatsAppUpdates,
+  recordWhatsAppDeliveryReceipt,
 };
