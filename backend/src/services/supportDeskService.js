@@ -145,7 +145,7 @@ async function getMessages(prisma, { organizationId, ticketNumber, clientVisible
     .filter((message) => !clientVisibleOnly || message.visibility !== "INTERNAL");
 }
 
-async function createTicket(prisma, input) {
+async function createTicket(prisma, input, { verifiedWhatsAppOrigin = false } = {}) {
   const organization = input.organization || await prisma.organization.findUnique({ where: { id: input.organizationId } });
   if (!organization) throw new Error("SUPPORT_ORGANIZATION_NOT_FOUND");
 
@@ -190,6 +190,7 @@ async function createTicket(prisma, input) {
     ...(suggestedRoute ? { suggestedRoute } : {}),
     status: triage.status,
     sourceMessageId: normalize(input.sourceMessageId) || null,
+    ...(verifiedWhatsAppOrigin ? { verifiedWhatsAppOrigin: true } : {}),
     assignedEngineer: null,
     githubIssueNumber: null,
     githubIssueUrl: null,
@@ -292,20 +293,46 @@ async function updateTicket(prisma, input) {
 
 const PORTAL_PROGRESS_STATUSES = new Set(["ASSIGNED", "IN_PROGRESS", "FIX_READY", "DEPLOYED", "CLIENT_VALIDATION"]);
 
+function isOriginatingWhatsAppCase(ticket) {
+  const pilotTenant = process.env.SUPPORT_PILOT_ORGANIZATION_SLUG;
+  return Boolean(pilotTenant && ticket.organizationSlug === pilotTenant &&
+    ticket.channel === "WHATSAPP" && ticket.verifiedWhatsAppOrigin === true && ticket.sourceMessageId &&
+    /^\d{8,15}$/.test(ticket.contactPhone || ""));
+}
+
+async function queueWhatsAppSupportUpdate(prisma, input, ticket, body, milestone) {
+  await audit(prisma, {
+    organizationId: input.organizationId,
+    actorUserId: input.actorUserId,
+    entityType: "SupportOutbound",
+    entityId: input.ticketNumber,
+    action: "SUPPORT_OUTBOUND_QUEUED",
+    newValue: {
+      channel: "WHATSAPP",
+      destination: ticket.contactPhone,
+      originatingMessageId: ticket.sourceMessageId,
+      milestone,
+      body,
+    },
+    reason: "Resolution Agent WhatsApp delivery",
+  });
+}
+
 async function updateSupportOperatorTicket(prisma, input) {
   return prisma.$transaction(async (tx) => {
     await lockEngineeringCase(tx, input);
     const current = await getTicket(tx, input);
     if (!current) throw new Error("SUPPORT_TICKET_NOT_FOUND");
     const patch = { ...input.patch };
-    for (const field of ["channel", "requesterUserId", "clientValidatedAt", "closedAt"]) delete patch[field];
+    for (const field of ["channel", "requesterUserId", "clientValidatedAt", "closedAt", "sourceMessageId", "contactPhone", "organizationSlug", "organizationName", "verifiedWhatsAppOrigin"]) delete patch[field];
     const portalCase = current.channel === "CHRIS_CLIENT_PORTAL";
+    const whatsappCase = isOriginatingWhatsAppCase(current);
     if (portalCase && ["RESOLVED", "CLOSED"].includes(patch.status) && current.status !== patch.status) {
       throw new Error("SUPPORT_REQUESTER_CONFIRMATION_REQUIRED");
     }
     if (patch.status === current.status) delete patch.status;
 
-    const publish = portalCase && PORTAL_PROGRESS_STATUSES.has(patch.status);
+    const publish = (portalCase || whatsappCase) && PORTAL_PROGRESS_STATUSES.has(patch.status);
     const summary = normalize(patch.resolutionSummary ?? current.resolutionSummary);
     if (publish && patch.status === "CLIENT_VALIDATION" && !summary) {
       throw new Error("SUPPORT_RESOLUTION_SUMMARY_REQUIRED");
@@ -317,6 +344,10 @@ async function updateSupportOperatorTicket(prisma, input) {
       const body = patch.status === "CLIENT_VALIDATION"
         ? `Resolution summary: ${summary}\n\nPlease verify the affected workflow and confirm the resolution in this case.`
         : result.clientResponse;
+      if (whatsappCase) {
+        await queueWhatsAppSupportUpdate(tx, input, current, body, patch.status);
+        return result;
+      }
       await addMessage(tx, {
         ...input,
         actorUserId: null,

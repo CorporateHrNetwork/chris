@@ -115,7 +115,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
       contactPhone: inbound.from,
       description: inbound.text,
       sourceMessageId: inbound.sourceMessageId,
-    });
+    }, { verifiedWhatsAppOrigin: Boolean(process.env.WHATSAPP_APP_SECRET) });
 
     sendWhatsAppText({ to: inbound.from, body: `${result.clientResponse}\n\nCase: ${result.ticket.ticketNumber}` })
       .catch((error) => console.error("CHRiS Support Desk WhatsApp reply error:", error));
@@ -163,6 +163,7 @@ router.post("/client/tickets", requireAuth, async (req, res) => {
   try {
     const result = await createTicket(prisma, {
       ...req.body,
+      organization: undefined,
       organizationId: req.auth.organizationId,
       actorUserId: req.auth.userId,
       requesterUserId: req.auth.userId,
