@@ -58,6 +58,9 @@ const CLEARANCE_ITEMS = [
 
 const EMPTY_EXIT = {
   exitType: "RESIGNATION",
+  terminationReasonClass: "",
+  terminationAuthorityUserId: "",
+  disciplinaryCaseId: "",
   noticeDate: "",
   noticeStatus: "IN_PROGRESS",
   entitledNoticeDays: "",
@@ -149,7 +152,7 @@ function calculateNoticePreview({ noticeDate, lastWorkingDay, entitledNoticeDays
   const normalizedStatus = String(noticeStatus || "").toUpperCase();
   const waived = ["WAIVED", "NOT_REQUIRED"].includes(normalizedStatus);
 
-  if (!noticeDate || !lastWorkingDay) {
+  if (!lastWorkingDay) {
     return {
       requiredDays: required,
       daysGiven: null,
@@ -161,7 +164,7 @@ function calculateNoticePreview({ noticeDate, lastWorkingDay, entitledNoticeDays
 
   const start = new Date(noticeDate + "T00:00:00Z");
   const end = new Date(lastWorkingDay + "T00:00:00Z");
-  const valid = !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime());
+  const valid = Boolean(noticeDate) && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime());
   const daysGiven = valid && end > start
     ? Math.floor((end.getTime() - start.getTime()) / 86400000)
     : 0;
@@ -195,7 +198,7 @@ export default function EmployeeExits() {
   const settlementExitId = searchParams.get("settlement");
   const exitSection = searchParams.get("section") === "settlements" ? "settlements" : "register";
 
-  const { hasPermission } = useAuthorization();
+  const { hasPermission, profile } = useAuthorization();
   const canUpdate = hasPermission("employees.update");
   const canManagePayroll = hasPermission("payroll.manage");
 
@@ -207,6 +210,7 @@ export default function EmployeeExits() {
   const [designations, setDesignations] = useState([]);
   const [locations, setLocations] = useState([]);
   const [exitForm, setExitForm] = useState(EMPTY_EXIT);
+  const [terminationOptions, setTerminationOptions] = useState(null);
   const noticePreview = useMemo(
     () => calculateNoticePreview(exitForm),
     [
@@ -395,6 +399,22 @@ export default function EmployeeExits() {
 
   const selectedEmployee = selectedEmployeeRecord;
 
+  const terminationEmployeeId = exitForm.exitType === "TERMINATION" ? selectedEmployee?.id : null;
+  useEffect(() => {
+    if (!canUpdate || !terminationEmployeeId) return;
+    let current = true;
+    apiRequest("/api/exits/termination-options/" + encodeURIComponent(terminationEmployeeId))
+      .then((result) => {
+        if (current) setTerminationOptions({ employeeId: terminationEmployeeId, ...result.data });
+      })
+      .catch((error) => {
+        if (current) setTerminationOptions({ employeeId: terminationEmployeeId, error: error.message });
+      });
+    return () => { current = false; };
+  }, [canUpdate, terminationEmployeeId]);
+  const currentTerminationOptions = terminationOptions?.employeeId === terminationEmployeeId ? terminationOptions : null;
+  const companyNotice = profile?.organization?.slug === "zermatt-liquor-limited" && exitForm.exitType === "TERMINATION";
+
   const rehireEmployee = rehireEmployeeRecord;
 
   const activeExit = useMemo(
@@ -571,7 +591,11 @@ export default function EmployeeExits() {
   }, [rehireEmployee, departments, designations, locations]);
 
   function setExitField(name, value) {
-    setExitForm((current) => ({ ...current, [name]: value }));
+    setExitForm((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === "exitType" ? { terminationReasonClass: "", terminationAuthorityUserId: "", disciplinaryCaseId: "" } : {}),
+    }));
     if (name === "exitType") {
       setExitDocumentDraft((current) => ({
         ...current,
@@ -1148,7 +1172,7 @@ export default function EmployeeExits() {
                         lastWorkingDay={accountExit?.lastWorkingDay}
                         requiredDays={settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays}
                         daysGiven={settlementPreview?.hrInputs?.noticeDaysGiven ?? snapshot.hrInputs?.noticeDaysGiven}
-                        deficiencyDays={settlementPreview?.hrInputs?.noticeDeficiencyDays ?? snapshot.hrInputs?.noticeDeficiencyDays}
+                        deficiencyDays={(settlementPreview?.hrInputs?.noticeResponsibleParty ?? snapshot.hrInputs?.noticeResponsibleParty) === "COMPANY" ? 0 : (settlementPreview?.hrInputs?.noticeDeficiencyDays ?? snapshot.hrInputs?.noticeDeficiencyDays)}
                         excessDays={settlementPreview?.hrInputs?.noticeExcessDays ?? snapshot.hrInputs?.noticeExcessDays}
                         waived={settlementPreview?.hrInputs?.noticeDeductionWaived ?? snapshot.hrInputs?.noticeDeductionWaived}
                         deduction={accountDebits?.noticeDeduction}
@@ -1463,7 +1487,42 @@ export default function EmployeeExits() {
                       </select>
                     </Field>
 
-                    <Field label="Notice Date">
+                    {exitForm.exitType === "TERMINATION" && (
+                      <>
+                        {currentTerminationOptions?.error && <div style={full} role="alert">{currentTerminationOptions.error}</div>}
+                        <Field label="Termination Reason Class">
+                          <select required style={input} value={exitForm.terminationReasonClass} onChange={(e) => {
+                            setExitField("terminationReasonClass", e.target.value);
+                            setExitField("disciplinaryCaseId", "");
+                          }}>
+                            <option value="">{currentTerminationOptions ? "Select reason class" : "Loading reason classes..."}</option>
+                            {currentTerminationOptions?.reasonClasses?.map((reason) => (
+                              <option key={reason} value={reason}>{reason.toLowerCase().replaceAll("_", " ")}</option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label="Approving Authority">
+                          <select required style={input} value={exitForm.terminationAuthorityUserId} onChange={(e) => setExitField("terminationAuthorityUserId", e.target.value)}>
+                            <option value="">Select the person who approved this termination</option>
+                            {currentTerminationOptions?.authorities?.map((user) => (
+                              <option key={user.id} value={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email}</option>
+                            ))}
+                          </select>
+                        </Field>
+                        {["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) && (
+                          <Field label="Closed Disciplinary or Performance Case">
+                            <select required style={input} value={exitForm.disciplinaryCaseId} onChange={(e) => setExitField("disciplinaryCaseId", e.target.value)}>
+                              <option value="">{currentTerminationOptions?.cases?.length ? "Select linked case" : "No closed case available"}</option>
+                              {currentTerminationOptions?.cases?.map((item) => (
+                                <option key={item.id} value={item.id}>{item.caseNumber}</option>
+                              ))}
+                            </select>
+                          </Field>
+                        )}
+                      </>
+                    )}
+
+                    <Field label={companyNotice ? "Date Company Gave Notice (blank if none)" : "Notice Date"}>
                       <input type="date" value={exitForm.noticeDate} onChange={(e) => setExitField("noticeDate", e.target.value)} style={input} />
                     </Field>
 
@@ -1505,7 +1564,7 @@ export default function EmployeeExits() {
                               : noticePreview.daysGiven == null
                                 ? "Enter dates"
                                 : Number(noticePreview.deficiencyDays || 0) > 0
-                                  ? "Deficient Notice"
+                                  ? (companyNotice ? "Company owes notice pay" : "Employee notice shortfall")
                                   : "Notice Satisfied"}
                           </span>
                         </div>
@@ -1516,12 +1575,14 @@ export default function EmployeeExits() {
                           <div><span>Last Working Day</span><strong>{exitForm.lastWorkingDay ? dateText(exitForm.lastWorkingDay) : "—"}</strong></div>
                           <div><span>Entitled Notice</span><strong>{Number(exitForm.entitledNoticeDays || 0)} days</strong></div>
                           <div><span>Notice Days Given</span><strong>{noticePreview.daysGiven == null ? "—" : `${noticePreview.daysGiven} days`}</strong></div>
-                          <div><span>Deficiency</span><strong>{noticePreview.deficiencyDays == null ? "—" : `${noticePreview.deficiencyDays} days`}</strong></div>
+                          <div><span>{companyNotice ? "Days payable by company" : "Notice shortfall days"}</span><strong>{noticePreview.deficiencyDays == null ? "—" : `${noticePreview.deficiencyDays} days`}</strong></div>
                           <div><span>Excess</span><strong>{noticePreview.excessDays == null ? "—" : `${noticePreview.excessDays} days`}</strong></div>
                         </div>
 
                         <div style={noticePreviewHelp}>
-                          CHRiS calculates Notice Days Given from Notice Date to Last Working Day. The saved deficiency flows automatically into the Exit Settlement Account for monetary valuation.
+                          {companyNotice
+                            ? "Any unserved notice days are paid by the company as a credit in the Exit Entitlement Account. The employee notice deduction is zero."
+                            : "For resignations, serving the full required notice results in zero notice deduction."}
                         </div>
                       </section>
                     </div>
