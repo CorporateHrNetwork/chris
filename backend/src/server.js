@@ -28,6 +28,8 @@ const { createPayrollStageEmailScheduler } = require("./services/payrollStageEma
 const payrollStageEmailScheduler = createPayrollStageEmailScheduler({ prisma });
 const { createDisciplinaryTaskScheduler } = require("./services/disciplinaryTaskScheduler");
 const disciplinaryTaskScheduler = createDisciplinaryTaskScheduler({ prisma });
+const { createSupportWhatsAppScheduler } = require("./services/supportDeskService");
+const supportWhatsAppScheduler = createSupportWhatsAppScheduler({ prisma });
 const { commenceLeave } = require("./services/leaveService");
 const { createZermattLeaveCommencementScheduler } = require("./services/zermattLeaveCommencementScheduler");
 const leaveCommencementScheduler = createZermattLeaveCommencementScheduler({ prisma, commenceLeave });
@@ -49,6 +51,7 @@ const server = app.listen(PORT, async () => {
   leaveCommencementScheduler.start();
   payrollStageEmailScheduler.start();
   disciplinaryTaskScheduler.start();
+  supportWhatsAppScheduler.start();
   if (shouldAutoStartSnapshotScheduler()) {
     try {
       await snapshotScheduler.start();
