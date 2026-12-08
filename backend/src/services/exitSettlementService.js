@@ -401,6 +401,7 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
       },
     },
     notice: {
+      responsibleParty: exit.organization?.slug === ZERMATT_SLUG && exit.exitType === "TERMINATION" ? "COMPANY" : "EMPLOYEE",
       noticeDate: dateText(exit.noticeDate),
       lastWorkingDay: dateText(exit.lastWorkingDay),
       noticeStatus: exit.noticeStatus || null,
@@ -447,7 +448,6 @@ function calculate(input = {}) {
 }
 
 function calculateAccount(system, input) {
-  const noticePayDays = quantity(input.noticePayDays, "In Lieu of Notice Pay days");
   const noticePosition = resolveNoticePosition({
     noticeDate: system.notice?.noticeDate,
     lastWorkingDay: system.notice?.lastWorkingDay,
@@ -458,6 +458,8 @@ function calculateAccount(system, input) {
         : input.entitledNoticeDays,
   });
 
+  const companyNotice = system.notice?.responsibleParty === "COMPANY";
+  const noticePayDays = companyNotice ? noticePosition.noticeDeficiencyDays : quantity(input.noticePayDays, "In Lieu of Notice Pay days");
   const credits = {
     gratuityEosb: money(system.credits.gratuityEosb.amount),
     annualLeaveAllowance: money(system.credits.annualLeaveAllowance.amount),
@@ -473,7 +475,7 @@ function calculateAccount(system, input) {
   const debits = {
     loanBalance: money(system.debits.loanBalance.amount),
     salaryAdvance: money(system.debits.salaryAdvance.amount),
-    noticeDeduction: money(system.salary.dayRate * noticePosition.noticeDeficiencyDays),
+    noticeDeduction: companyNotice ? 0 : money(system.salary.dayRate * noticePosition.noticeDeficiencyDays),
     unreturnedUniform: money(input.unreturnedUniform),
     previousSalaryOverpaid: money(input.previousSalaryOverpaid),
   };
@@ -549,7 +551,7 @@ function buildCalculationNote(preview) {
   push(
     "In Lieu of Notice Pay",
     preview.credits.noticePay,
-    `Gross ÷ 26 × ${preview.hrInputs.noticePayDays} HR-entered notice pay day(s)`
+    `Gross ÷ 26 × ${preview.hrInputs.noticePayDays} payable notice day(s)`
   );
   push(
     "Previous Salary Short Paid",
@@ -601,6 +603,7 @@ async function getSettlementPreview({
   const exit = await prismaClient.employeeExitProcess.findFirst({
     where: { id: exitProcessId, organizationId },
     include: {
+      organization: { select: { slug: true } },
       employee: {
         include: {
           department: { select: { code: true, name: true } },
@@ -654,6 +657,7 @@ async function getSettlementPreview({
     hrInputs: {
       bonusGift: money(input.bonusGift),
       noticePayDays: account.noticePayDays,
+      noticeResponsibleParty: system.notice.responsibleParty,
       previousSalaryShortPaid: money(input.previousSalaryShortPaid),
       entitledNoticeDays: account.noticePosition.entitledNoticeDays,
       noticeDaysGiven: account.noticePosition.noticeDaysGiven,
@@ -780,8 +784,8 @@ async function calculateSettlement({
           amount: preview.credits.noticePay,
           days: preview.hrInputs.noticePayDays,
           dailyRate: preview.salary.dayRate,
-          formula: "Gross ÷ 26 × HR-entered notice days",
-          entryMode: "HR_DAYS_SYSTEM_VALUE",
+          formula: preview.hrInputs.noticeResponsibleParty === "COMPANY" ? "Daily rate x company notice shortfall days" : "Daily rate x HR-entered notice days",
+          entryMode: preview.hrInputs.noticeResponsibleParty === "COMPANY" ? "SYSTEM" : "HR_DAYS_SYSTEM_VALUE",
         },
         previousSalaryShortPaid: {
           label: "Previous Salary Short Paid",
