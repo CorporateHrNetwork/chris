@@ -71,10 +71,8 @@ test("ZERMATT R1 reporting and security release gate", () => {
   assert.match(app, /cors\(corsOptionsDelegate\)/);
   assert.doesNotMatch(app, /app\.use\(cors\(\)\)/);
 
-  assert.match(
-    auth,
-    /process\.env\.NODE_ENV[\s\S]{0,120}!==[\s\S]{0,40}"production"[\s\S]{0,220}resetToken:\s*rawToken/
-  );
+  assert.match(auth, /const productionMode = process\.env\.NODE_ENV === "production";/);
+  assert.match(auth, /if \(!productionMode\) \{\s*responseBody\.data = \{ resetToken: rawToken, expiresAt \};\s*\} else \{/);
 
   assert.match(api, /import\.meta\.env\.VITE_API_BASE_URL/);
   assert.match(login, /API_BASE_URL/);
