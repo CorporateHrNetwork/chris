@@ -1581,7 +1581,7 @@ export default function EmployeeExits() {
 
                         <div style={noticePreviewHelp}>
                           {companyNotice
-                            ? "Any unserved notice days are paid by the company as a credit in the Exit Entitlement Account. The employee notice deduction is zero."
+                            ? "The saved deficiency flows automatically into the Exit Settlement Account as notice pay owed by the company. The employee notice deduction is zero."
                             : "For resignations, serving the full required notice results in zero notice deduction."}
                         </div>
                       </section>
