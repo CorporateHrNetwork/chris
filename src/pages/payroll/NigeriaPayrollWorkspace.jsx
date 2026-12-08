@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import useAPIResource from "../../hooks/useAPIResource";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../../services/api";
 
@@ -14,26 +15,6 @@ const money = (value, currency = "NGN") => {
     return `${currency || "NGN"} ${amount.toLocaleString()}`;
   }
 };
-
-function useLoad(path, initial = []) {
-  const [data, setData] = useState(initial);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const response = await apiRequest(path);
-      setData(response?.data ?? initial);
-    } catch (err) {
-      setError(err.message || "Unable to load data.");
-    } finally {
-      setLoading(false);
-    }
-  }, [path]);
-  useEffect(() => { load(); }, [load]);
-  return { data, loading, error, setError, load };
-}
 
 export default function NigeriaPayrollWorkspace({ mode }) {
   const navigate = useNavigate();
@@ -58,7 +39,7 @@ export default function NigeriaPayrollWorkspace({ mode }) {
 
 function StatutoryWorkspace() {
   const navigate = useNavigate();
-  const { data, loading, error } = useLoad("/api/payroll/compliance-policy", {});
+  const { data, loading, error } = useAPIResource("/api/payroll/compliance-policy", {});
   const policy = data?.policy;
   if (loading) return <Panel title="Nigeria Payroll Policy"><div style={loadingStyle}>Loading policy…</div></Panel>;
   if (error) return <Feedback error={error} />;
@@ -123,7 +104,7 @@ function StatutoryWorkspace() {
 
 function RentReliefWorkspace() {
   const year = new Date().getFullYear();
-  const { data: rows, loading, error, setError, load } = useLoad(`/api/payroll/tax-reliefs?taxYear=${year}`);
+  const { data: rows, loading, error, setError, load } = useAPIResource(`/api/payroll/tax-reliefs?taxYear=${year}`);
   const [form, setForm] = useState({ employeeNumber: "", taxYear: String(Math.max(2026, year)), annualRentPaid: "", evidenceReference: "", notes: "" });
   const [busy, setBusy] = useState("");
 
@@ -178,9 +159,9 @@ function RentReliefWorkspace() {
 }
 
 function ExecuteNigeriaWorkspace() {
-  const { data: periods, error: periodsError } = useLoad("/api/payroll/periods");
-  const { data: runs, loading, error, setError, load } = useLoad("/api/payroll/runs");
-  const { data: policyData } = useLoad("/api/payroll/compliance-policy", {});
+  const { data: periods, error: periodsError } = useAPIResource("/api/payroll/periods");
+  const { data: runs, loading, error, setError, load } = useAPIResource("/api/payroll/runs");
+  const { data: policyData } = useAPIResource("/api/payroll/compliance-policy", {});
   const [periodId, setPeriodId] = useState("");
   const [lines, setLines] = useState([]);
   const [busy, setBusy] = useState("");
@@ -233,13 +214,13 @@ function ExecuteNigeriaWorkspace() {
 }
 
 function NigeriaRunLines({ rows }) {
-  const componentKeys = (items, prefix) => [...new Set((items || [])
+  const componentKeys = (items) => [...new Set((items || [])
     .map((item) => String(item?.name || item?.code || "").trim())
     .filter(Boolean))];
   const allowances = (rows || []).flatMap((row) => row.details?.allowanceItems || row.details?.customAllowances || []);
   const deductions = (rows || []).flatMap((row) => row.details?.deductionItems || row.details?.customDeductions || []);
-  const allowanceNames = componentKeys(allowances, "ALW");
-  const deductionNames = componentKeys(deductions, "DED");
+  const allowanceNames = componentKeys(allowances);
+  const deductionNames = componentKeys(deductions);
   const columns = [
     "Employee", "Days", "Basic", "Housing", "Transport", "Meal", "Medical", "Utility",
     "Leave Allowance", ...allowanceNames.map((name) => `Allowance: ${name}`),

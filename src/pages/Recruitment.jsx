@@ -58,15 +58,12 @@ function Recruitment() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [summaryResult, requisitionResult, optionResult] = await Promise.all([
+  const fetchData = useCallback(() => Promise.all([
         apiRequest("/api/recruitment/summary"),
         apiRequest("/api/recruitment/requisitions"),
         apiRequest("/api/recruitment/options"),
-      ]);
+  ])
+    .then(([summaryResult, requisitionResult, optionResult]) => {
       const nextOptions = optionResult?.data || {};
       setSummary(summaryResult?.data || null);
       setRequisitions(requisitionResult?.data || []);
@@ -82,15 +79,20 @@ function Recruitment() {
           current.locationId ||
           (nextOptions.locations?.length === 1 ? nextOptions.locations[0].id : ""),
       }));
-    } catch (err) {
+    })
+    .catch((err) => {
       setError(err?.message || "Unable to load Recruitment.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
-    load();
+    fetchData();
     const handleLocationChange = () => {
       setEditingId(null);
       setForm(EMPTY_FORM);
@@ -98,7 +100,7 @@ function Recruitment() {
     };
     window.addEventListener("chris:location-context-changed", handleLocationChange);
     return () => window.removeEventListener("chris:location-context-changed", handleLocationChange);
-  }, [load]);
+  }, [fetchData, load]);
 
   const latestActivity = useMemo(
     () =>

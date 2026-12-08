@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 
@@ -21,18 +21,15 @@ function ShiftManagement() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    try {
-      const result = await apiRequest("/api/attendance/shifts");
-      setShifts(result.data || []);
-    } catch (err) {
-      setError(err.message || "Unable to load shifts.");
-    }
-  }
+  const load = useCallback(() => apiRequest("/api/attendance/shifts").then((result) => {
+    setShifts(result.data || []);
+  }).catch((err) => {
+    setError(err.message || "Unable to load shifts.");
+  }), []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     if (!message) return undefined;

@@ -62,7 +62,7 @@ async function sendViaResend({ to, subject, replyTo, type, lead, message }) {
     }),
   });
 
-  let responseBody = null;
+  let responseBody;
   try {
     responseBody = await response.json();
   } catch {

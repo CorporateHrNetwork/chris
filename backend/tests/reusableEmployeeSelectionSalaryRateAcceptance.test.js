@@ -33,7 +33,7 @@ test("Payroll employee selection is searchable and salary rates auto-populate cu
   assert.ok(salaryRates.includes("Effective From above is intentionally the effective date of the new decision"), "Existing salary start date must not silently become the new salary effective date.");
 
   for (const code of ["NGN", "USD", "EUR", "GBP"]) {
-    assert.ok(currencies.includes(`[\"${code}\"`), `currency option missing: ${code}`);
+    assert.ok(currencies.includes(`["${code}"`), `currency option missing: ${code}`);
   }
 
   for (const source of [salaryRates, components, rentRelief, salaryAdvances, loans]) {

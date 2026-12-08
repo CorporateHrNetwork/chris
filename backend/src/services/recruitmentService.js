@@ -139,9 +139,6 @@ async function nextRequisitionNumber(prismaClient, organizationId) {
   return `REQ-${year}-${String(sequence).padStart(4, "0")}`;
 }
 
-function locationClause(scopeLocationId, startIndex = 2) {
-  return scopeLocationId ? ` AND r."locationId"=$${startIndex}` : "";
-}
 
 async function listRequisitions({ organizationId, scopeLocationId = null, status = null, prismaClient = prisma }) {
   const params = [organizationId];

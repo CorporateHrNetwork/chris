@@ -53,15 +53,8 @@ function Employees({
   const canExportEmployees =
     hasPermission("employees.update");
 
-  const loadEmployeeSummary = useCallback(
-    async () => {
-      try {
-        setSummaryLoading(true);
-        setSummaryError("");
-
-        const result = await apiRequest(
-          "/api/employees"
-        );
+  const fetchLoadEmployeeSummary = useCallback(() => apiRequest("/api/employees")
+    .then((result) => {
 
         const employees = result.data || [];
 
@@ -88,7 +81,8 @@ function Employees({
             (employee) => !employee.gender || employee.gender === "UNSPECIFIED"
           ).length,
         });
-      } catch (error) {
+          })
+    .catch((error) => {
         console.error(
           "Employee summary error:",
           error
@@ -98,16 +92,18 @@ function Employees({
           error.message ||
             "Unable to load employee summary."
         );
-      } finally {
-        setSummaryLoading(false);
-      }
-    },
-    []
-  );
+          })
+    .finally(() => setSummaryLoading(false)), []);
+
+  const loadEmployeeSummary = useCallback(() => {
+    setSummaryLoading(true);
+    setSummaryError("");
+    return fetchLoadEmployeeSummary();
+  }, [fetchLoadEmployeeSummary]);
 
   useEffect(() => {
-    loadEmployeeSummary();
-  }, [loadEmployeeSummary]);
+    fetchLoadEmployeeSummary();
+  }, [fetchLoadEmployeeSummary]);
 
   useEffect(() => {
     if (!createdEmployee) return undefined;

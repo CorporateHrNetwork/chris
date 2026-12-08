@@ -10,7 +10,7 @@ const wizard = read("src/pages/QuickAddEmployeeWizard.jsx");
 const styles = read("src/pages/QuickAddEmployeeWizard.css");
 const service = read("backend/src/services/employeeCreationService.js");
 
-assert.match(entry, /mode === "quick"[\s\S]*<QuickAddEmployeeWizard/);
+assert.match(entry, /return <FullOnboardingWizard\s*\/>/);
 for (const step of [
   "Personal Information",
   "Employment Information",

@@ -1,8 +1,20 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const url=process.env.CHRIS_MIDMONTH_TEST_DATABASE_URL;
+const {requireLoopbackTestDatabase}=require("./fictionalPostgresGuard.cjs");
 test('isolated PostgreSQL: activation, automatic salary allocation, approval, reconciliation and tenant isolation',{skip:!url},async()=>{
+ requireLoopbackTestDatabase(url,"chris_midmonth_test");
  // This test is destructive ONLY in its explicitly named disposable database.
- const {Pool}=require('pg');const pool=new Pool({connectionString:url});
+ const {Pool,types}=require('pg');
+ // Match Prisma's calendar-date semantics. The default pg DATE parser
+ // constructs local midnight, which becomes the previous UTC day in WAT.
+ const pool=new Pool({connectionString:url,types:{
+  getTypeParser(oid,format){
+   if(oid===types.builtins.DATE && format!=='binary'){
+    return value=>new Date(value+'T00:00:00.000Z');
+   }
+   return types.getTypeParser(oid,format);
+  },
+ }});
  const identity=(await pool.query('select current_database() as name')).rows[0].name;
  assert.equal(identity,'chris_midmonth_test','Refuse to run fixtures against any other database');
  await pool.query(`DROP SCHEMA public CASCADE;CREATE SCHEMA public;

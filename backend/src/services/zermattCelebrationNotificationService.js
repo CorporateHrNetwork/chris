@@ -54,12 +54,12 @@ function deliveryConfiguration(env = process.env) {
     ? `${BRAND} <${mailbox}>` : null;
   const webhook = text(env.CELEBRATION_SMS_WEBHOOK_URL || env.PHONE_NOTIFICATION_WEBHOOK_URL);
   let smsConfigured = false;
-  try { smsConfigured = new URL(webhook).protocol === "https:"; } catch {}
+  try { smsConfigured = new URL(webhook).protocol === "https:"; } catch { /* An invalid URL leaves this provider unconfigured. */ }
     let termiiConfigured = false;
   try {
     const base = new URL(text(env.TERMII_BASE_URL));
     termiiConfigured = base.protocol === "https:" && base.hostname.endsWith(".termii.com") && !base.username && !base.password && Boolean(text(env.TERMII_API_KEY)) && /^[A-Za-z0-9 ]{3,11}$/.test(text(env.TERMII_SENDER_ID));
-  } catch {}
+  } catch { /* An invalid URL leaves this provider unconfigured. */ }
   return { from, webhook, emailConfigured: Boolean(text(env.RESEND_API_KEY) && from), smsConfigured: smsConfigured || termiiConfigured, smsProvider: smsConfigured ? "WEBHOOK" : termiiConfigured ? "TERMII" : null };
 }
 
@@ -185,8 +185,7 @@ async function sendEmail({ celebration, deliveryKey, env = process.env, fetchImp
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": deliveryKey },
     body: JSON.stringify({ from, to: [celebration.email], subject: celebration.title, html: emailHtml(celebration), text: celebration.message }),
   });
-  let body = null;
-  try { body = await response.json(); } catch {}
+  const body = await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(`EMAIL_PROVIDER_HTTP_${response.status}`);
     error.safeToRetry = response.status === 429 || (response.status >= 400 && response.status < 500 && response.status !== 408);
@@ -209,8 +208,7 @@ async function sendPhone({ organizationId, celebration, deliveryKey, env = proce
       body: JSON.stringify({ to: phone.slice(1), from: text(env.TERMII_SENDER_ID), sms: celebration.message,
         type: "plain", channel: "generic", api_key: text(env.TERMII_API_KEY) }),
     });
-    let body = null;
-    try { body = await response.json(); } catch {}
+    const body = await response.json().catch(() => null);
     if (!response.ok) {
       const error = new Error(`SMS_PROVIDER_HTTP_${response.status}`);
       error.safeToRetry = response.status === 429 || (response.status >= 400 && response.status < 500 && response.status !== 408);
@@ -229,8 +227,7 @@ async function sendPhone({ organizationId, celebration, deliveryKey, env = proce
       phone, sender: "Zermatt Liquor Limited", poweredBy: "CHRiS", idempotencyKey: deliveryKey, celebrationType: celebration.type, title: celebration.title, message: celebration.message,
     }),
   });
-  let body = null;
-  try { body = await response.json(); } catch {}
+  const body = await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(`SMS_PROVIDER_HTTP_${response.status}`);
     error.safeToRetry = response.status === 429 || (response.status >= 400 && response.status < 500 && response.status !== 408);

@@ -28,15 +28,16 @@ export default function DocumentsWorkspace() {
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setError("");
-      const response = await apiRequest("/api/documents/overview");
-      setData(response?.data || null);
-    } catch (err) { setError(err.message || "Unable to load Documents."); }
-  }, []);
+  const fetchDocuments = useCallback(() => apiRequest("/api/documents/overview")
+    .then((response) => setData(response?.data || null))
+    .catch((err) => setError(err.message || "Unable to load Documents.")), []);
 
-  useEffect(() => { load(); }, [load]);
+  const load = () => {
+    setError("");
+    return fetchDocuments();
+  };
+
+  useEffect(() => { fetchDocuments(); }, [fetchDocuments]);
 
   const selectTab = useCallback((nextTab) => {
     navigate(DOCUMENT_PATH_BY_TAB[nextTab] || "/documents");

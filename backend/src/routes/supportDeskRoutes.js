@@ -11,7 +11,14 @@ const {
   addMessage,
   updateTicket,
   escalateToEngineering,
+  recordRequesterValidation,
+  parseWhatsAppValidationReply,
+  recordWhatsAppValidation,
+  updateSupportOperatorTicket,
+  linkGitHubIssue,
   sendWhatsAppText,
+  recordWhatsAppDeliveryReceipt,
+  getWhatsAppDeliveryHistory,
 } = require("../services/supportDeskService");
 
 const router = express.Router();
@@ -44,6 +51,7 @@ function extractWhatsAppMessage(body) {
     from: message.from,
     contactName: contact?.profile?.name || null,
     type: message.type,
+    timestamp: message.timestamp,
     text,
   };
 }
@@ -94,6 +102,17 @@ router.get("/whatsapp/webhook", (req, res) => {
 router.post("/whatsapp/webhook", async (req, res) => {
   try {
     if (!verifyWhatsAppSignature(req)) return res.sendStatus(401);
+    if (process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+      for (const entry of req.body?.entry || []) {
+        for (const change of entry.changes || []) {
+          const value = change.value;
+          if (value?.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
+          for (const receipt of value.statuses || []) {
+            await recordWhatsAppDeliveryReceipt(prisma, receipt);
+          }
+        }
+      }
+    }
     const inbound = extractWhatsAppMessage(req.body);
     if (!inbound || !inbound.text) return res.sendStatus(200);
 
@@ -101,6 +120,21 @@ router.post("/whatsapp/webhook", async (req, res) => {
     const organization = await prisma.organization.findFirst({ where: { slug, status: "ACTIVE" } });
     if (!organization) {
       console.error("CHRiS Support Desk WhatsApp organization not found:", slug);
+      return res.sendStatus(200);
+    }
+
+    const validation = parseWhatsAppValidationReply(inbound.text);
+    if (validation) {
+      if (process.env.WHATSAPP_APP_SECRET) {
+        await recordWhatsAppValidation(prisma, {
+          ...validation,
+          organizationId: organization.id,
+          from: inbound.from,
+          sourceMessageId: inbound.sourceMessageId,
+          timestamp: inbound.timestamp,
+          body: inbound.text,
+        });
+      }
       return res.sendStatus(200);
     }
 
@@ -112,7 +146,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
       contactPhone: inbound.from,
       description: inbound.text,
       sourceMessageId: inbound.sourceMessageId,
-    });
+    }, { verifiedWhatsAppOrigin: Boolean(process.env.WHATSAPP_APP_SECRET) });
 
     sendWhatsAppText({ to: inbound.from, body: `${result.clientResponse}\n\nCase: ${result.ticket.ticketNumber}` })
       .catch((error) => console.error("CHRiS Support Desk WhatsApp reply error:", error));
@@ -160,6 +194,7 @@ router.post("/client/tickets", requireAuth, async (req, res) => {
   try {
     const result = await createTicket(prisma, {
       ...req.body,
+      organization: undefined,
       organizationId: req.auth.organizationId,
       actorUserId: req.auth.userId,
       requesterUserId: req.auth.userId,
@@ -198,26 +233,27 @@ router.post("/client/tickets/:ticketNumber/messages", requireAuth, requireReques
       visibility: "CLIENT",
     });
     return res.status(201).json({ status: "success" });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to add your message." });
   }
 });
 
 router.post("/client/tickets/:ticketNumber/validate", requireAuth, requireRequesterTicket, async (req, res) => {
   try {
-    if (req.supportTicket.status !== "CLIENT_VALIDATION") {
-      return res.status(409).json({ status: "error", message: "This case is not awaiting client validation." });
-    }
-    const result = await updateTicket(prisma, {
+    const result = await recordRequesterValidation(prisma, {
       organizationId: req.auth.organizationId,
       ticketNumber: req.params.ticketNumber,
       actorUserId: req.auth.userId,
-      patch: { status: "CLIENT_VALIDATION" },
-      reason: "Client confirmed resolution",
-      clientValidated: true,
+      accepted: req.body?.accepted !== false,
     });
     return res.json({ status: "success", data: result });
   } catch (error) {
+    if (error.message === "SUPPORT_CASE_NOT_AWAITING_VALIDATION") {
+      return res.status(409).json({ status: "error", message: "This case is not awaiting client validation." });
+    }
+    if (error.message === "SUPPORT_TICKET_NOT_FOUND") {
+      return res.status(404).json({ status: "error", message: "Support request not found." });
+    }
     return res.status(400).json({ status: "error", message: "Unable to validate this support request." });
   }
 });
@@ -235,7 +271,7 @@ router.post("/client/tickets/:ticketNumber/reopen", requireAuth, requireRequeste
       reason: String(req.body?.reason || "Client reopened the case").trim(),
     });
     return res.json({ status: "success", data: result });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to reopen this support request." });
   }
 });
@@ -304,15 +340,19 @@ router.get("/internal/tickets/:ticketNumber", requireAuth, requirePermission("su
   if (!organizationId) return res.status(400).json({ status: "error", message: "Client organization is required." });
   const ticket = await getTicket(prisma, { organizationId, ticketNumber: req.params.ticketNumber });
   if (!ticket) return res.status(404).json({ status: "error", message: "Support ticket not found." });
-  const messages = await getMessages(prisma, { organizationId, ticketNumber: req.params.ticketNumber });
-  return res.json({ status: "success", data: { ticket, messages } });
+  const scope = { organizationId, ticketNumber: req.params.ticketNumber };
+  const [messages, whatsAppDeliveries] = await Promise.all([
+    getMessages(prisma, scope),
+    ticket.channel === "WHATSAPP" ? getWhatsAppDeliveryHistory(prisma, scope) : [],
+  ]);
+  return res.json({ status: "success", data: { ticket, messages, whatsAppDeliveries } });
 });
 
 router.patch("/internal/tickets/:ticketNumber", requireAuth, requirePermission("support.internal.manage"), async (req, res) => {
   try {
     const organizationId = internalOrganizationId(req);
     if (!organizationId) return res.status(400).json({ status: "error", message: "Client organization is required." });
-    const result = await updateTicket(prisma, {
+    const result = await updateSupportOperatorTicket(prisma, {
       organizationId,
       ticketNumber: req.params.ticketNumber,
       actorUserId: req.auth.userId,
@@ -321,6 +361,12 @@ router.patch("/internal/tickets/:ticketNumber", requireAuth, requirePermission("
     });
     return res.json({ status: "success", data: result });
   } catch (error) {
+    if (error.message === "SUPPORT_RESOLUTION_SUMMARY_REQUIRED") {
+      return res.status(409).json({ status: "error", message: "Save a client-facing resolution summary before requesting confirmation." });
+    }
+    if (error.message === "SUPPORT_REQUESTER_CONFIRMATION_REQUIRED") {
+      return res.status(409).json({ status: "error", message: "Only requester confirmation can close this case." });
+    }
     return res.status(400).json({ status: "error", message: "Unable to update Support Desk ticket.", code: error.message });
   }
 });
@@ -342,7 +388,7 @@ router.post("/internal/tickets/:ticketNumber/messages", requireAuth, requirePerm
       visibility: req.body?.visibility === "INTERNAL" ? "INTERNAL" : "CLIENT",
     });
     return res.status(201).json({ status: "success" });
-  } catch (error) {
+  } catch  {
     return res.status(400).json({ status: "error", message: "Unable to record Support Desk message." });
   }
 });
@@ -360,6 +406,22 @@ router.post("/internal/tickets/:ticketNumber/escalate", requireAuth, requirePerm
   } catch (error) {
     console.error("Support Desk engineering escalation error:", error);
     return res.status(502).json({ status: "error", message: "Unable to complete engineering escalation.", code: error.message });
+  }
+});
+
+router.post("/internal/tickets/:ticketNumber/github-issues", requireAuth, requirePermission("support.engineering.escalate"), async (req, res) => {
+  try {
+    const organizationId = internalOrganizationId(req);
+    if (!organizationId) return res.status(400).json({ status: "error", message: "Client organization is required." });
+    const result = await linkGitHubIssue(prisma, {
+      organizationId,
+      ticketNumber: req.params.ticketNumber,
+      actorUserId: req.auth.userId,
+      issueNumber: req.body?.issueNumber,
+    });
+    return res.json({ status: "success", data: result });
+  } catch (error) {
+    return res.status(400).json({ status: "error", message: "Unable to link GitHub issue.", code: error.message });
   }
 });
 

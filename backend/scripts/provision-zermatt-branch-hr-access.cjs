@@ -307,7 +307,7 @@ async function applyProvisioning({ organization, actor, permissionByKey, existin
       const employee = target.employee;
       const normalizedEmail = employee.email.trim().toLowerCase();
       let user = employee.user;
-      let temporaryPassword = null;
+      let temporaryPassword;
 
       if (!user) {
         const emailCollision = await tx.user.findFirst({

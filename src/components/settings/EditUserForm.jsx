@@ -7,9 +7,7 @@ import {
   FaSave,
   FaTimes,
   FaUserShield,
-  FaBuilding,
   FaMapMarkerAlt,
-  FaEnvelope,
   FaIdBadge,
   FaEye,
   FaEyeSlash,
@@ -108,49 +106,49 @@ function EditUserForm({
   ============================================================
   */
 
-  useEffect(() => {
-    if (!user) {
-      return;
+  const [previousUser, setPreviousUser] = useState(null);
+  if (previousUser !== user) {
+    setPreviousUser(user);
+    if (user) {
+      setFirstName(
+        user.firstName || ""
+      );
+
+      setLastName(
+        user.lastName || ""
+      );
+
+      setEmail(
+        user.email || ""
+      );
+
+      setSelectedRoleIds(
+        (user.roles || []).map(
+          (role) => role.id
+        )
+      );
+
+      setLocationScope(
+        user.locationScope ||
+          "ALL_LOCATIONS"
+      );
+
+      setSelectedLocationIds(
+        (
+          user.assignedLocations ||
+          []
+        ).map(
+          (location) =>
+            location.id
+        )
+      );
+
+      setTemporaryPassword("");
+      setShowTemporaryPassword(false);
+      setPasswordMessage("");
+      setError("");
     }
-
-    setFirstName(
-      user.firstName || ""
-    );
-
-    setLastName(
-      user.lastName || ""
-    );
-
-    setEmail(
-      user.email || ""
-    );
-
-    setSelectedRoleIds(
-      (user.roles || []).map(
-        (role) => role.id
-      )
-    );
-
-    setLocationScope(
-      user.locationScope ||
-        "ALL_LOCATIONS"
-    );
-
-    setSelectedLocationIds(
-      (
-        user.assignedLocations ||
-        []
-      ).map(
-        (location) =>
-          location.id
-      )
-    );
-
-    setTemporaryPassword("");
-    setShowTemporaryPassword(false);
-    setPasswordMessage("");
-    setError("");
-  }, [user]);
+  }
 
   /*
   ============================================================

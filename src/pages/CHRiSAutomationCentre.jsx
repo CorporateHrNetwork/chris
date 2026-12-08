@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 
 const card = { background:"var(--chris-ui-panel-background, var(--chris-dashboard-surface,#fff))", border:"var(--chris-ui-panel-border, 1px solid var(--chris-dashboard-border,#ddd))", borderRadius:"var(--chris-ui-panel-radius, 14px)", padding:18 };
@@ -6,22 +6,19 @@ const button = { border:0, borderRadius:10, padding:"10px 14px", fontWeight:800,
 
 export default function CHRiSAutomationCentre({ mode="all" }) {
   const [employees,setEmployees]=useState([]); const [kpis,setKpis]=useState([]);
-  const [settings,setSettings]=useState(null); const [loading,setLoading]=useState(true); const [message,setMessage]=useState("");
+  const [settings,setSettings]=useState(null); const [message,setMessage]=useState("");
   const [selectedEmployee,setSelectedEmployee]=useState(""); const [generating,setGenerating]=useState(false);
 
-  const load=async()=>{
-    setLoading(true);
-    try{
-      const calls=[
-        apiRequest("/api/chris-automation/settings").catch(()=>null),
-        apiRequest("/api/chris-automation/performance/employees").catch(()=>({data:[]})),
-        apiRequest("/api/chris-automation/performance/kpis").catch(()=>({data:[]})),
-      ];
-      const [s,e,k]=await Promise.all(calls);
-      setSettings(s?.data||null); setEmployees(e?.data||[]); setKpis(k?.data||[]);
-    } finally { setLoading(false); }
-  };
-  useEffect(()=>{load()},[]);
+  const load = useCallback(() => Promise.all([
+    apiRequest("/api/chris-automation/settings").catch(() => null),
+    apiRequest("/api/chris-automation/performance/employees").catch(() => ({ data: [] })),
+    apiRequest("/api/chris-automation/performance/kpis").catch(() => ({ data: [] })),
+  ]).then(([settingsResult, employeeResult, kpiResult]) => {
+    setSettings(settingsResult?.data || null);
+    setEmployees(employeeResult?.data || []);
+    setKpis(kpiResult?.data || []);
+  }), []);
+  useEffect(() => { load(); }, [load]);
   const currentEmployee=useMemo(()=>employees.find(e=>e.id===selectedEmployee),[employees,selectedEmployee]);
 
   const generate=async()=>{

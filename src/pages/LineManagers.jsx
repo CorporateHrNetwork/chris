@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "../services/api";
 import useAuthorization from "../hooks/useAuthorization";
@@ -40,21 +40,16 @@ export default function LineManagers() {
   const [messageVersion, setMessageVersion] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  function showMessage(value) {
+  const showMessage = useCallback((value) => {
     setMessage(value || "");
     setMessageVersion((current) => current + 1);
-  }
+  }, []);
 
-  async function loadRecord(number = employeeNumber) {
-    if (!number) {
-      setManagerData(null);
-      setHierarchy(null);
-      return;
-    }
-    const [record, candidates] = await Promise.all([
-      apiRequest(`/api/line-managers/employees/${encodeURIComponent(number)}`),
-      apiRequest(`/api/line-managers/employees/${encodeURIComponent(number)}/candidates`),
-    ]);
+  const loadRecord = useCallback((number, signal) => Promise.all([
+    apiRequest(`/api/line-managers/employees/${encodeURIComponent(number)}`, { signal }),
+    apiRequest(`/api/line-managers/employees/${encodeURIComponent(number)}/candidates`, { signal }),
+  ]).then(([record, candidates]) => {
+    if (signal?.aborted) return;
     setManagerData(record);
     setHierarchy(candidates.data || null);
     const currentManager = record.current?.manager || null;
@@ -67,27 +62,43 @@ export default function LineManagers() {
       hierarchyOverride: false,
       hierarchyOverrideReason: "",
     });
+  }), []);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest("/api/line-managers/eligible")
+      .then((result) => { if (active) setEmployees(result.data || []); })
+      .catch((error) => { if (active) showMessage(error.message); });
+    return () => { active = false; };
+  }, [showMessage]);
+
+  const deepLinkedEmployee = requestedEmployeeNumber && employees.find(
+    (item) => String(item.employeeNumber || "").toUpperCase() === requestedEmployeeNumber
+  );
+  const [previousDeepLink, setPreviousDeepLink] = useState(null);
+  if (previousDeepLink !== deepLinkedEmployee) {
+    setPreviousDeepLink(deepLinkedEmployee);
+    if (deepLinkedEmployee) {
+      setEmployeeNumber(deepLinkedEmployee.employeeNumber);
+      setEmployeeSearch(employeeLabel(deepLinkedEmployee));
+    }
+  }
+
+  const [previousEmployeeNumber, setPreviousEmployeeNumber] = useState(employeeNumber);
+  if (previousEmployeeNumber !== employeeNumber) {
+    setPreviousEmployeeNumber(employeeNumber);
+    setManagerData(null);
+    setHierarchy(null);
   }
 
   useEffect(() => {
-    apiRequest("/api/line-managers/eligible")
-      .then((result) => setEmployees(result.data || []))
-      .catch((error) => showMessage(error.message));
-  }, []);
-
-  useEffect(() => {
-    if (!requestedEmployeeNumber || !employees.length) return;
-    const employee = employees.find(
-      (item) => String(item.employeeNumber || "").toUpperCase() === requestedEmployeeNumber
-    );
-    if (!employee || employeeNumber === employee.employeeNumber) return;
-    setEmployeeNumber(employee.employeeNumber);
-    setEmployeeSearch(employeeLabel(employee));
-  }, [employees, requestedEmployeeNumber, employeeNumber]);
-
-  useEffect(() => {
-    loadRecord(employeeNumber).catch((error) => showMessage(error.message));
-  }, [employeeNumber]);
+    if (!employeeNumber) return;
+    const controller = new AbortController();
+    loadRecord(employeeNumber, controller.signal).catch((error) => {
+      if (!controller.signal.aborted) showMessage(error.message);
+    });
+    return () => controller.abort();
+  }, [employeeNumber, loadRecord, showMessage]);
 
   useEffect(() => {
     if (!message) return undefined;
@@ -133,7 +144,7 @@ export default function LineManagers() {
         body: form,
       });
       showMessage(result.message);
-      await loadRecord();
+      await loadRecord(employeeNumber);
     } catch (error) {
       showMessage(error.message);
     } finally {
@@ -152,7 +163,7 @@ export default function LineManagers() {
         body: { effectiveTo: form.effectiveFrom, reason: form.reason, notes: form.notes },
       });
       showMessage(result.message);
-      await loadRecord();
+      await loadRecord(employeeNumber);
     } catch (error) {
       showMessage(error.message);
     } finally {

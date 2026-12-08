@@ -7,31 +7,33 @@ export default function YearEndBonus() {
   const { hasPermission } = useAuthorization();
   const [year, setYear] = useState(new Date().getFullYear());
   const [locationId, setLocationId] = useState(() => getActiveLocationId());
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [exportError, setExportError] = useState("");
+  const scope = JSON.stringify([year, scope]);
+  const current = result?.scope === scope ? result : null;
+  const data = current?.data;
+  const loading = !current;
+  const error = current?.error || exportError;
   const [search, setSearch] = useState("");
   const [exporting, setExporting] = useState(false);
   useEffect(() => {
-    const update = () => setLocationId(getActiveLocationId());
+    const update = () => { setExportError(""); setLocationId(getActiveLocationId()); };
     window.addEventListener("chris:location-context-changed", update);
     return () => window.removeEventListener("chris:location-context-changed", update);
   }, []);
   useEffect(() => {
     let alive = true;
-    setData(null); setError(""); setLoading(true);
     apiRequest(`/api/benefits/year-end-bonus?year=${year}`)
-      .then(result => { if (alive) setData(result.data); })
-      .catch(err => { if (alive) setError(err.message || "Unable to load bonus register."); })
-      .finally(() => { if (alive) setLoading(false); });
+      .then(result => { if (alive) setResult({ scope, data: result.data }); })
+      .catch(err => { if (alive) setResult({ scope, error: err.message || "Unable to load bonus register." }); });
     return () => { alive = false; };
-  }, [year, locationId]);
+  }, [year, scope]);
   const rows = useMemo(() => (data?.rows || []).filter(row => [
     row.employeeName, row.employeeNumber, row.location, row.designation, row.department,
   ].some(value => String(value || "").toLowerCase().includes(search.toLowerCase()))), [data, search]);
   async function exportCsv() {
     try {
-      setExporting(true); setError("");
+      setExporting(true); setExportError("");
       const headers = { Authorization: `Bearer ${getAuthToken()}` };
       if (locationId) headers["x-chris-location-id"] = locationId;
       const response = await fetch(`${API_BASE_URL}/api/benefits/year-end-bonus/export.csv?year=${year}`, { headers });
@@ -41,7 +43,7 @@ export default function YearEndBonus() {
       const link = document.createElement("a");
       link.href = url; link.download = `Zermatt-Year-End-Bonus-${year}.csv`; link.click();
       URL.revokeObjectURL(url);
-    } catch (err) { setError(err.message); } finally { setExporting(false); }
+    } catch (err) { setExportError(err.message); } finally { setExporting(false); }
   }
   if (!hasPermission("benefits.year_end_bonus.view") && !hasPermission("payroll.manage")) {
     return <section role="alert" style={{ padding: 24 }}>Year-End Bonus access has not been granted to your account.</section>;
@@ -51,7 +53,7 @@ export default function YearEndBonus() {
     <p>Basic Salary + 50% of End-of-Month Gross; January–December service prorated by engaged months ÷ 12. Expatriates are excluded. This register is a projection only, not a payment authorization.</p>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginBottom: 18 }}>
       <label htmlFor="year-end-bonus-year">Bonus year</label>
-      <input id="year-end-bonus-year" type="number" min="2020" max="2100" value={year} onChange={e => { const n = Number(e.target.value); if (n >= 2020 && n <= 2100) setYear(n); }} />
+      <input id="year-end-bonus-year" type="number" min="2020" max="2100" value={year} onChange={e => { const n = Number(e.target.value); if (n >= 2020 && n <= 2100) { setExportError(""); setYear(n); } }} />
       <input aria-label="Find employee" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search employee, branch or designation" />
       <button type="button" onClick={exportCsv} disabled={loading || exporting || !data}>{exporting ? "Preparing..." : "Export CSV"}</button>
     </div>

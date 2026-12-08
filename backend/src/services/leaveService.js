@@ -64,7 +64,6 @@ async function getActivePolicy({
 async function ensureLeaveEligibility({
   organizationId,
   employee,
-  leaveType,
   policy,
 }) {
   const result =

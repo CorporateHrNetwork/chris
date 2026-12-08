@@ -28,7 +28,7 @@ for (const table of [
   "recruitment_interviews",
   "recruitment_offers",
 ]) {
-  expect(migration, `CREATE TABLE \"${table}\"`, `${table} table is missing.`);
+  expect(migration, `CREATE TABLE "${table}"`, `${table} table is missing.`);
 }
 expect(migration, 'CREATE UNIQUE INDEX "recruitment_candidates_org_email_key"', "Candidate email uniqueness is missing.");
 expect(migration, 'LOWER("email")', "Candidate duplicate protection is not case-insensitive.");
@@ -62,9 +62,9 @@ expect(routes, '"/applications/:id/offers"', "Offer preparation endpoint is miss
 expect(routes, '"/talent-pool"', "Talent Pool endpoint is missing.");
 expect(app, 'app.use("/api/recruitment", recruitmentTalentRoutes);', "Release-2 routes are not mounted.");
 
-expect(frontendApp, 'import RecruitmentTalentWorkspace from "./pages/RecruitmentTalentWorkspace";', "Release-2 frontend workspace is not imported.");
+expect(frontendApp, 'const RecruitmentTalentWorkspace = lazy(() => import("./pages/RecruitmentTalentWorkspace"));', "Release-2 frontend workspace is not imported.");
 for (const route of ["candidates", "interviews", "offers", "ats", "talent-pool"]) {
-  expect(frontendApp, `path=\"/recruitment/${route}\"`, `${route} route is not active.`);
+  expect(frontendApp, `path="/recruitment/${route}"`, `${route} route is not active.`);
 }
 for (const [label, route] of [
   ["Candidates", "/recruitment/candidates"],
@@ -73,7 +73,7 @@ for (const [label, route] of [
   ["Applicant Tracking System", "/recruitment/ats"],
   ["Talent Pool", "/recruitment/talent-pool"],
 ]) {
-  expect(sidebar, `{ label: "${label}", path: "${route}" }`, `${label} sidebar navigation is not active.`);
+  expect(sidebar, `{label:"${label}",path:"${route}"}`, `${label} sidebar navigation is not active.`);
   assert.ok(!sidebar.includes(`{ label: "${label}", planned: true }`), `${label} still carries a planned badge.`);
 }
 

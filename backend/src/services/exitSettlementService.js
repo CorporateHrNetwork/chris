@@ -249,7 +249,7 @@ async function authoritativeBalances(client, organizationId, employeeId) {
   };
 }
 
-async function deriveSystemItems({ client, organizationId, exit, input }) {
+async function deriveSystemItems({ client, organizationId, exit }) {
   const lastWorkingDay = exit.lastWorkingDay;
   const rate = await effectiveSalaryRate(client, organizationId, exit.employeeId, lastWorkingDay);
   if (!rate) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 
@@ -36,27 +36,22 @@ function AttendanceAnalyticsPage({ mode }) {
   const [report, setReport] = useState({ totals: {}, records: [] });
   const [error, setError] = useState("");
 
-  async function load() {
-    setError("");
-    try {
-      const params = new URLSearchParams();
-      if (filters.from) params.set("from", filters.from);
-      if (filters.to) params.set("to", filters.to);
-      if (filters.employeeNumber.trim()) {
-        params.set("employeeNumber", filters.employeeNumber.trim());
-      }
+  const load = useCallback((criteria = {}) => {
+    const params = new URLSearchParams();
+    if (criteria.from) params.set("from", criteria.from);
+    if (criteria.to) params.set("to", criteria.to);
+    if (criteria.employeeNumber?.trim()) params.set("employeeNumber", criteria.employeeNumber.trim());
 
-      const suffix = params.toString() ? `?${params.toString()}` : "";
-      const result = await apiRequest(`/api/attendance/report${suffix}`);
-      setReport(result.data || { totals: {}, records: [] });
-    } catch (err) {
-      setError(err.message || "Unable to load attendance analytics.");
-    }
-  }
-
-  useEffect(() => {
-    load();
+    const query = params.toString();
+    return apiRequest(`/api/attendance/report${query ? `?${query}` : ""}`)
+      .then((result) => {
+        setError("");
+        setReport(result.data || { totals: {}, records: [] });
+      })
+      .catch((error) => setError(error.message || "Unable to load attendance analytics."));
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const rows = useMemo(() => {
     const records = report.records || [];
@@ -143,7 +138,8 @@ function AttendanceAnalyticsPage({ mode }) {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            load();
+            setError("");
+            load(filters);
           }}
           style={filterGridStyle}
         >

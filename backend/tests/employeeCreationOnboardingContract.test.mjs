@@ -70,7 +70,7 @@ const transaction = section(
   "function createEmployee(args)"
 );
 assert.match(transaction, /tx\.organization\.update\([\s\S]*employeeNumberSequence:[\s\S]*increment:\s*1/);
-assert.match(transaction, /const employeeNumber\s*=\s*`CHR\$\{String\(/);
+assert.match(transaction, /const employeeNumber\s*=\s*`\$\{employeeNumberPrefix\}\$\{String\(nextNumber\)\.padStart\(6, "0"\)\}`/);
 assert.match(transaction, /tx\.employee\.create\(/);
 assert.match(transaction, /tx\.employeeEmploymentEpisode\.create\([\s\S]*sequenceNumber:\s*1[\s\S]*startReason:\s*"Initial employment"/);
 assert.match(transaction, /provisionNewEmployeeEntitlements\([\s\S]*employeeNumber:\s*employee\.employeeNumber[\s\S]*actorUserId[\s\S]*tx/);

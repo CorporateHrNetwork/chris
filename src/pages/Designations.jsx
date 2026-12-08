@@ -1,4 +1,4 @@
-import {
+import { useCallback,
   useEffect,
   useMemo,
   useState,
@@ -44,10 +44,6 @@ function Designations() {
     setCareerTemplates,
   ] = useState([]);
 
-  const [
-    selectedTemplateKey,
-    setSelectedTemplateKey,
-  ] = useState("");
 
   const [
     applyingTemplate,
@@ -188,19 +184,7 @@ function Designations() {
   ============================================================
   */
 
-  const loadData =
-    async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const [
-          departmentResult,
-          designationResult,
-          templateResult,
-          levelResult,
-        ] =
-          await Promise.all([
+  const fetchLoadData = useCallback(() => Promise.all([
             apiRequest(
               "/api/employees/career/departments"
             ),
@@ -216,7 +200,8 @@ function Designations() {
             apiRequest(
               "/api/employees/career/levels"
             ),
-          ]);
+          ])
+    .then(([departmentResult, designationResult, templateResult, levelResult]) => {
 
         const nextDepartments =
           departmentResult.data ||
@@ -275,7 +260,8 @@ function Designations() {
             );
           }
         );
-      } catch (err) {
+          })
+    .catch((err) => {
         console.error(
           "Organization structure load error:",
           err
@@ -285,15 +271,18 @@ function Designations() {
           err.message ||
             "Unable to load organization structure."
         );
-      } finally {
-        setLoading(false);
-      }
-    };
+          })
+    .finally(() => setLoading(false)), []);
 
+  const loadData = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchLoadData();
+  }, [fetchLoadData]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    fetchLoadData();
+  }, [fetchLoadData]);
 
 
   /*
@@ -739,9 +728,6 @@ You can customize the department and its positions afterward.`
         );
 
 
-        setSelectedTemplateKey(
-          template.key
-        );
 
 
         setSuccess(
@@ -808,9 +794,6 @@ You can customize the department and its positions afterward.`
         []
       );
 
-      setSelectedTemplateKey(
-        ""
-      );
 
       setEditingId(
         ""
@@ -868,9 +851,6 @@ You can customize the department and its positions afterward.`
         []
       );
 
-      setSelectedTemplateKey(
-        ""
-      );
     };
 
 
@@ -2332,13 +2312,6 @@ Unmapping will be blocked if current employees or reporting positions still depe
                   ""
                 }
                 disabled
-                onChange={(
-                  event
-                ) =>
-                  setSelectedTemplateKey(
-                    event.target.value
-                  )
-                }
                 style={
                   selectStyle
                 }
@@ -4665,16 +4638,6 @@ const cellStyle = {
     "middle",
 };
 
-const checkboxStyle = {
-  display:
-    "flex",
-
-  alignItems:
-    "center",
-
-  gap:
-    "6px",
-};
 
 const emptyStyle = {
   padding:

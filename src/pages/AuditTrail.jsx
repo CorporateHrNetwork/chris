@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FaDownload, FaSyncAlt } from "react-icons/fa";
-import { apiRequest } from "../services/api";
+import useAPIResource from "../hooks/useAPIResource";
 import "../components/settings/UsersRolesSettings.chris.css";
 
 function csvCell(value) {
@@ -9,28 +9,11 @@ function csvCell(value) {
 }
 
 export default function AuditTrail() {
-  const [rows, setRows] = useState([]);
   const [filters, setFilters] = useState({ q: "", action: "", entityType: "", from: "", to: "" });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const params = new URLSearchParams();
-      Object.entries(filters).forEach(([key, value]) => value && params.set(key, value));
-      params.set("limit", "1000");
-      const result = await apiRequest(`/api/audit-trail?${params.toString()}`);
-      setRows(Array.isArray(result?.data) ? result.data : []);
-    } catch (err) {
-      setError(err?.message || "Unable to load the CHRiS audit trail.");
-    } finally {
-      setLoading(false);
-    }
-  }, [filters]);
-
-  useEffect(() => { load(); }, [load]);
+  const params = new URLSearchParams({ limit: "1000" });
+  Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
+  const { data, loading, error, load } = useAPIResource(`/api/audit-trail?${params}`);
+  const rows = useMemo(() => Array.isArray(data) ? data : [], [data]);
 
   const summary = useMemo(() => ({
     events: rows.length,

@@ -1,5 +1,4 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiRequest, getStoredOrganization } from "../services/api";
 import useAuthorization from "../hooks/useAuthorization";
@@ -19,29 +18,38 @@ export default function LeaveReturns() {
   const [dates, setDates] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
-  async function load() {
+  const fetchQueue = useCallback((signal) =>
+    apiRequest(zermatt ? "/api/leave/return-queue" : "/api/leave/requests?status=ACTIVE", { signal })
+      .then((response) => {
+        if (signal?.aborted) return;
+        const active = returnQueue(response?.data);
+        const approved = zermatt && Array.isArray(response?.data)
+          ? response.data.filter(row => row.status === "APPROVED" && !row.cancelledAt && !row.returnedAt)
+          : [];
+        setRows([...active, ...approved]);
+      })
+      .catch((error) => {
+        if (signal?.aborted) return;
+        setError(error.message || "Unable to load return-to-work cases.");
+        setRows([]);
+      })
+      .finally(() => { if (!signal?.aborted) setLoading(false); }), [zermatt]);
+
+  const load = useCallback(() => {
     setLoading(true);
     setError("");
-    try {
-      const response = await apiRequest(zermatt ? "/api/leave/return-queue" : "/api/leave/requests?status=ACTIVE");
-      const active = returnQueue(response?.data);
-      const approved = zermatt && Array.isArray(response?.data)
-        ? response.data.filter(row => row.status === "APPROVED" && !row.cancelledAt && !row.returnedAt)
-        : [];
-      setRows([...active, ...approved]);
-    } catch (err) {
-      setError(err.message || "Unable to load return-to-work cases.");
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }
+    return fetchQueue();
+  }, [fetchQueue]);
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    fetchQueue(controller.signal);
     window.addEventListener("chris:location-context-changed", load);
-    return () => window.removeEventListener("chris:location-context-changed", load);
-  }, []);
+    return () => {
+      controller.abort();
+      window.removeEventListener("chris:location-context-changed", load);
+    };
+  }, [fetchQueue, load]);
   useEffect(() => {
     if (!message) return undefined;
     const timer = window.setTimeout(() => setMessage(""), 4000);

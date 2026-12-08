@@ -8,7 +8,22 @@ const {
 test("ZERMATT R1 payroll readiness remains tenant-scoped and blocks execution without authoritative compensation", async () => {
   const organizationId = "org-zermatt";
 
+  const queriedTables = new Set();
   const prismaClient = {
+    async $queryRawUnsafe(sql, tenant, ...parameters) {
+      assert.equal(tenant, organizationId);
+      assert.match(sql, /"organizationId"=\$1/);
+      const table = sql.match(/FROM "([^"]+)"/)[1];
+      assert.ok(["payroll_salary_rates", "payroll_policy_versions"].includes(table));
+      queriedTables.add(table);
+      if (table === "payroll_salary_rates") {
+        assert.equal(parameters.length, 2);
+        for (const date of parameters) assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+      } else {
+        assert.deepEqual(parameters, []);
+      }
+      return [];
+    },
     employee: {
       async findMany(args) {
         assert.equal(args.where.organizationId, organizationId);
@@ -23,9 +38,9 @@ test("ZERMATT R1 payroll readiness remains tenant-scoped and blocks execution wi
           {
             id: "emp-1",
             employeeNumber: "ZLL000001",
-            firstName: "Jimoh",
-            middleName: "Usman",
-            lastName: "Sumonu",
+            firstName: "Demo",
+            middleName: "Example",
+            lastName: "Employee",
             status: "ACTIVE",
             employmentType: "Full-Time",
             costCentreId: "cc-1",
@@ -33,9 +48,9 @@ test("ZERMATT R1 payroll readiness remains tenant-scoped and blocks execution wi
           {
             id: "emp-2",
             employeeNumber: "ZLL000002",
-            firstName: "Ekle",
+            firstName: "Second",
             middleName: null,
-            lastName: "Adole",
+            lastName: "Employee",
             status: "ACTIVE",
             employmentType: "Full-Time",
             costCentreId: null,
@@ -58,16 +73,16 @@ test("ZERMATT R1 payroll readiness remains tenant-scoped and blocks execution wi
             sectionData: {
               "payment-details": {
                 bankName: "Zenith Bank",
-                accountName: "Jimoh Usman Sumonu",
-                accountNumber: "2006931036",
+                accountName: "Demo Example Employee",
+                accountNumber: "0000000001",
                 payrollCurrency: "NGN",
                 paymentMethod: "Bank Transfer",
               },
               "statutory-details": {
-                taxIdentificationNumber: "6109421997",
+                taxIdentificationNumber: "0000000002",
                 payeState: "Federal Capital Territory",
                 pensionPfa: "Trustfund Pensions Limited",
-                pensionPin: "PEN100493452413",
+                pensionPin: "PEN000000000001",
               },
             },
           },
@@ -115,8 +130,6 @@ test("ZERMATT R1 payroll readiness remains tenant-scoped and blocks execution wi
       "AUTHORITATIVE_COMPENSATION_RATE_NOT_CONFIGURED"
     )
   );
-  assert.equal(
-    result.systemBlockers[0].code,
-    "AUTHORITATIVE_COMPENSATION_RATE_MODEL_NOT_AVAILABLE"
-  );
+  assert.deepEqual(queriedTables, new Set(["payroll_salary_rates", "payroll_policy_versions"]));
+  assert.ok(result.systemBlockers.some(({ code }) => code === "AUTHORITATIVE_COMPENSATION_RATES_INCOMPLETE"));
 });

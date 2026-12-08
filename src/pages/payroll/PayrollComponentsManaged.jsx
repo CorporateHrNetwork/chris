@@ -114,17 +114,15 @@ export default function PayrollComponentsManaged({ kind }) {
   const [editingPlanId, setEditingPlanId] = useState("");
   const inputFormRef = useRef(null);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const requests = [
+  const fetchData = useCallback(() => {
+    const requests = [
         apiRequest(`/api/payroll/variable-components?kind=${kind}`),
         apiRequest(`/api/payroll/variable-inputs?kind=${kind}`),
         apiRequest("/api/payroll/periods"),
         apiRequest(`/api/payroll/${legacyPath}`),
       ];
       if (isDeduction) requests.push(apiRequest("/api/payroll/deduction-plans"));
-      const [componentResult, inputResult, periodResult, legacyResult, planResult] = await Promise.all(requests);
+    return Promise.all(requests).then(([componentResult, inputResult, periodResult, legacyResult, planResult]) => {
       const nextPeriods = periodResult?.data || [];
       setComponents(componentResult?.data || []);
       setInputs(inputResult?.data || []);
@@ -144,14 +142,21 @@ export default function PayrollComponentsManaged({ kind }) {
         };
       });
       setError("");
-    } catch (requestError) {
+    }).catch((requestError) => {
       setError(requestError?.message || `Unable to load ${title.toLowerCase()}.`);
-    } finally {
-      setLoading(false);
-    }
+    }).finally(() => setLoading(false));
   }, [isDeduction, kind, legacyPath, title]);
 
-  useEffect(() => { load(); }, [load]);
+  const [previousKind, setPreviousKind] = useState(kind);
+  if (previousKind !== kind) {
+    setPreviousKind(kind);
+    setLoading(true);
+  }
+  const load = () => {
+    setLoading(true);
+    return fetchData();
+  };
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   useEffect(() => {
     if (!message) return undefined;

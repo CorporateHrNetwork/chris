@@ -165,6 +165,17 @@ test("approved payslip email body is generated from the approved payroll calcula
   assert.match(result.plainText, /Salary Advance Recovery/);
   assert.match(result.plainText, /Loan Recovery/);
   assert.equal(result.attachment.contentType, "application/pdf");
+  assert.match(result.attachment.filename, /ZERMATT-Payslip-2026-09-ZLL000001\.pdf$/);
+  const pdf = Buffer.from(result.attachment.content, "base64").toString("latin1");
+  assert.match(pdf, /^%PDF-1\.4/);
+  assert.match(pdf, /1 1 1 rg 0 0 595\.28 841\.89 re f/);
+  assert.match(pdf, /q \/GS1 gs[\s\S]*?\(Zermatt Liquor Limited\) Tj ET/);
+  assert.match(pdf, /\(EMPLOYEE PAYSLIP\) Tj ET/);
+  assert.match(pdf, /\(EMPLOYEE NUMBER\) Tj ET/);
+  assert.match(pdf, /\(LOAN SUMMARY\) Tj ET/);
+  assert.match(pdf, /\(RUNNING LOAN BALANCE\) Tj ET/);
+  assert.match(result.html, /content="light only"/);
+  assert.match(result.html, /The attached PDF is the official CHRiS payslip/);
   assert.match(result.plainText, /Generated from an approved payroll/);
 });
 
@@ -196,12 +207,6 @@ test("emailed approved payslip uses the authoritative print culture and includes
   const service = fs.readFileSync(path.join(repoRoot, "backend/src/services/payrollPayslipEmailService.js"), "utf8");
   for (const expected of [
     "background:#ffffff",
-    'class="watermark"',
-    'class="organization-logo"',
-    'class="organization-name"',
-    'class="document-title"',
-    'class="details"',
-    "Loan Summary",
     "Running Loan Balance",
     "Powered by CHRiS",
     "attachments: attachment ?",

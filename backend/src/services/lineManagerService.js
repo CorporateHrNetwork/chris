@@ -12,11 +12,6 @@ function parseEffectiveDate(value) {
   return Number.isNaN(result.getTime()) ? null : result;
 }
 
-function employeeName(employee) {
-  return [employee?.firstName, employee?.middleName, employee?.lastName]
-    .filter(Boolean)
-    .join(" ");
-}
 
 function candidateScore(employee, candidate) {
   let score = 0;
@@ -217,7 +212,7 @@ async function setLineManager(prisma, input) {
 
 async function applyLineManager(tx, input) {
   const { organizationId, employeeId, managerEmployeeId, effectiveFrom } = input;
-  const { employee, manager, current, hierarchy, hierarchyOverride, hierarchyOverrideReason } = await validateLineManager(tx, input);
+  const { manager, current, hierarchy, hierarchyOverride, hierarchyOverrideReason } = await validateLineManager(tx, input);
   if (current?.managerEmployeeId === manager.id) {
     return tx.employeeLineManagerAssignment.findUnique({
       where: { id: current.id },

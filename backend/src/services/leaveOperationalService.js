@@ -234,7 +234,7 @@ async function getEntitlementRegister({
   );
 
   return candidates.map(
-    ({ employee, policy, base, finalEntitlement, advancedPending }, index) => {
+    ({ employee, policy, base, advancedPending }, index) => {
       const projection = projections[index];
       const otherActivePolicies = candidates
         .filter(

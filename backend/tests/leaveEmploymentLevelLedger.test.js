@@ -29,10 +29,11 @@ const legacyLeave = read("../src/pages/LeaveManagement.jsx");
 const staleRoutes = read("../src/routes/AppRoutes.jsx");
 
 assert.match(schema, /model OrganizationEmploymentLevel/);
-assert.match(schema, /Designation\.careerLevel remains the authoritative employee-level mapping/);
+assert.match(schema, /employmentLevel OrganizationEmploymentLevel\? @relation\(fields: \[organizationId, careerLevel\], references: \[organizationId, levelNumber\]/);
+assert.match(schema, /model EmployeeEmploymentLevelAssignment/);
 assert.match(schema, /model LeaveEntitlementMatrixRule/);
 assert.match(schema, /model LeaveEntitlementAllocation/);
-assert.doesNotMatch(schema, /model EmployeeEmploymentLevel/);
+
 assert.match(migration, /INSERT INTO "organization_employment_levels"/);
 assert.match(migration, /leave_entitlement_allocations/);
 assert.match(migration, /leave_policies_organizationId_id_key/);
@@ -60,7 +61,8 @@ assert.match(ledger, /status === "APPROVED"/);
 assert.match(ledger, /status === "ACTIVE"/);
 assert.match(leaveRoutes, /employees\/:employeeNumber\/ledger/);
 assert.match(leaveRoutes, /entitlement-matrix/);
-assert.match(employeeRoutes, /provisionNewEmployeeEntitlements/);
+assert.match(employeeRoutes, /await createEmployee\(/);
+assert.match(read("src/services/employeeCreationService.js"), /provisionNewEmployeeEntitlements\(/);
 assert.ok((employeeRoutes.match(/resolveEmploymentLevelFromDesignation/g) || []).length >= 4);
 assert.match(employeeRoutes, /entitlementReconciliation:\s*"NOT_APPLIED"/);
 assert.match(onboardingRoutes, /resolveEmploymentLevelFromDesignation/);

@@ -37,27 +37,29 @@ function RecruitmentVacancies() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const [listResult, summaryResult, optionResult] = await Promise.all([
-        apiRequest("/api/recruitment/vacancies"),
-        apiRequest("/api/recruitment/vacancies/summary"),
-        apiRequest("/api/recruitment/vacancies/options"),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/recruitment/vacancies"),
+    apiRequest("/api/recruitment/vacancies/summary"),
+    apiRequest("/api/recruitment/vacancies/options"),
+  ])
+    .then(([listResult, summaryResult, optionResult]) => {
       setVacancies(listResult?.data || []);
       setSummary(summaryResult?.data || null);
       setOptions(optionResult?.data || { scope: null, requisitions: [] });
-    } catch (err) {
+    })
+    .catch((err) => {
       setError(err?.message || "Unable to load vacancies.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setLoading(false)), []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return fetchData();
+  }, [fetchData]);
 
   useEffect(() => {
-    load();
+    fetchData();
     const handleLocationChange = () => {
       setEditingId(null);
       setForm(EMPTY_FORM);
@@ -65,7 +67,7 @@ function RecruitmentVacancies() {
     };
     window.addEventListener("chris:location-context-changed", handleLocationChange);
     return () => window.removeEventListener("chris:location-context-changed", handleLocationChange);
-  }, [load]);
+  }, [fetchData, load]);
 
   const headOffice = options?.scope?.mode === "HEAD_OFFICE_CONSOLIDATED";
   const selectedRequisition = useMemo(

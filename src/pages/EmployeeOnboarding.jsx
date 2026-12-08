@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -34,7 +35,6 @@ import {
   COUNTRY_CATALOG,
   getCountryByCode,
   getCountryByName,
-  getCountryFlag,
 } from "../data/countryCatalog";
 import {
   NIGERIA_STATES,
@@ -262,9 +262,11 @@ function EmployeeOnboarding({
     [zermattTenant]
   );
   const navigate = useNavigate();
-  const continuationOpenedFor = useRef("");
+  const [continuationOpenedFor, setContinuationOpenedFor] = useState("");
+  const [previousRouteEmployee, setPreviousRouteEmployee] = useState(routeEmployeeNumber);
   const sectionEditorRef = useRef(null);
   const workflowCompletionRef = useRef(null);
+  const [sectionLoad, setSectionLoad] = useState(null);
   const [tab, setTab] =
     useState(routeEmployeeNumber ? "STATUS" : initialTab);
 
@@ -337,6 +339,7 @@ function EmployeeOnboarding({
   ] = useState(
     EMPTY_PERSONAL_FORM
   );
+  const [personalDetailsStatus, setPersonalDetailsStatus] = useState("idle");
   const [
     sectionDataForm,
     setSectionDataForm,
@@ -385,13 +388,7 @@ function EmployeeOnboarding({
     return () => window.clearTimeout(timer);
   }, [startError]);
 
-  async function load() {
-    setLoading(true);
-    setEmployeeLoadError("");
-    setTemplateLoadError("");
-    setStatusLoadError("");
-
-    const results = await loadOnboardingPageResources({
+  const fetchResources = useCallback(() => loadOnboardingPageResources({
       apiRequest,
       onEmployees: (items) => {
         setEmployees(items);
@@ -399,8 +396,7 @@ function EmployeeOnboarding({
       },
       onTemplates: setTemplates,
       onRecords: setRecords,
-    });
-
+    }).then((results) => {
     if (!results.employees.ok) {
       setEmployeesLoaded(false);
       setEmployeeLoadError(
@@ -418,11 +414,17 @@ function EmployeeOnboarding({
       );
     }
     setLoading(false);
-  }
+  }), []);
 
-  useEffect(() => {
-    load();
-  }, []);
+  const load = () => {
+    setLoading(true);
+    setEmployeeLoadError("");
+    setTemplateLoadError("");
+    setStatusLoadError("");
+    return fetchResources();
+  };
+
+  useEffect(() => { fetchResources(); }, [fetchResources]);
   /*
   AUTO-CLEAR ONBOARDING FEEDBACK
   */
@@ -704,31 +706,15 @@ function EmployeeOnboarding({
     );
   }
 
-  async function openSection(
-    record,
-    section
-  ) {
+  function openSection(record, section) {
+    setSectionLoad({ record, section });
+    setPersonalDetailsStatus(section.key === "personal-details" ? "loading" : "idle");
+    setSectionForm(EMPTY_PERSONAL_FORM);
+    setError("");
     setFieldErrors([]);
     setWorkflowCompleteRecordId("");
     setSelectedRecord(record);
-    setSelectedSectionKey(
-      section.key
-    );
-
-    /*
-    Bring the active data-entry workspace into view after
-    the selected section has rendered.
-    */
-    window.setTimeout(() => {
-      const editor = sectionEditorRef.current;
-      if (editor) {
-        editor.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-        editor.focus({ preventScroll: true });
-      }
-    }, 80);
+    setSelectedSectionKey(section.key);
 
     const progress =
       record.sectionProgress?.[
@@ -771,18 +757,29 @@ function EmployeeOnboarding({
         ] || {}
       );
     }
-    if (
-      section.key ===
-      "personal-details"
-    ) {
-      try {
+  }
+
+  useEffect(() => {
+    if (!sectionLoad) return;
+    const scrollTimer = window.setTimeout(() => {
+      const editor = sectionEditorRef.current;
+      editor?.scrollIntoView({ behavior: "smooth", block: "start" });
+      editor?.focus({ preventScroll: true });
+    }, 80);
+    const { record, section } = sectionLoad;
+    const request = new AbortController();
+    if (section.key === "personal-details") {
+      (async () => {
+        try {
         const employeeResult =
           await apiRequest(
             `/api/employees/${encodeURIComponent(
               record.employee
                 ?.employeeNumber
-            )}`
+            )}`,
+            { signal: request.signal }
           );
+        if (request.signal.aborted) return;
 
         const employee =
           employeeResult?.data ||
@@ -895,17 +892,28 @@ function EmployeeOnboarding({
             "NG",
           alternativePhoneCountryCode:
             saved.alternativePhoneCountryCode ||
-            "NG",        });
+            "NG",
+        });
+        setPersonalDetailsStatus("ready");
       } catch (err) {
+        if (request.signal.aborted) return;
+        setPersonalDetailsStatus("failed");
         setError(
           err?.message ||
             "Unable to load employee personal details."
         );
       }
+      })();
     }
-  }
+    return () => {
+      request.abort();
+      window.clearTimeout(scrollTimer);
+    };
+  }, [sectionLoad]);
 
   function clearSectionEditor() {
+    setSectionLoad(null);
+    setPersonalDetailsStatus("idle");
     setSelectedSectionKey("");
     setSectionItems([]);
     setSectionForm(EMPTY_PERSONAL_FORM);
@@ -943,40 +951,26 @@ function EmployeeOnboarding({
     }, 80);
   }
 
-  useEffect(() => {
-    if (!routeEmployeeNumber) {
-      continuationOpenedFor.current = "";
-      return;
+  if (previousRouteEmployee !== routeEmployeeNumber) {
+    setPreviousRouteEmployee(routeEmployeeNumber);
+    setContinuationOpenedFor("");
+    if (routeEmployeeNumber) {
+      setTab("STATUS");
+      setEmployeeNumber(routeEmployeeNumber);
     }
+  }
 
-    setTab("STATUS");
-    setEmployeeNumber(routeEmployeeNumber);
-
-    const record = records.find(
-      (item) =>
-        item.employee?.employeeNumber ===
-        routeEmployeeNumber
-    );
-
-    if (
-      !record ||
-      continuationOpenedFor.current === routeEmployeeNumber
-    ) {
-      return;
-    }
-
-    continuationOpenedFor.current = routeEmployeeNumber;
-    const sections = record.template?.sections || [];
-    const nextSection =
-      sections.find(
-        (section) =>
-          record.sectionProgress?.[section.key]?.completed !== true
+  if (routeEmployeeNumber && continuationOpenedFor !== routeEmployeeNumber) {
+    const record = records.find((item) => item.employee?.employeeNumber === routeEmployeeNumber);
+    if (record) {
+      setContinuationOpenedFor(routeEmployeeNumber);
+      const sections = record.template?.sections || [];
+      const nextSection = sections.find(
+        (section) => record.sectionProgress?.[section.key]?.completed !== true
       ) || sections[0];
-
-    if (nextSection) {
-      openSection(record, nextSection);
+      if (nextSection) openSection(record, nextSection);
     }
-  }, [records, routeEmployeeNumber]);
+  }
 
   function handleSectionFormChange(
     event
@@ -1076,28 +1070,12 @@ function EmployeeOnboarding({
       }
     );
   }
-  function toggleSectionItem(
-    label
-  ) {
-    setSectionItems(
-      (current) =>
-        current.map(
-          (item) =>
-            item.label === label
-              ? {
-                  ...item,
-                  completed:
-                    !item.completed,
-                }
-              : item
-        )
-    );
-  }
 
   async function saveSection() {
     if (
       !selectedRecord ||
-      !activeSection
+      !activeSection ||
+      (activeSection.key === "personal-details" && personalDetailsStatus !== "ready")
     ) {
       return;
     }
@@ -1302,7 +1280,7 @@ function EmployeeOnboarding({
       setWorkflowCompleteRecordId("");
       setEmployeeNumber("");
       setTemplateId("");
-      continuationOpenedFor.current = "";
+      setContinuationOpenedFor("");
 
       setCompletionError("");
       setMessage(
@@ -2410,28 +2388,17 @@ function EmployeeOnboarding({
                     secondaryButtonStyle
                   }
                   onClick={() => {
-                    setSelectedRecord(
-                      null
-                    );
-                    setSelectedSectionKey(
-                      ""
-                    );
-                    setSectionItems(
-                      []
-                    );
-                    setSectionForm(
-                      EMPTY_PERSONAL_FORM
-                    );
-                    setSectionDataForm(
-                      {}
-                    );
+                    clearSectionEditor();
+                    setSelectedRecord(null);
                   }}
                 >
                   Close
                 </button>
               </div>
 
-                            {activeSection.key === "personal-details" ? (
+              {activeSection.key === "personal-details" && personalDetailsStatus !== "ready" ? (
+                personalDetailsStatus === "loading" ? <p role="status">Loading employee personal details…</p> : null
+              ) : activeSection.key === "personal-details" ? (
                 <>
                   <div style={personalFormGridStyle}>
                     <Field label="Employee ID">
@@ -2922,7 +2889,8 @@ function EmployeeOnboarding({
                       primaryButtonStyle
                     }
                     disabled={
-                      savingSection
+                      savingSection ||
+                      (activeSection.key === "personal-details" && personalDetailsStatus !== "ready")
                     }
                     onClick={
                       saveSection
@@ -3844,28 +3812,7 @@ const dataIntegrityNoteStyle = {
     "var(--chris-font-sm)",
   lineHeight: 1.5,
 };
-const checklistStyle = {
-  display: "grid",
-  gridTemplateColumns:
-    "repeat(auto-fit,minmax(240px,1fr))",
-  gap: 10,
-};
 
-const checklistItemStyle = {
-  display: "flex",
-  gap: 10,
-  alignItems: "center",
-  padding: 12,
-  borderRadius:
-    "var(--chris-radius-md)",
-  border:
-    "1px solid var(--chris-border-soft)",
-  background:
-    "rgba(255,255,255,.02)",
-  color:
-    "var(--chris-text-main)",
-  fontWeight: 700,
-};
 
 const editorFooterStyle = {
   display: "flex",

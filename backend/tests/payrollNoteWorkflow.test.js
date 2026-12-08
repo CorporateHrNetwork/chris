@@ -34,7 +34,7 @@ async function fixture(t) {
  CREATE TABLE payroll_variable_inputs(id text PRIMARY KEY,"organizationId" text,"employeeId" text,"componentId" text,"payrollPeriodId" text,"manualAmount" numeric,quantity numeric,"referencePayrollPeriodId" text,reference text,remarks text,source text,status text,"createdByUserId" text,"createdAt" timestamp DEFAULT now(),"updatedAt" timestamp DEFAULT now());
  CREATE TABLE attendance_payroll_inputs(id text,"organizationId" text,"employeeId" text,"periodStart" date,"periodEnd" date,"workedDays" numeric,notes text,"recordedByUserId" text,UNIQUE("organizationId","employeeId","periodStart","periodEnd"));
  `);
- await db.exec('ALTER TABLE payroll_periods ADD COLUMN \"createdAt\" timestamp DEFAULT now(),ADD COLUMN \"updatedAt\" timestamp DEFAULT now()');
+ await db.exec('ALTER TABLE payroll_periods ADD COLUMN "createdAt" timestamp DEFAULT now(),ADD COLUMN "updatedAt" timestamp DEFAULT now()');
  const original=fs.readFileSync(path.join(__dirname,'../prisma/migrations/20261007190000_chris_payroll_performance_automation/migration.sql'),'utf8');
  await db.exec(original.slice(0,original.indexOf('CREATE TABLE IF NOT EXISTS "chris_performance_cycles"')));
  await db.exec(fs.readFileSync(path.join(__dirname,'../prisma/migrations/20261017002000_zermatt_payroll_notes_agent/migration.sql'),'utf8'));

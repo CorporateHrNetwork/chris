@@ -1,7 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const url=process.env.CHRIS_PROBATION_TEST_DATABASE_URL;
+const {requireLoopbackTestDatabase}=require("./fictionalPostgresGuard.cjs");
 test('isolated PostgreSQL/Prisma/HTTP: migrate, notify, assess, extend and record final outcomes',{skip:!url},async()=>{
-  assert.equal(new URL(url).pathname,'/chris_probation_test','Refuse shared or production database');
+ requireLoopbackTestDatabase(url,"chris_probation_test");
   process.env.DATABASE_URL=url;process.env.JWT_SECRET='synthetic-probation-test-only';
   const prisma=require('../src/config/prisma'),express=require('express'),jwt=require('jsonwebtoken');
   assert.equal((await prisma.$queryRawUnsafe('SELECT current_database() AS name'))[0].name,'chris_probation_test');

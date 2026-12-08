@@ -600,20 +600,12 @@ export default function OnboardingSectionDataForm({
       : fieldStyle,
   });
 
-  const FieldError = ({ name }) =>
-    errorFor(name) ? (
-      <small
-        role="alert"
-        style={fieldErrorStyle}
-      >
-        {errorFor(name)}
-      </small>
-    ) : null;
-
   return (
     <div style={gridStyle}>
       {config.fields.map(
         (field) => {
+          const message = errorFor(field.name);
+          const fieldError = message ? <small role="alert" style={fieldErrorStyle}>{message}</small> : null;
           if (field.type === "nigeria-state" && isNigerianOrganization) {
             return (
               <label key={field.name} {...shellProps(field)}>
@@ -627,6 +619,7 @@ export default function OnboardingSectionDataForm({
                   inputStyle={inputStyle}
                 />
                 <small style={hintStyle}>State/FCT tax authority context only; this does not verify PAYE registration.</small>
+                {fieldError}
               </label>
             );
           }
@@ -650,6 +643,7 @@ export default function OnboardingSectionDataForm({
                   inputStyle={inputStyle}
                 />
                 <small style={hintStyle}>Select an ordinary PFA from the centrally maintained PenCom registry.</small>
+                {fieldError}
               </label>
             );
           }
@@ -660,7 +654,7 @@ export default function OnboardingSectionDataForm({
             return (
               <label
                 key={field.name}
-                style={fieldStyle}
+                {...shellProps(field)}
               >
                 <span style={labelStyle}>
                   {field.label}
@@ -679,6 +673,7 @@ export default function OnboardingSectionDataForm({
                   rows="3"
                   style={textareaStyle}
                 />
+                {fieldError}
               </label>
             );
           }
@@ -690,7 +685,7 @@ export default function OnboardingSectionDataForm({
             return (
               <label
                 key={field.name}
-                style={fieldStyle}
+                {...shellProps(field)}
               >
                 <span style={labelStyle}>
                   {field.label}
@@ -722,6 +717,7 @@ export default function OnboardingSectionDataForm({
                     )
                   )}
                 </select>
+                {fieldError}
               </label>
             );
           }
@@ -733,7 +729,7 @@ export default function OnboardingSectionDataForm({
             return (
               <label
                 key={field.name}
-                style={fieldStyle}
+                {...shellProps(field)}
               >
                 <span style={labelStyle}>
                   {field.label}
@@ -753,6 +749,7 @@ export default function OnboardingSectionDataForm({
                     inputStyle
                   }
                 />
+                {fieldError}
               </label>
             );
           }
@@ -760,7 +757,7 @@ export default function OnboardingSectionDataForm({
           return (
             <label
               key={field.name}
-              style={fieldStyle}
+              {...shellProps(field)}
             >
               <span style={labelStyle}>
                 {field.label}
@@ -778,6 +775,7 @@ export default function OnboardingSectionDataForm({
                 }
                 style={inputStyle}
               />
+              {fieldError}
             </label>
           );
         }
@@ -798,6 +796,12 @@ const fieldStyle = {
   gap: 7,
 };
 
+const fieldErrorStyle = {
+  color: "#f2a68f",
+  fontSize: "var(--chris-font-xs)",
+  fontWeight: 700,
+};
+
 const invalidFieldStyle = {
   padding: 9,
   border:
@@ -808,12 +812,6 @@ const invalidFieldStyle = {
     "rgba(215,123,98,.08)",
 };
 
-const fieldErrorStyle = {
-  color: "#f2a68f",
-  fontSize:
-    "var(--chris-font-xs)",
-  fontWeight: 700,
-};
 
 const labelStyle = {
   color:

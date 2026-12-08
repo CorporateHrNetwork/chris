@@ -17,10 +17,8 @@ const onboarding = read("src/pages/EmployeeOnboarding.jsx");
 const tracker = read("src/pages/OnboardingTracker.jsx");
 
 assert.match(app, /path="\/employees\/add"[\s\S]*permission="employees\.create"[\s\S]*<AddOnboardEmployeeEntry/);
-assert.match(entry, /\/employees\/add\?mode=quick/);
-assert.match(entry, /\/employees\/add\?mode=full/);
-assert.match(entry, /mode === "quick"[\s\S]*<QuickAddEmployeeWizard/);
-assert.match(entry, /mode === "full"[\s\S]*<FullOnboardingWizard/);
+assert.match(entry, /return <FullOnboardingWizard\s*\/>/);
+assert.doesNotMatch(entry, /QuickAddEmployeeWizard|useSearchParams/);
 
 assert.match(sidebar, /Add \/ Onboard Employee[\s\S]*\/employees\/add/);
 assert.match(sidebar, /Onboarding Tracker[\s\S]*\/employees\/onboarding/);

@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { assertEmployeeNumberAccess, capabilitySnapshot } = require("../src/services/zermattHrFinancialAccessService");
 
 const root = path.resolve(__dirname, "..", "..");
 const read = (relativePath) => fs.readFileSync(path.resolve(root, relativePath), "utf8");
@@ -12,8 +13,39 @@ function includesAll(source, values, label) {
   }
 }
 
+test("HR financial input access checks the tenant, assigned branches, and active branch", async () => {
+  const organizationId = "fictional-zermatt";
+  const req = { auth: {
+    organizationId,
+    organization: { slug: "zermatt-liquor-limited" },
+    roles: ["Branch HR & Admin Officer"],
+    locationScope: "ASSIGNED_LOCATIONS",
+    availableLocations: [{ id: "branch-a" }, { id: "branch-b" }],
+    activeLocationId: "branch-a",
+  } };
+  const employeeBranches = new Map([["A001", "branch-a"], ["B001", "branch-b"], ["C001", "branch-c"]]);
+  const prismaClient = { employee: { async findFirst({ where }) {
+    assert.equal(where.organizationId, organizationId);
+    const locationId = employeeBranches.get(where.employeeNumber);
+    return locationId ? { employeeNumber: where.employeeNumber, locationId } : null;
+  } } };
+  const check = (request, employeeNumber) => assertEmployeeNumberAccess({ req: request, employeeNumber, prismaClient });
+  assert.equal(capabilitySnapshot(req).canManageLoans, true);
+  assert.equal(capabilitySnapshot(req).canDeleteEmployeeFinancialInputs, false);
+  assert.equal((await check(req, " a001 ")).locationId, "branch-a");
+  await assert.rejects(check(req, "B001"), { code: "HR_FINANCIAL_ACTIVE_BRANCH_MISMATCH" });
+  await assert.rejects(check(req, "C001"), { code: "HR_FINANCIAL_LOCATION_ACCESS_DENIED" });
+  await assert.rejects(check(req, "OTHER-TENANT"), { code: "EMPLOYEE_NOT_FOUND" });
+
+  const headHr = { auth: { ...req.auth, roles: ["Head HR"], locationScope: "ALL_LOCATIONS", activeLocationId: null } };
+  assert.equal(capabilitySnapshot(headHr).canDeleteEmployeeFinancialInputs, true);
+  assert.equal((await check(headHr, "C001")).locationId, "branch-c");
+});
+
 test("ZERMATT loan top-up remains render-safe and HR financial inputs preserve branch/head-office scope", () => {
   const loansUi = read("src/pages/Loans.jsx");
+  const repaymentTerms = read("src/utils/loanRepaymentTerm.js");
+  includesAll(repaymentTerms, ["Number.isSafeInteger(installmentCount)", "installmentCount > MAX_REPAYMENT_MONTHS"], "kobo-precision repayment term guard");
   const access = read("backend/src/services/zermattHrFinancialAccessService.js");
   const scopeRoutes = read("backend/src/routes/activeBranchScopeRoutes.js");
   const hrRoutes = read("backend/src/routes/zermattHrPayrollInputRoutes.js");
@@ -27,12 +59,10 @@ test("ZERMATT loan top-up remains render-safe and HR financial inputs preserve b
 
   includesAll(loansUi, [
     "MAX_REPAYMENT_MONTHS",
-    "Number.isSafeInteger(installmentCount)",
-    "installmentCount > MAX_REPAYMENT_MONTHS",
     "Number.isNaN(date.getTime())",
     "plan?.invalidReason",
-    "const validPlan = Boolean(plan && !plan.invalidReason)",
-    "disabled={Boolean(busy) || !validPlan}",
+    "const validPlan = Boolean(plan?.endMonth && !plan.invalidReason)",
+    "disabled={Boolean(busy) || !validPlan || !datesInOrder || !validDateCorrection}",
     "Record Approved Top-Up",
     "New cumulative principal",
     "Revised outstanding",

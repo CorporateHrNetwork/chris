@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../services/api";
 
 const severityLabel = {
@@ -32,23 +32,25 @@ export default function MySupportRequests() {
     branch: "",
   });
 
-  async function load() {
-    setLoading(true);
-    try {
-      const [summaryResult, ticketResult] = await Promise.all([
-        apiRequest("/api/support-desk/client/summary"),
-        apiRequest("/api/support-desk/client/tickets?limit=500"),
-      ]);
+  const fetchData = useCallback(() => Promise.all([
+    apiRequest("/api/support-desk/client/summary"),
+    apiRequest("/api/support-desk/client/tickets?limit=500"),
+  ])
+    .then(([summaryResult, ticketResult]) => {
       setSummary(summaryResult.data || null);
       setTickets(ticketResult.data || []);
-    } catch (error) {
+    })
+    .catch((error) => {
       setMessage(error.message || "Unable to load your support requests.");
-    } finally {
-      setLoading(false);
-    }
-  }
+    })
+    .finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, []);
+  const load = () => {
+    setLoading(true);
+    return fetchData();
+  };
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   const openTickets = useMemo(
     () => tickets.filter((ticket) => !["RESOLVED", "CLOSED", "CANCELLED"].includes(ticket.status)),
@@ -138,17 +140,19 @@ export default function MySupportRequests() {
     }
   }
 
-  async function confirmResolution() {
+  async function confirmResolution(accepted = true) {
     const ticket = caseDetail?.ticket;
     if (!ticket || ticket.status !== "CLIENT_VALIDATION") return;
-    if (!window.confirm(`Confirm that support request ${ticket.ticketNumber} has been resolved?`)) return;
+    if (accepted && !window.confirm(`Confirm that support request ${ticket.ticketNumber} has been resolved?`)) return;
     try {
       setCaseAction("validate");
       await apiRequest(`/api/support-desk/client/tickets/${encodeURIComponent(ticket.ticketNumber)}/validate`, {
         method: "POST",
-        body: {},
+        body: { accepted },
       });
-      setMessage(`Resolution confirmed for support request ${ticket.ticketNumber}.`);
+      setMessage(accepted
+        ? `Resolution confirmed for support request ${ticket.ticketNumber}.`
+        : `Support request ${ticket.ticketNumber} has returned to active review.`);
       await Promise.all([load(), loadCase(ticket.ticketNumber, { silent: true })]);
     } catch (error) {
       setMessage(error.message || "Unable to confirm this resolution.");
@@ -347,11 +351,12 @@ export default function MySupportRequests() {
                 <div style={validationPanel}>
                   <div>
                     <strong>Support is awaiting your confirmation.</strong>
-                    <div style={muted}>Test the affected workflow. If the issue is resolved, confirm it here; otherwise send a message describing what still needs attention.</div>
+                    <div style={muted}>Test the affected workflow. If the issue is resolved, confirm it here; otherwise return it to Support for further review.</div>
                   </div>
-                  <button type="button" style={primaryButton} disabled={Boolean(caseAction)} onClick={confirmResolution}>
+                  <button type="button" style={primaryButton} disabled={Boolean(caseAction)} onClick={() => confirmResolution()}>
                     {caseAction === "validate" ? "Confirming…" : "Confirm Resolution"}
                   </button>
+                  <button type="button" style={secondaryButton} disabled={Boolean(caseAction)} onClick={() => confirmResolution(false)}>Issue still present</button>
                 </div>
               ) : null}
 

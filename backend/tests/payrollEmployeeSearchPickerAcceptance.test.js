@@ -34,7 +34,9 @@ test("Loans and Salary Advances use a searchable payroll employee selector", () 
   ], "App route mount");
 
   requireText(picker, [
-    'apiRequest("/api/payroll/employee-options")',
+    '"/api/loans/employee-options"',
+    '"/api/payroll/employee-options"',
+    'apiRequest(lookupEndpoint)',
     'role="combobox"',
     'role="listbox"',
     'option.employeeNumber',

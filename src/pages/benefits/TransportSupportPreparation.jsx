@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import EmployeeSearchSelect from '../../components/EmployeeSearchSelect';
 import { apiDownload, apiRequest, saveDownloadedBlob } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
@@ -11,11 +11,12 @@ export default function TransportSupportPreparation() {
   const [enabled,setEnabled]=useState(false),[preparationStatus,setPreparationStatus]=useState('AWAITING_RELEASE');
   const [staff,setStaff]=useState([]),[individual,setIndividual]=useState(null),[individualPreview,setIndividualPreview]=useState(null);
   const emptyIndividual={employeeNumber:'',amount:'',effectiveFrom:'',reason:'',preparationId:null};
-  async function load() {
-    const response=await apiRequest(endpoint);
-    setRecords(response.data||[]); setEnabled(response.preparationEnabled===true);setPreparationStatus(response.preparationStatus||'READY');
-  }
-  useEffect(()=>{Promise.all([load(),apiRequest(`${endpoint}/employees`).then(r=>setStaff(r.data||[]))]).catch(e=>setError(e.message||'Unable to open salary preparation.'));},[]);
+  const load = useCallback(() => apiRequest(endpoint).then((response) => {
+    setRecords(response.data || []);
+    setEnabled(response.preparationEnabled === true);
+    setPreparationStatus(response.preparationStatus || 'READY');
+  }), []);
+  useEffect(()=>{Promise.all([load(),apiRequest(`${endpoint}/employees`).then(r=>setStaff(r.data||[]))]).catch(e=>setError(e.message||'Unable to open salary preparation.'));},[load]);
   function editIndividual(row) {
     setIndividual({employeeNumber:row.employeeNumber,amount:row.fullMonthlyGross??row.amount??'',effectiveFrom:row.effectiveFrom?String(row.effectiveFrom).slice(0,10):'',reason:row.reason||'',preparationId:row.id||null});
     setIndividualPreview(null);setError('');setMessage('');

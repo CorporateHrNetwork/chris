@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../services/api";
 import EmployeeLookup from "../components/shared/EmployeeLookup";
@@ -22,19 +22,13 @@ const EMPTY_MANUAL = {
   notes: "",
 };
 
+const INITIAL_FILTERS = { from: monthStart, to: today, employeeNumber: "" };
+
 function WorkedHours() {
   const navigate =
     useNavigate();
 
-  const [filters, setFilters] =
-    useState({
-      from:
-        monthStart,
-      to:
-        today,
-      employeeNumber:
-        "",
-    });
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   const [comparison, setComparison] =
     useState({
@@ -80,10 +74,6 @@ function WorkedHours() {
 
   const [adminBusy, setAdminBusy] =
     useState(false);
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   useEffect(() => {
     if (!sourceMessage && !sourceError) {
@@ -204,56 +194,20 @@ function WorkedHours() {
    * Worked Hours remains editable afterwards for an approved
    * client/admin override.
    */
-  useEffect(() => {
-    if (
-      manualForm.workedDays === "" ||
-      manualForm.workedDays === null ||
-      manualForm.workedDays === undefined ||
-      dailyHoursBasis === null ||
-      !Number.isFinite(Number(dailyHoursBasis))
-    ) {
-      return;
-    }
-
-    const days = Number(
-      manualForm.workedDays
-    );
-
-    if (!Number.isFinite(days)) {
-      return;
-    }
-
-    const calculatedHours =
-      roundInput(
-        days *
-          Number(dailyHoursBasis)
-      );
-
-    setManualForm((current) => {
-      if (
-        String(current.workedHours) ===
-        String(calculatedHours)
-      ) {
-        return current;
+  const [previousHoursInput, setPreviousHoursInput] = useState(null);
+  const workedDays = manualForm.workedDays;
+  if (previousHoursInput?.workedDays !== workedDays ||
+      previousHoursInput?.dailyHoursBasis !== dailyHoursBasis) {
+    setPreviousHoursInput({ workedDays, dailyHoursBasis });
+    if (workedDays != null && workedDays !== "" && dailyHoursBasis !== null &&
+        Number.isFinite(Number(workedDays)) && Number.isFinite(Number(dailyHoursBasis))) {
+      const workedHours = roundInput(Number(workedDays) * Number(dailyHoursBasis));
+      if (String(manualForm.workedHours) !== String(workedHours)) {
+        setManualForm({ ...manualForm, workedHours });
       }
-
-      return {
-        ...current,
-        workedHours:
-          calculatedHours,
-      };
-    });
-  }, [
-    manualForm.workedDays,
-    dailyHoursBasis,
-  ]);
-  async function loadData(
-    nextFilters = filters
-  ) {
-    setLoading(true);
-    setFilterError("");
-
-    try {
+    }
+  }
+  const fetchData = useCallback((nextFilters = {}) => {
       const params =
         new URLSearchParams();
 
@@ -285,12 +239,7 @@ function WorkedHours() {
           ? `?${params.toString()}`
           : "";
 
-      const [
-        comparisonResult,
-        basisResult,
-        manualResult,
-      ] =
-        await Promise.all([
+    return Promise.all([
           apiRequest(
             `/api/attendance/scheduled-vs-actual${suffix}`
           ),
@@ -300,7 +249,7 @@ function WorkedHours() {
           apiRequest(
             `/api/attendance/manual-payroll-inputs${suffix}`
           ),
-        ]);
+    ]).then(([comparisonResult, basisResult, manualResult]) => {
 
       setComparison(
         comparisonResult.data || {
@@ -318,15 +267,21 @@ function WorkedHours() {
       setManualEntries(
         manualResult.data || []
       );
-    } catch (err) {
+    }).catch((err) => {
       setFilterError(
         err.message ||
           "Unable to load attendance comparison."
       );
-    } finally {
-      setLoading(false);
-    }
-  }
+    }).finally(() => setLoading(false));
+  }, []);
+
+  const loadData = (nextFilters = filters) => {
+    setLoading(true);
+    setFilterError("");
+    return fetchData(nextFilters);
+  };
+
+  useEffect(() => { fetchData(INITIAL_FILTERS); }, [fetchData]);
 
   async function applyFilters(
     event

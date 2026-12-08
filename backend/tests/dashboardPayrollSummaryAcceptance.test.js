@@ -18,7 +18,11 @@ const payrollSummary = read(repoRoot, "src", "components", "dashboard", "Payroll
 const branchScope = read(backendRoot, "src", "routes", "activeBranchScopeRoutes.js");
 const payrollOperations = read(backendRoot, "src", "services", "payrollOperationsService.js");
 
-expect(dashboard, 'apiRequest("/api/payroll/runs")', "Dashboard does not load authoritative payroll runs.");
+assert.match(
+  dashboard,
+  /apiRequest\("\/api\/payroll\/runs"\s*(?:,|\))/,
+  "Dashboard does not load authoritative payroll runs."
+);
 expect(dashboard, "latestPayrollRun.netPreviewTotal", "Dashboard payroll KPI does not use the latest run net payroll total.");
 expect(dashboard, "<PayrollSummary summary={payrollSummary} />", "Detailed Payroll Summary is not connected to the dashboard payroll data.");
 assert.ok(

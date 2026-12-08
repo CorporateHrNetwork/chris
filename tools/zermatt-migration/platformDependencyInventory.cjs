@@ -25,7 +25,7 @@ async function capturePlatformDependencies(client) {
    authUsers:Number(platform.rows[0].auth_users),storageObjects:Number(platform.rows[0].storage_objects),
    storageBuckets:Number(platform.rows[0].storage_buckets)};
   await client.query("COMMIT");return result;
- }catch(err){try{await client.query("ROLLBACK")}catch{};throw err}
+ }catch(err){try{await client.query("ROLLBACK")}catch { /* Preserve the original failure if rollback also fails. */ };throw err}
 }
 function evaluatePlatformDependencyGate(source,controls={}) {
  if(!source || source.schemaVersion!==1 || !Array.isArray(source.schemas) ||

@@ -161,7 +161,7 @@ function cartesianChartXml(chart, chartIndex) {
   );
 }
 
-function pieChartXml(chart, chartIndex) {
+function pieChartXml(chart) {
   const series = chart.series?.[0] || {};
   const colors = series.pointColors || ["2EE98B", "F2CF57", "60A5FA", "FB7185", "A78BFA", "34D399", "F59E0B", "22D3EE"];
   const pointXml = (series.values || []).map((_, index) =>
@@ -251,7 +251,7 @@ function addNativeExcelCharts(buffer, charts = [], { sheetPath = "xl/worksheets/
 
   validCharts.forEach((chart, index) => {
     const xml = chart.type === "pie"
-      ? pieChartXml(chart, index + 1)
+      ? pieChartXml(chart)
       : cartesianChartXml(chart, index + 1);
     writeXml(cfb, "xl/charts/chart" + (index + 1) + ".xml", xml);
   });

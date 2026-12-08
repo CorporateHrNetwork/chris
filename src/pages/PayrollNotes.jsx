@@ -7,8 +7,8 @@ const blank={employeeId:'',payrollPeriodId:'',category:'OTHER',originalNote:''};
 const money=v=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:2}).format(Number(v || 0));
 function SpeechToText({value,onChange,disabled=false}) {
   const [listening,setListening]=useState(false);
-  const [supported,setSupported]=useState(true);
-  useEffect(()=>{setSupported(Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));},[]);
+  const supported = typeof window !== "undefined" &&
+    Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const toggle=()=>{
     if(!supported) return;
     if(listening){ window.__chrisSpeechRecognition?.stop(); return; }

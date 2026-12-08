@@ -28,6 +28,12 @@ import {
 
 import useAuthorization from "../../hooks/useAuthorization";
 
+const EXITED_STATUSES = [
+  "Resigned",
+  "Terminated",
+  "Retired",
+];
+
 function EmployeeTable() {
   const navigate =
     useNavigate();
@@ -238,17 +244,13 @@ function EmployeeTable() {
   ============================================================
   */
 
-  const fetchEmployees =
-    useCallback(
-      async () => {
-        try {
-          setLoading(true);
-          setError("");
+  const showError = useCallback((message) => {
+    setError(message);
+    setTimeout(() => setError(""), 5000);
+  }, []);
 
-          const result =
-            await apiRequest(
-              "/api/employees"
-            );
+  const requestEmployees = useCallback(() => apiRequest("/api/employees")
+    .then((result) => {
 
           const normalizedEmployees =
             (
@@ -364,7 +366,8 @@ function EmployeeTable() {
           setEmployees(
             normalizedEmployees
           );
-        } catch (err) {
+    })
+    .catch((err) => {
           console.error(
             "Employee API error:",
             err
@@ -374,16 +377,15 @@ function EmployeeTable() {
             err.message ||
               "CHRIS could not load employee records."
           );
-        } finally {
-          setLoading(false);
-        }
-      },
-      []
-    );
+    }).finally(() => setLoading(false)), [showError]);
 
-  useEffect(() => {
-    fetchEmployees();
-  }, [fetchEmployees]);
+  const fetchEmployees = () => {
+    setLoading(true);
+    setError("");
+    return requestEmployees();
+  };
+
+  useEffect(() => { requestEmployees(); }, [requestEmployees]);
 
   /*
   ============================================================
@@ -391,19 +393,14 @@ function EmployeeTable() {
   ============================================================
   */
 
-  const fetchOrganizationLocations =
-    useCallback(
-      async () => {
-        try {
-          const result =
-            await apiRequest(
-              "/api/location-catalog"
-            );
+  const fetchOrganizationLocations = useCallback(() => apiRequest("/api/location-catalog")
+    .then((result) => {
 
           setOrganizationLocations(
             result.data || []
           );
-        } catch (err) {
+    })
+    .catch((err) => {
           console.error(
             "CHRIS location catalogue error:",
             err
@@ -413,14 +410,9 @@ function EmployeeTable() {
             err.message ||
               "CHRIS could not load organization locations."
           );
-        }
-      },
-      []
-    );
+    }), [showError]);
 
-  useEffect(() => {
-    fetchOrganizationLocations();
-  }, [fetchOrganizationLocations]);
+  useEffect(() => { fetchOrganizationLocations(); }, [fetchOrganizationLocations]);
 
   /*
   ============================================================
@@ -428,15 +420,7 @@ function EmployeeTable() {
   ============================================================
   */
 
-  const fetchOrganizationCareerStructure =
-    useCallback(
-      async () => {
-        try {
-          const [
-            departmentResult,
-            designationResult,
-          ] =
-            await Promise.all([
+  const fetchOrganizationCareerStructure = useCallback(() => Promise.all([
               apiRequest(
                 "/api/employees/career/departments"
               ),
@@ -444,7 +428,8 @@ function EmployeeTable() {
               apiRequest(
                 "/api/employees/career/catalog"
               ),
-            ]);
+            ])
+    .then(([departmentResult, designationResult]) => {
 
           setOrganizationDepartments(
             (
@@ -470,7 +455,8 @@ function EmployeeTable() {
                   false
             )
           );
-        } catch (err) {
+    })
+    .catch((err) => {
           console.error(
             "CHRIS career structure catalogue error:",
             err
@@ -480,14 +466,9 @@ function EmployeeTable() {
             err.message ||
               "CHRIS could not load the department and designation structure."
           );
-        }
-      },
-      []
-    );
+    }), [showError]);
 
-  useEffect(() => {
-    fetchOrganizationCareerStructure();
-  }, [fetchOrganizationCareerStructure]);
+  useEffect(() => { fetchOrganizationCareerStructure(); }, [fetchOrganizationCareerStructure]);
 
   /*
   ============================================================
@@ -501,12 +482,6 @@ function EmployeeTable() {
   employment status is RESIGNED, TERMINATED or RETIRED.
   ============================================================
   */
-
-  const EXITED_STATUSES = [
-    "Resigned",
-    "Terminated",
-    "Retired",
-  ];
 
   const currentEmployees =
     useMemo(
@@ -799,24 +774,6 @@ function EmployeeTable() {
       setTimeout(() => {
         setSuccess("");
       }, 4000);
-    };
-
-
-  /*
-  ============================================================
-  ERROR MESSAGE
-  ============================================================
-  */
-
-  const showError =
-    (message) => {
-      setError(
-        message
-      );
-
-      setTimeout(() => {
-        setError("");
-      }, 5000);
     };
 
   /*

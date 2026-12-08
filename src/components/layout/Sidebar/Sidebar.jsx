@@ -1,5 +1,5 @@
 import { hasPayrollNotesAccess } from "../../../utils/payrollNotesAccess";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   FaBriefcase,
@@ -128,11 +128,16 @@ function Sidebar() {
     return true;
   };
 
-  useEffect(() => {
-    const activeGroup = visibleGroups.find((group) => group.children?.some((child) => pathMatches(child.path, false)));
-    if (!activeGroup) return;
-    setOpenGroups((current) => current[activeGroup.id] ? current : { [activeGroup.id]: true });
-  }, [location.pathname, visibleGroups]);
+  const activeGroupId = visibleGroups.find((group) =>
+    group.children?.some((child) => pathMatches(child.path))
+  )?.id;
+  const [previousMenu, setPreviousMenu] = useState(null);
+  if (previousMenu?.pathname !== location.pathname || previousMenu?.groups !== visibleGroups) {
+    setPreviousMenu({ pathname: location.pathname, groups: visibleGroups });
+    if (activeGroupId && !openGroups[activeGroupId]) {
+      setOpenGroups({ [activeGroupId]: true });
+    }
+  }
 
   const isChildActive = (childPath, routerActive) => {
     if (!childPath) return false;

@@ -13,7 +13,6 @@ process.env.OPENAI_API_KEY="";
 const prisma=require("../src/config/prisma");
 const bcrypt=require("bcryptjs");
 const S=require("../src/services/performanceEvaluationService");
-const R=require("../src/services/performanceEvaluationRules");
 const report={synthetic:true,source:"PR #140 candidate with route-shell import and explicit cycle labels",checks:[],startedAt:new Date().toISOString()};
 const root=path.resolve(__dirname,"../..");
 const dataRoot=path.resolve(process.env.CHRIS_PE_REHEARSAL_OUTPUT||path.join(root,"../chris-pe-testdata-140"));

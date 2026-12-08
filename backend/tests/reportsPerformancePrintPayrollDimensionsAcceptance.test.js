@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..", "..");
 const reportsPage = fs.readFileSync(path.join(root, "src/pages/Reports.jsx"), "utf8");
+const printCss = fs.readFileSync(path.join(root, "src/styles/ChrisPrintVisualLanguage.css"), "utf8");
 const reportsCss = fs.readFileSync(path.join(root, "src/pages/Reports.css"), "utf8");
 const printableBranding = fs.readFileSync(
   path.join(root, "src/components/reporting/PrintableReportBranding.jsx"),
@@ -120,8 +121,10 @@ test("printable reports are owned by the client organisation and credit CHRiS in
 test("bar-based report visuals use CHRiS summary cards and inherit readable global print colours", () => {
   assert.ok(reportsPage.includes('variant="summary"'));
   assert.ok(reportsPage.includes('background: "#FFFFFF"'));
-  assert.ok(reportsPage.includes('color: "#064E3B"'));
-  assert.ok(reportsPage.includes('color: "#64748B"'));
+  assert.match(printCss, /--chris-print-green: #064e3b/i);
+  assert.match(printCss, /--chris-print-muted: #64748b/i);
+  assert.match(reportsCss, /\.reports-panel--summary h2\s*\{\s*color: var\(--chris-print-green\)/);
+  assert.match(reportsCss, /\.reports-panel--summary > div:first-child div:last-child\s*\{\s*color: var\(--chris-print-muted\)/);
   assert.ok(reportsCss.includes(".reports-panel--summary"));
   assert.ok(reportsCss.includes("var(--chris-print-green)"));
   assert.ok(reportsCss.includes("var(--chris-print-paper)"));

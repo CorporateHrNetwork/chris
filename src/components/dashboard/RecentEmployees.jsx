@@ -14,10 +14,11 @@ const fullName = (employee) =>
   employee.fullName || "Unnamed employee";
 
 function RecentEmployees() {
-  const [employees, setEmployees] = useState([]);
   const [locationId, setLocationId] = useState(() => getActiveLocationId());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [result, setResult] = useState(null);
+  const loading = !result || result.locationId !== locationId;
+  const error = !loading && result.error;
+  const employees = loading ? [] : result.employees;
 
   useEffect(() => {
     const onLocationChange = () => setLocationId(getActiveLocationId());
@@ -27,16 +28,17 @@ function RecentEmployees() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(false);
     apiRequest("/api/employees")
       .then((response) => {
-        if (active) setEmployees(Array.isArray(response?.data) ? response.data : []);
+        if (active) setResult({
+          locationId,
+          employees: Array.isArray(response?.data) ? response.data : [],
+          error: false,
+        });
       })
       .catch(() => {
-        if (active) { setEmployees([]); setError(true); }
-      })
-      .finally(() => { if (active) setLoading(false); });
+        if (active) setResult({ locationId, employees: [], error: true });
+      });
     return () => { active = false; };
   }, [locationId]);
 

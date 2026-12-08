@@ -137,9 +137,9 @@ test("Next of Kin, Emergency Contact, Legal and Assets share ordered progression
 test("backend rejects blank required section payload before progress mutation", () => {
   const routes = read("backend/src/routes/onboardingRoutes.js");
   const sectionRoute = routes.slice(routes.indexOf('"/records/:id/sections/:sectionKey"'));
-  assert.match(sectionRoute, /ONBOARDING_SECTION_REQUIRED/);
+  assert.match(sectionRoute, /return res\.status\(422\)\.json\(\{[\s\S]*?code: "ONBOARDING_SECTION_INCOMPLETE"/);
   assert.match(sectionRoute, /buildCompletion\(req\.params\.sectionKey, incomingData\)\.length === 0/);
-  assert.ok(sectionRoute.indexOf("ONBOARDING_SECTION_REQUIRED") < sectionRoute.indexOf("await applySectionProgress"));
+  assert.ok(sectionRoute.indexOf("ONBOARDING_SECTION_INCOMPLETE") < sectionRoute.indexOf("await applySectionProgress"));
 });
 
 test("final completion closes the editor and task success alone auto-dismisses", () => {

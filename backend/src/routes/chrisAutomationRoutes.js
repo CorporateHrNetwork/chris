@@ -19,10 +19,6 @@ router.use((req,res,next)=>{
 
 const id = () => crypto.randomUUID();
 const text = (v) => String(v ?? "").trim();
-const isoDate = (v) => {
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
-};
 
 const fallbackKpis = (title = "", department = "") => {
   const t = `${title} ${department}`.toLowerCase();
@@ -82,7 +78,7 @@ async function aiKpis({ title, department, level }) {
     if (!response.ok) throw new Error("OpenAI KPI generation failed.");
     const body = await response.json();
     const raw = body.output_text || body.output?.flatMap((item) => item.content || []).find((part) => part.type === "output_text")?.text || "";
-    const parsed = JSON.parse(raw.replace(/\`\`\`json|\`\`\`/g, "").trim());
+    const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
     if (!Array.isArray(parsed.kpis) || parsed.kpis.length < 3) throw new Error("Invalid KPI response.");
     return { source: "AI_AGENT", kpis: parsed.kpis.slice(0, 6) };
   } catch (error) {
@@ -91,7 +87,7 @@ async function aiKpis({ title, department, level }) {
   }
 }
 
-async function ensureCycle(organizationId, year, quarter, actorUserId) {
+async function ensureCycle(organizationId, year, quarter) {
   const y = Number(year);
   const q = Number(quarter);
   if (!Number.isInteger(y) || !Number.isInteger(q) || q < 1 || q > 4) throw new Error("Valid year and quarter are required.");
@@ -155,7 +151,7 @@ router.post("/performance/kpis/generate", requirePermission("performance.manage"
       WHERE e."organizationId"=$1 AND e."id"=$2 LIMIT 1`, req.auth.organizationId,employeeId
   ))[0];
   if(!employee) return res.status(404).json({status:"error",message:"Employee not found."});
-  const cycle=await ensureCycle(req.auth.organizationId,req.body?.year || new Date().getUTCFullYear(),req.body?.quarter || Math.floor(new Date().getUTCMonth()/3)+1,req.auth.userId);
+  const cycle=await ensureCycle(req.auth.organizationId,req.body?.year || new Date().getUTCFullYear(),req.body?.quarter || Math.floor(new Date().getUTCMonth()/3)+1);
   const generated=await aiKpis({title:employee.designation,department:employee.department,level:req.body?.level});
   const saved=[];
   for(const k of generated.kpis){

@@ -159,13 +159,16 @@ async function saveEntitlementMatrixRule({ organizationId, actorUserId, input })
 
 async function buildProvisioningPreview({
   organizationId, leaveYear, policyIds, employeeNumbers,
-  baselineOnly = false, rebaseExisting = false, newHire = false, tx = prisma,
+  baselineOnly = false, rebaseExisting = false, newHire = false, tx = prisma, asOf = new Date(),
 }) {
   const year = validYear(leaveYear);
   const selectedPolicyIds = normalizedList(policyIds);
   const selectedEmployees = normalizedList(employeeNumbers);
   const start = new Date(Date.UTC(year, 0, 1));
   const end = new Date(Date.UTC(year + 1, 0, 1));
+  // Preview the current rule within the requested leave year. A scheduled
+  // revision later in that year must not replace the rule in force today.
+  const matrixDate = new Date(Math.min(end.getTime() - 1, Math.max(start.getTime(), asOf.getTime())));
   let policies = await tx.leavePolicy.findMany({
     where: {
       organizationId, status: "ACTIVE", isActive: true, effectiveFrom: { lt: end },
@@ -217,10 +220,11 @@ async function buildProvisioningPreview({
   const allocatedPolicyIds = new Set(existingAllocations.map((row) => `${row.employeeId}:${row.leavePolicyId}`));
   const rules = policies.length ? await tx.leaveEntitlementMatrixRule.findMany({
     where: {
-      organizationId, isActive: true, effectiveFrom: { lt: end },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: start } }],
+      organizationId, isActive: true, effectiveFrom: { lte: matrixDate },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: matrixDate } }],
       leavePolicyId: { in: policies.map((policy) => policy.id) },
     },
+    orderBy: { effectiveFrom: "asc" },
   }) : [];
   const ruleMap = new Map(rules.map((rule) => [`${rule.levelNumber}:${rule.leavePolicyId}`, rule]));
   const rows = [];

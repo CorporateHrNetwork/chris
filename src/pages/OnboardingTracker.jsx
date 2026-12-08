@@ -12,7 +12,7 @@ const date = (value) => value ? new Date(value).toLocaleDateString("en-NG") : "â
 const readable = (value) => String(value || "").replaceAll("_", " ")
   .toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-export function outstandingSections(record) {
+function outstandingSections(record) {
   return (record.template?.sections || []).filter(
     (section) => section.required !== false &&
       record.sectionProgress?.[section.key]?.completed !== true
@@ -63,7 +63,6 @@ export default function OnboardingTracker() {
     });
   }, [records, search, department, status]);
 
-  useEffect(() => { setPage(1); }, [search, department, status]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const displayed = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -74,9 +73,9 @@ export default function OnboardingTracker() {
     </header>
 
     <section style={filterStyle} aria-label="Onboarding Tracker filters">
-      <label style={fieldStyle}><span>Search Employee</span><input style={controlStyle} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Employee number or name" /></label>
-      <label style={fieldStyle}><span>Department</span><select style={controlStyle} value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">All departments</option>{departments.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-      <label style={fieldStyle}><span>Status</span><select style={controlStyle} value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{statuses.map((value) => <option key={value} value={value}>{readable(value)}</option>)}</select></label>
+      <label style={fieldStyle}><span>Search Employee</span><input style={controlStyle} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Employee number or name" /></label>
+      <label style={fieldStyle}><span>Department</span><select style={controlStyle} value={department} onChange={(event) => { setDepartment(event.target.value); setPage(1); }}><option value="">All departments</option>{departments.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <label style={fieldStyle}><span>Status</span><select style={controlStyle} value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option>{statuses.map((value) => <option key={value} value={value}>{readable(value)}</option>)}</select></label>
     </section>
 
     {error && <div role="alert" style={errorStyle}>{error}</div>}
