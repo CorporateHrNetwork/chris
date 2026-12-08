@@ -248,7 +248,7 @@ export default function SupportDesk() {
                           <span style={cancelledBadge} title={ticket.cancellationReason || "Cancelled by requester before Support attendance"}>CANCELLED</span>
                         ) : access?.canManage ? (
                           <select style={select} value={ticket.status || "NEW"} disabled={Boolean(caseAction)} onChange={(event) => updateStatus(ticket, event.target.value)}>
-                            {statusOptions.filter((status) => status !== "CANCELLED" && (activeTicket.channel !== "CHRIS_CLIENT_PORTAL" || !["RESOLVED", "CLOSED"].includes(status) || status === activeTicket.status)).map((status) => <option key={status}>{status}</option>)}
+                            {editableStatuses(ticket).map((status) => <option key={status}>{status}</option>)}
                           </select>
                         ) : <span>{formatStatus(ticket.status)}</span>}
                       </td>
@@ -307,7 +307,7 @@ export default function SupportDesk() {
                     <div style={eyebrow}>CASE STATUS</div>
                     {activeTicket.suggestedRoute && <p style={muted}>AI routing suggestion: {activeTicket.suggestedRoute.toLowerCase().replaceAll("_", " ")}</p>}
                     <select style={{ ...select, width: "100%", marginTop: 8 }} value={activeTicket.status || "NEW"} disabled={Boolean(caseAction)} onChange={(event) => updateStatus(activeTicket, event.target.value)}>
-                      {statusOptions.filter((status) => status !== "CANCELLED").map((status) => <option key={status}>{status}</option>)}
+                      {editableStatuses(activeTicket).map((status) => <option key={status}>{status}</option>)}
                     </select>
                     <small style={muted}>Move the case through triage, assignment, work, deployment and client validation.</small>
                   </div>
@@ -445,6 +445,12 @@ function Metric({ label, value }) {
 
 function CaseMeta({ label, value }) {
   return <div style={caseMeta}><span>{label}</span><strong>{value || "—"}</strong></div>;
+}
+
+function editableStatuses(ticket) {
+  return statusOptions.filter((status) => status !== "CANCELLED" && (
+    ticket.channel !== "CHRIS_CLIENT_PORTAL" || !["RESOLVED", "CLOSED"].includes(status) || status === ticket.status
+  ));
 }
 
 function formatStatus(value) {
