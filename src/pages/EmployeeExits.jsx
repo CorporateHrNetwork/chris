@@ -620,6 +620,11 @@ export default function EmployeeExits() {
       setFeedback("Search for and select the approving authority before submitting the termination.");
       return;
     }
+    if (exitForm.exitType === "TERMINATION" && ["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) &&
+        !currentTerminationOptions?.cases?.some((item) => item.id === exitForm.disciplinaryCaseId)) {
+      setFeedback("Select a closed disciplinary or performance case for this employee before submitting.");
+      return;
+    }
 
     setBusy(true);
     setFeedback("");
@@ -1516,12 +1521,23 @@ export default function EmployeeExits() {
                         </Field>
                         {["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) && (
                           <Field label="Closed Disciplinary or Performance Case">
-                            <select required style={input} value={exitForm.disciplinaryCaseId} onChange={(e) => setExitField("disciplinaryCaseId", e.target.value)}>
-                              <option value="">{currentTerminationOptions?.cases?.length ? "Select linked case" : "No closed case available"}</option>
-                              {currentTerminationOptions?.cases?.map((item) => (
-                                <option key={item.id} value={item.id}>{item.caseNumber}</option>
-                              ))}
-                            </select>
+                            {currentTerminationOptions?.cases?.length ? (
+                              <ExitSearchSelect
+                                key={terminationEmployeeId + ":" + exitForm.terminationReasonClass}
+                                label="Closed Disciplinary or Performance Case"
+                                placeholder="Search by case number or decision date"
+                                options={currentTerminationOptions.cases.map((item) => ({
+                                  value: item.id,
+                                  label: item.decidedAt ? item.caseNumber + " - " + dateText(item.decidedAt) : item.caseNumber,
+                                }))}
+                                selectedId={exitForm.disciplinaryCaseId}
+                                onSelect={(id) => setExitField("disciplinaryCaseId", id)}
+                              />
+                            ) : (
+                              <p style={muted} role="status">
+                                {currentTerminationOptions?.cases ? "No closed cases are recorded for this employee. Close the relevant case in Disciplinary Procedures before continuing." : "Closed cases are not available yet."}
+                              </p>
+                            )}
                           </Field>
                         )}
                       </>
@@ -2240,16 +2256,20 @@ function ExitDocumentSection({
 }
 
 function ApprovingAuthoritySelect({ authorities, selectedId, onSelect }) {
-  const [query, setQuery] = useState("");
   const options = (authorities || []).map((user) => {
     const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
     return { value: user.id, label: name ? [name, user.email].filter(Boolean).join(" - ") : user.email };
   });
+  return <ExitSearchSelect label="Approving Authority" placeholder="Search by name or email" options={options} selectedId={selectedId} onSelect={onSelect} />;
+}
+
+function ExitSearchSelect({ label, placeholder, options, selectedId, onSelect }) {
+  const [query, setQuery] = useState("");
   const selected = options.find(({ value }) => value === selectedId);
   return (
     <SearchableRegistrySelect
-      ariaLabel="Approving Authority"
-      placeholder="Search by name or email"
+      ariaLabel={label}
+      placeholder={placeholder}
       value={selected?.label ?? query}
       options={options}
       inputStyle={input}
