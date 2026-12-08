@@ -1130,7 +1130,11 @@ export default function EmployeeExits() {
                       <SettlementLine label="Extra Day Work Overtime" value={accountCredits?.extraDayOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementLine label="Extra Hours Work Overtime" value={accountCredits?.extraHoursOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementInputLine label="Bonus / Gift" value={settlementForm.bonusGift} onChange={(value) => setSettlementField("bonusGift", value)} amount={accountCredits?.bonusGift} currency={accountSalary?.currency} />
+                      {(settlementPreview?.hrInputs?.noticeResponsibleParty ?? snapshot.hrInputs?.noticeResponsibleParty) === "COMPANY" ? (
+                        <SettlementLine label="In Lieu of Notice Pay (Company Payable)" value={accountCredits?.noticePay} currency={accountSalary?.currency} source="System: company notice shortfall" />
+                      ) : (
                       <SettlementInputLine label="In Lieu of Notice Pay" inputLabel="Days" value={settlementForm.noticePayDays} onChange={(value) => setSettlementField("noticePayDays", value)} amount={accountCredits?.noticePay} currency={accountSalary?.currency} />
+                      )}
                       <SettlementInputLine label="Previous Salary Short Paid" value={settlementForm.previousSalaryShortPaid} onChange={(value) => setSettlementField("previousSalaryShortPaid", value)} amount={accountCredits?.previousSalaryShortPaid} currency={accountSalary?.currency} />
                     </SettlementAccountSection>
                     </div>
@@ -1507,6 +1511,7 @@ export default function EmployeeExits() {
                         </div>
 
                         <div style={exitNoticePreviewGrid}>
+                          <div><span>Notice Responsibility</span><strong>{exitForm.exitType === "TERMINATION" ? "Company" : exitForm.exitType === "RESIGNATION" ? "Outgoing employee" : "Review notice terms"}</strong></div>
                           <div><span>Notice Date</span><strong>{exitForm.noticeDate ? dateText(exitForm.noticeDate) : "—"}</strong></div>
                           <div><span>Last Working Day</span><strong>{exitForm.lastWorkingDay ? dateText(exitForm.lastWorkingDay) : "—"}</strong></div>
                           <div><span>Entitled Notice</span><strong>{Number(exitForm.entitledNoticeDays || 0)} days</strong></div>

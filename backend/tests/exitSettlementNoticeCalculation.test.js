@@ -5,6 +5,7 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL || "postgresql://chris:chris@127.0.0.1:5432/chris_test";
 
 const {
+  calculateAccount,
   noticeDaysBetween,
   resolveNoticePosition,
 } = require("../src/services/exitSettlementService");
@@ -39,4 +40,27 @@ test("waived or not-required notice does not create a deduction deficiency", () 
     assert.equal(result.noticeDeficiencyDays, 0);
     assert.equal(result.deductionWaived, true);
   }
+});
+
+test("Zermatt company notice shortfall is paid once as an employee credit", () => {
+  const zero = { amount: 0 };
+  const system = {
+    salary: { dayRate: 1000 },
+    credits: { gratuityEosb: zero, annualLeaveAllowance: zero, outstandingSalary: zero, publicHolidayDays: zero, extraDayOvertime: zero, extraHoursOvertime: zero },
+    debits: { loanBalance: zero, salaryAdvance: zero },
+    notice: { responsibleParty: "COMPANY", entitledNoticeDays: 14, lastWorkingDay: "2026-09-15" },
+  };
+  assert.equal(calculateAccount(system, { noticePayDays: 99 }).netSettlement, 14000);
+  system.notice.noticeDate = "2026-09-08";
+  const partial = calculateAccount(system, {});
+  assert.equal(partial.credits.noticePay, 7000);
+  assert.equal(partial.debits.noticeDeduction, 0);
+  system.notice.noticeDate = "2026-09-01";
+  assert.equal(calculateAccount(system, {}).netSettlement, 0);
+  system.notice.responsibleParty = "EMPLOYEE";
+  assert.equal(calculateAccount(system, {}).debits.noticeDeduction, 0);
+  system.notice.noticeDate = "2026-09-08";
+  assert.equal(calculateAccount(system, {}).debits.noticeDeduction, 7000);
+  system.notice.noticeStatus = "WAIVED";
+  assert.equal(calculateAccount(system, {}).netSettlement, 0);
 });
