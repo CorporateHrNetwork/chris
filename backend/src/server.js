@@ -14,6 +14,8 @@ const {
   createZermattAnnualCarryoverScheduler,
 } = require("./services/zermattAnnualCarryoverScheduler");
 
+const { createSupportWhatsAppScheduler } = require("./services/supportDeskService");
+const supportWhatsAppScheduler = createSupportWhatsAppScheduler({ prisma });
 const PORT = process.env.PORT || 5000;
 const paystackConfigured = Boolean(String(process.env.PAYSTACK_SECRET_KEY || "").trim());
 
@@ -23,6 +25,7 @@ const snapshotScheduler = createWorkforceSnapshotScheduler({ prisma });
 const annualCarryoverScheduler = createZermattAnnualCarryoverScheduler({ prisma });
 const server = app.listen(PORT, async () => {
   console.log(`CHRIS API running on http://localhost:${PORT}`);
+  supportWhatsAppScheduler.start();
   if (shouldAutoStartSnapshotScheduler()) {
     try {
       await snapshotScheduler.start();
