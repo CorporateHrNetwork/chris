@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { FaArrowLeft, FaCheckCircle, FaPrint, FaRedo, FaSignOutAlt } from "react-icons/fa";
 import { apiRequest } from "../services/api";
+import SearchableRegistrySelect from "../components/common/SearchableRegistrySelect";
 import useAuthorization from "../hooks/useAuthorization";
 import { PrintableReportHeader, PrintableReportFooter } from "../components/reporting/PrintableReportBranding";
 import "./EmployeeExits.css";
@@ -615,6 +616,10 @@ export default function EmployeeExits() {
   async function initiateExit(event) {
     event.preventDefault();
     if (!selectedEmployee) return;
+    if (exitForm.exitType === "TERMINATION" && !currentTerminationOptions?.authorities?.some((user) => user.id === exitForm.terminationAuthorityUserId)) {
+      setFeedback("Search for and select the approving authority before submitting the termination.");
+      return;
+    }
 
     setBusy(true);
     setFeedback("");
@@ -1502,12 +1507,12 @@ export default function EmployeeExits() {
                           </select>
                         </Field>
                         <Field label="Approving Authority">
-                          <select required style={input} value={exitForm.terminationAuthorityUserId} onChange={(e) => setExitField("terminationAuthorityUserId", e.target.value)}>
-                            <option value="">Select the person who approved this termination</option>
-                            {currentTerminationOptions?.authorities?.map((user) => (
-                              <option key={user.id} value={user.id}>{[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email}</option>
-                            ))}
-                          </select>
+                          <ApprovingAuthoritySelect
+                            key={terminationEmployeeId}
+                            authorities={currentTerminationOptions?.authorities}
+                            selectedId={exitForm.terminationAuthorityUserId}
+                            onSelect={(id) => setExitField("terminationAuthorityUserId", id)}
+                          />
                         </Field>
                         {["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) && (
                           <Field label="Closed Disciplinary or Performance Case">
@@ -2231,6 +2236,28 @@ function ExitDocumentSection({
         </>
       ) : null}
     </section>
+  );
+}
+
+function ApprovingAuthoritySelect({ authorities, selectedId, onSelect }) {
+  const [query, setQuery] = useState("");
+  const options = (authorities || []).map((user) => {
+    const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
+    return { value: user.id, label: name ? [name, user.email].filter(Boolean).join(" - ") : user.email };
+  });
+  const selected = options.find(({ value }) => value === selectedId);
+  return (
+    <SearchableRegistrySelect
+      ariaLabel="Approving Authority"
+      placeholder="Search by name or email"
+      value={selected?.label ?? query}
+      options={options}
+      inputStyle={input}
+      onChange={(text, option) => {
+        setQuery(option ? "" : text);
+        onSelect(option?.value || "");
+      }}
+    />
   );
 }
 
