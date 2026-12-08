@@ -13,7 +13,7 @@ const {
 } = require("../services/lineManagerService");
 
 const { getExitRegister } = require("../services/exitRegisterService");
-const { assertTerminationReady } = require("../services/terminationGovernanceService");
+const { assertTerminationReady, REASON_CLASSES } = require("../services/terminationGovernanceService");
 const settlements = require("../services/exitSettlementService");
 
 const router = express.Router();
@@ -385,6 +385,36 @@ router.get(
   }
 );
 
+router.get("/termination-options/:employeeId", requirePermission("employees.update"), async (req, res) => {
+  const { organizationId, activeLocationId, locationScope, availableLocations = [] } = req.auth;
+  const locationFilter = activeLocationId
+    ? { locationId: activeLocationId }
+    : locationScope === "ALL_LOCATIONS" ? {} : { locationId: { in: availableLocations.map(({ id }) => id) } };
+  try {
+    const employee = await prisma.employee.findFirst({
+      where: { id: req.params.employeeId, organizationId, ...locationFilter }, select: { id: true },
+    });
+    if (!employee) return res.status(404).json({ status: "error", message: "Employee not found." });
+
+    const [authorities, cases] = await Promise.all([
+      prisma.user.findMany({
+        where: { organizationId, isActive: true, accessSuspendedAt: null },
+        select: { id: true, firstName: true, lastName: true, email: true },
+        orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+      }),
+      prisma.disciplinaryCase.findMany({
+        where: { organizationId, employeeId: employee.id, status: "CLOSED" },
+        select: { id: true, caseNumber: true, decidedAt: true },
+        orderBy: { decidedAt: "desc" },
+      }),
+    ]);
+    return res.json({ status: "success", data: { reasonClasses: REASON_CLASSES, authorities, cases } });
+  } catch (error) {
+    console.error("Load termination options error:", error);
+    return res.status(500).json({ status: "error", message: "Unable to load termination approval options." });
+  }
+});
+
 router.post(
   "/",
   requirePermission("employees.update"),
@@ -401,9 +431,10 @@ router.post(
           ? null
           : Number(entitledNoticeDaysRaw);
       const reason = text(req.body?.reason);
-      const terminationReasonClass = text(req.body?.terminationReasonClass)?.toUpperCase() || null;
-      const terminationAuthorityUserId = text(req.body?.terminationAuthorityUserId);
-      const disciplinaryCaseId = text(req.body?.disciplinaryCaseId);
+      const isTermination = EXIT_TYPES[exitType] === "TERMINATED";
+      const terminationReasonClass = isTermination ? text(req.body?.terminationReasonClass)?.toUpperCase() || null : null;
+      const terminationAuthorityUserId = isTermination ? text(req.body?.terminationAuthorityUserId) : null;
+      const disciplinaryCaseId = ["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass) ? text(req.body?.disciplinaryCaseId) : null;
 
       if (!employeeId) {
         return res.status(400).json({ status: "error", message: "Select an employee." });
@@ -442,6 +473,22 @@ router.post(
       }
       if (EXIT_TYPES[exitType] === "TERMINATED" && (!terminationReasonClass || !terminationAuthorityUserId)) {
         return res.status(400).json({ status: "error", code: "TERMINATION_GOVERNANCE_INPUT_REQUIRED", message: "Termination reason class and approving authority are required." });
+      }
+
+      if (EXIT_TYPES[exitType] === "TERMINATED") {
+        if (!REASON_CLASSES.includes(terminationReasonClass)) {
+          return res.status(400).json({ status: "error", message: "Select a supported termination reason class." });
+        }
+        const authority = await prisma.user.findFirst({
+          where: { id: terminationAuthorityUserId, organizationId, isActive: true, accessSuspendedAt: null }, select: { id: true },
+        });
+        if (!authority) return res.status(400).json({ status: "error", message: "Select an active approving authority in this organization." });
+        if (["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass)) {
+          const linkedCase = disciplinaryCaseId && await prisma.disciplinaryCase.findFirst({
+            where: { id: disciplinaryCaseId, organizationId, employeeId, status: "CLOSED" }, select: { id: true },
+          });
+          if (!linkedCase) return res.status(400).json({ status: "error", message: "Select a closed disciplinary or performance case for this employee." });
+        }
       }
 
       const employee = await prisma.employee.findFirst({
