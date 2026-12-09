@@ -5,7 +5,7 @@ const stateOf=row=>(row.processEvents||[]).filter(e=>e.eventType==='SIMPLE_WORKF
 const eventsInclude={processEvents:{where:{eventType:'SIMPLE_WORKFLOW'},orderBy:{createdAt:'desc'}}};
 async function roster(db,org){return db.user.findMany({where:{organizationId:org,isActive:true},include:{userRoles:{include:{role:true}},userLocations:true}});}
 function branch(u,employee,auth){return (!auth.activeLocationId||auth.activeLocationId===employee.locationId)&&(u.locationScope!=='ASSIGNED_LOCATIONS'||u.userLocations?.some(x=>x.locationId===employee.locationId));}
-function hrScope(u,employee,auth){return p.hr(roles(u))&&branch(u,employee,auth)&&(p.head(roles(u))||u.userLocations?.some(l=>l.locationId===employee.locationId));}
+function hrScope(u,employee,auth){return p.hr(roles(u))&&branch(u,employee,auth)&&(p.head(roles(u))||u.locationScope==='ALL_LOCATIONS'||u.userLocations?.some(l=>l.locationId===employee.locationId));}
 async function context(db,auth,row){
  const [u,employee]=await Promise.all([db.user.findFirst({where:{id:auth.userId,organizationId:auth.organizationId,isActive:true},include:{userRoles:{include:{role:true}},userLocations:true}}),db.employee.findFirst({where:{id:row.employeeId,organizationId:auth.organizationId}})]);
  if(!u||!employee)throw p.fail('Case is unavailable.',404);
