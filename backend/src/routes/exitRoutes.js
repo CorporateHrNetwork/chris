@@ -15,6 +15,8 @@ const {
 const { getExitRegister } = require("../services/exitRegisterService");
 const { assertTerminationReady, REASON_CLASSES } = require("../services/terminationGovernanceService");
 const settlements = require("../services/exitSettlementService");
+const { ZERMATT_SLUG } = require("../services/zermattLeaveAllowanceService");
+const usesSeparateExitWorkflow = (req) => req.auth.organization?.slug === ZERMATT_SLUG;
 
 const router = express.Router();
 router.use(requireAuth);
@@ -403,7 +405,7 @@ router.get("/termination-options/:employeeId", requirePermission("employees.upda
         orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       }),
       prisma.disciplinaryCase.findMany({
-        where: { organizationId, employeeId: employee.id, status: "CLOSED" },
+        where: { organizationId, employeeId: employee.id, ...(usesSeparateExitWorkflow(req) ? {} : { status: "CLOSED" }) },
         select: { id: true, caseNumber: true, decidedAt: true },
         orderBy: { decidedAt: "desc" },
       }),
@@ -483,11 +485,11 @@ router.post(
           where: { id: terminationAuthorityUserId, organizationId, isActive: true, accessSuspendedAt: null }, select: { id: true },
         });
         if (!authority) return res.status(400).json({ status: "error", message: "Select an active approving authority in this organization." });
-        if (["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass)) {
+        if (["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass) && (!usesSeparateExitWorkflow(req) || disciplinaryCaseId)) {
           const linkedCase = disciplinaryCaseId && await prisma.disciplinaryCase.findFirst({
-            where: { id: disciplinaryCaseId, organizationId, employeeId, status: "CLOSED" }, select: { id: true },
+            where: { id: disciplinaryCaseId, organizationId, employeeId, ...(usesSeparateExitWorkflow(req) ? {} : { status: "CLOSED" }) }, select: { id: true },
           });
-          if (!linkedCase) return res.status(400).json({ status: "error", message: "Select a closed disciplinary or performance case for this employee." });
+          if (!linkedCase) return res.status(400).json({ status: "error", message: usesSeparateExitWorkflow(req) ? "Select a case belonging to this employee or clear the optional link." : "Select a closed disciplinary or performance case for this employee." });
         }
       }
 
@@ -821,6 +823,7 @@ router.post(
             reasonClass: exitProcess.terminationReasonClass,
             authorityUserId: exitProcess.terminationAuthorityUserId,
             disciplinaryCaseId: exitProcess.disciplinaryCaseId,
+            requireCompletedCase: !usesSeparateExitWorkflow(req),
             effectiveDate: exitProcess.lastWorkingDay,
           });
         }

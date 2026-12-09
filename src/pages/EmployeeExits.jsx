@@ -415,6 +415,7 @@ export default function EmployeeExits() {
     return () => { current = false; };
   }, [canUpdate, terminationEmployeeId, terminationOptionsReload]);
   const currentTerminationOptions = terminationOptions?.employeeId === terminationEmployeeId ? terminationOptions : null;
+  const separateExitWorkflow = profile?.organization?.slug === "zermatt-liquor-limited";
   const linkedCases = currentTerminationOptions?.cases ?? [];
   const linkedCaseUnavailable = currentTerminationOptions?.error
     ? "CHRiS could not load closed cases. Retry loading cases."
@@ -629,7 +630,7 @@ export default function EmployeeExits() {
       setFeedback("Search for and select the approving authority before submitting the termination.");
       return;
     }
-    if (exitForm.exitType === "TERMINATION" && ["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) &&
+    if (!separateExitWorkflow && exitForm.exitType === "TERMINATION" && ["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) &&
         !currentTerminationOptions?.cases?.some((item) => item.id === exitForm.disciplinaryCaseId)) {
       setFeedback(linkedCaseUnavailable || "Select a closed disciplinary or performance case for this employee before submitting.");
       return;
@@ -1529,10 +1530,10 @@ export default function EmployeeExits() {
                           />
                         </Field>
                         {["MISCONDUCT", "PERFORMANCE"].includes(exitForm.terminationReasonClass) && (
-                          <Field label="Closed Disciplinary or Performance Case">
+                          <Field label={separateExitWorkflow ? "Related disciplinary or performance case (optional)" : "Closed Disciplinary or Performance Case"}>
                             <ExitSearchSelect
                               key={terminationEmployeeId + ":" + exitForm.terminationReasonClass}
-                              label="Closed Disciplinary or Performance Case"
+                              label={separateExitWorkflow ? "Related disciplinary or performance case" : "Closed Disciplinary or Performance Case"}
                               placeholder={linkedCases.length ? "Search by case number or decision date" : "No case available to select"}
                               options={linkedCases.map((item) => ({
                                 value: item.id,
@@ -1542,7 +1543,9 @@ export default function EmployeeExits() {
                               onSelect={(id) => setExitField("disciplinaryCaseId", id)}
                               disabled={!linkedCases.length}
                             />
-                            {linkedCaseUnavailable && <p style={muted} role="status">{linkedCaseUnavailable}</p>}
+                            {separateExitWorkflow ? (
+                              <p style={muted}>You can process this exit while the related case remains open. Linking a case is optional.</p>
+                            ) : linkedCaseUnavailable && <p style={muted} role="status">{linkedCaseUnavailable}</p>}
                             {currentTerminationOptions?.error && (
                               <button type="button" style={secondaryButton} onClick={() => {
                                 setTerminationOptions(null);

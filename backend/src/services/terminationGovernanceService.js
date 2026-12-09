@@ -26,19 +26,21 @@ async function assessTerminationReadiness(prisma, input) {
   if (effectiveDate && employee.hireDate && effectiveDate < employee.hireDate) blockers.push("Termination date cannot precede the employee hire date.");
   if (["TERMINATED","RESIGNED","RETIRED","INACTIVE"].includes(employee.status)) blockers.push("Employee is already in a terminal employment status.");
   const authority = input.authorityUserId ? await prisma.user.findFirst({
-    where: { id: input.authorityUserId, organizationId: input.organizationId, isActive: true }, select: { id: true },
+    where: { id: input.authorityUserId, organizationId: input.organizationId, isActive: true, accessSuspendedAt: null }, select: { id: true },
   }) : null;
   if (!authority) blockers.push("An active termination authority in this organization is required.");
 
   let disciplinaryCase = null;
-  if (["MISCONDUCT","PERFORMANCE"].includes(reasonClass)) {
+  const requireCompletedCase = input.requireCompletedCase !== false;
+  if (input.disciplinaryCaseId || (requireCompletedCase && ["MISCONDUCT","PERFORMANCE"].includes(reasonClass))) {
     disciplinaryCase = input.disciplinaryCaseId ? await prisma.disciplinaryCase.findFirst({
       where: { id: input.disciplinaryCaseId, organizationId: input.organizationId, employeeId: employee.id },
       include: { processEvents: { orderBy: { occurredAt: "asc" } }, evidenceVersions: true },
     }) : null;
-    if (!disciplinaryCase) blockers.push(`A linked ${reasonClass === "PERFORMANCE" ? "performance-management" : "disciplinary"} case is required.`);
+    if (!disciplinaryCase && !requireCompletedCase) blockers.push("The optional case reference must belong to this employee.");
+    if (!disciplinaryCase && requireCompletedCase) blockers.push(`A linked ${reasonClass === "PERFORMANCE" ? "performance-management" : "disciplinary"} case is required.`);
   }
-  if (disciplinaryCase) {
+  if (disciplinaryCase && requireCompletedCase) {
     if (disciplinaryCase.status !== "CLOSED") blockers.push("The linked case must reach a closed decision before termination.");
     if (!disciplinaryCase.outcome || !disciplinaryCase.decidedAt) blockers.push("A documented and dated case outcome is required.");
     if (!(disciplinaryCase.evidenceVersions || []).some((item) => item.finalizedAt)) blockers.push("At least one finalized evidence version is required.");
