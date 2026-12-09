@@ -1237,7 +1237,7 @@ export default function EmployeeExits() {
                 <section className="chris-print-document exit-settlement-print-document" data-settlement-print-state={settlementPreview?.employee && settlementPreview?.exit && settlementPreview?.credits && settlementPreview?.debits && settlementPreview?.totals ? "preview" : "loading"}>
                   <PrintableReportHeader
                     reportTitle="Employee Exit Settlement Account — Draft"
-                    scopeLabel={`${accountEmployee.employeeNumber} · ${accountEmployee.employeeName}`}
+                    showOrganizationName={false}
                   />
 
                   <div className="exit-settlement-print-meta">
@@ -1363,7 +1363,7 @@ export default function EmployeeExits() {
                     <section className="chris-print-document exit-settlement-print-document" data-settlement-print-state={snapshotReady ? "record" : settlementPreview?.employee && settlementPreview?.exit && settlementPreview?.credits && settlementPreview?.debits && settlementPreview?.totals ? "preview" : "loading"}>
                       <PrintableReportHeader
                         reportTitle="Employee Exit Settlement Account"
-                        scopeLabel={accountEmployee ? `${accountEmployee.employeeNumber} · ${accountEmployee.employeeName}` : "Employee Exit Settlement"}
+                        showOrganizationName={false}
                       />
 
                       <div className="exit-settlement-print-meta">

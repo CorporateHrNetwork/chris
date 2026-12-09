@@ -19,10 +19,11 @@ function resolveOrganization(organizationProp) {
   return organizationProp || getStoredOrganization() || {};
 }
 
-export function PrintableReportHeader({ reportTitle, scopeLabel, organization: organizationProp }) {
+export function PrintableReportHeader({ reportTitle, scopeLabel, showOrganizationName = true, organization: organizationProp }) {
   const organization = resolveOrganization(organizationProp);
   const organizationName = cleanOrganizationName(organization);
-  const logoUrl = safeLogoUrl(organization);
+  const isZermatt = String(organization?.slug || "").trim().toLowerCase() === "zermatt-liquor-limited";
+  const logoUrl = !showOrganizationName && isZermatt ? "/zrt-logo-transparent.png" : safeLogoUrl(organization);
   return (
     <header className="chris-print-report-header">
       {logoUrl
@@ -30,7 +31,7 @@ export function PrintableReportHeader({ reportTitle, scopeLabel, organization: o
         : <div className="chris-print-document-watermark-text" aria-hidden="true">{organizationName}</div>}
       {logoUrl && <img className="chris-print-report-logo" src={logoUrl} alt={organizationName + " logo"} />}
       <div className="chris-print-report-heading">
-        <div className="chris-print-report-owner">{organizationName}</div>
+        {(showOrganizationName || !logoUrl) && <div className="chris-print-report-owner">{organizationName}</div>}
         <h1>{reportTitle || "Report"}</h1>
         {scopeLabel && <div className="chris-print-report-scope">{scopeLabel}</div>}
       </div>
