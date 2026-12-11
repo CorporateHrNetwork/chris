@@ -32,9 +32,12 @@ async function assertExitPayrollCoverage(db, organizationId, runId) {
                AND s.status IN ('APPROVED','PAYMENT_PENDING','PARTIALLY_PAID','PAID') AND s."finalSalary" > 0
            ) IS DISTINCT FROM (l.id IS NULL)
            OR (l.id IS NOT NULL AND (
-             a."workedDays" IS NULL
-             OR l.details #>> '{attendance,exitProration,lastWorkingDay}' IS DISTINCT FROM e."exitDate"::date::text
-             OR (l.details #>> '{attendance,exitProration,verifiedPayableDays}')::numeric IS DISTINCT FROM a."workedDays"
+             l.details #>> '{attendance,exitProration,lastWorkingDay}' IS DISTINCT FROM e."exitDate"::date::text
+             OR CASE WHEN a."workedDays" IS NULL
+               THEN l.details #>> '{attendance,exitProration,source}' IS DISTINCT FROM 'EXIT_LAST_WORKING_DAY'
+               ELSE l.details #>> '{attendance,exitProration,source}' IS DISTINCT FROM 'EXIT_VERIFIED_WORKED_DAYS'
+                 OR (l.details #>> '{attendance,exitProration,payableDays}')::numeric IS DISTINCT FROM a."workedDays"
+             END
            ))
          )
        ORDER BY e."employeeNumber"`,
@@ -42,7 +45,7 @@ async function assertExitPayrollCoverage(db, organizationId, runId) {
   );
   if (exceptions.length) {
     throw Object.assign(new Error(
-      `Exit salary coverage needs review for ${exceptions.map(row => row.employeeNumber).join(", ")}. Verify payable days and recalculate payroll before proceeding.`
+      `Exit salary coverage needs review for ${exceptions.map(row => row.employeeNumber).join(", ")}. Recalculate payroll before proceeding.`
     ), { code: "PAYROLL_EXIT_COVERAGE_RECALCULATION_REQUIRED", statusCode: 409 });
   }
 }

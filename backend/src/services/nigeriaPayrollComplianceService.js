@@ -885,7 +885,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
       const basis = rate.fullMonthlyGross ? 26 : Number(policy.standardDays[employee.employmentType]);
       const result = resolvePayableDays({ hireDate: employee.hireDate, exitDate: employee.exitDate, periodStart: period.periodStart, periodEnd: period.periodEnd, standardDays: basis, employmentType: employee.employmentType, attendanceInput: attendanceByEmployee.get(employee.id) });
       employmentDaysByEmployee.set(employee.id, result);
-      if (result.exitDate && (result.requiresVerifiedDays || result.invalidDays)) {
+      if (result.exitDate && result.invalidDays) {
         exitIssues.push({ employeeNumber: employee.employeeNumber, exitDate: result.exitDate, maximumCalendarDays: result.maximumCalendarDays });
         continue;
       }
@@ -893,7 +893,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
     }
     if (exitIssues.length) {
       throw payrollError("EXIT_WORKED_DAYS_REQUIRED",
-        `Enter or correct verified payable days in Manual Worked Days for ${exitIssues.map(row => `${row.employeeNumber} (exit ${row.exitDate}, maximum ${row.maximumCalendarDays})`).join(", ")}. Confirm zero explicitly where applicable, then recalculate.`,
+        `Correct the worked-days override in Manual Worked Days for ${exitIssues.map(row => `${row.employeeNumber} (exit ${row.exitDate}, maximum ${row.maximumCalendarDays})`).join(", ")}. Then recalculate payroll.`,
         409, { employees: exitIssues });
     }
     if (issues.length) throw payrollError("NEW_HIRE_WORKED_DAYS_REQUIRED", `Confirm payable workdays from the employment effective date for ${issues.map(row => `${row.employeeNumber} (${row.hireDate})`).join(", ")}. Correct the HR-entered worked-days exception, then recalculate. Full-time new hires otherwise use automatic one-off-day-per-seven-day proration.`, 409, { employees: issues, rule: "ACTUAL_PAYABLE_WORKDAYS_FROM_EMPLOYMENT_DATE" });
@@ -1084,7 +1084,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
           hrNotes: attendanceInput?.notes || null,
           exitProration: employmentDays?.exitDate ? {
             lastWorkingDay: employmentDays.exitDate,
-            verifiedPayableDays: payableDays,
+            payableDays,
             source: employmentDays.source,
           } : undefined,
           employmentProration: employmentDays?.newHire && (employmentDays.automatic || employmentDays.source === "NEW_HIRE_VERIFIED_WORKED_DAYS") ? { rule: employmentDays.rule, employmentEffectiveDate: employmentDays.hireDate, eligibleFrom: employmentDays.eligibleFrom, periodEnd: employmentDays.periodEnd, verifiedPayableDays: payableDays, maximumCalendarDays: employmentDays.maximumCalendarDays, automatic: employmentDays.automatic === true, weeklyOffDays: employmentDays.weeklyOffDays } : null,

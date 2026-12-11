@@ -1,4 +1,4 @@
-const { resolvePayableDays } = require("./newHirePayrollProrationService");
+const { resolvePayableDays, countScheduledExitDays, dateOnly } = require("./newHirePayrollProrationService");
 const { lockExitPayroll } = require("./exitPayrollCoverageService");
 const prisma = require("../config/prisma");
 const { getEosbStatement } = require("./eosbService");
@@ -112,16 +112,9 @@ function resolveNoticePosition({ noticeDate, lastWorkingDay, noticeStatus, entit
 }
 
 function countPayrollDaysThroughDate(lastWorkingDay) {
-  const exit = new Date(lastWorkingDay);
-  if (Number.isNaN(exit.getTime())) return 0;
-  const cursor = new Date(Date.UTC(exit.getUTCFullYear(), exit.getUTCMonth(), 1));
-  const end = new Date(Date.UTC(exit.getUTCFullYear(), exit.getUTCMonth(), exit.getUTCDate()));
-  let days = 0;
-  while (cursor <= end) {
-    if (cursor.getUTCDay() !== 0) days += 1;
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return Math.min(days, 26);
+  const lastDay = dateOnly(lastWorkingDay);
+  if (!lastDay) return 0;
+  return countScheduledExitDays(`${lastDay.slice(0, 7)}-01`, lastDay, 26);
 }
 
 function serviceYearProration(hireDate, exitDate) {
@@ -382,10 +375,10 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
       outstandingSalary: {
         amount: outstandingSalary,
         daysEntitled: salaryDaysEntitled,
-        requiresVerifiedDays: Boolean(verification?.requiresVerifiedDays || verification?.invalidDays),
-        source: payrollLine ? "EXIT_SALARY_SCHEDULED_IN_PAYROLL" : "EXIT_MONTH_PAYROLL_PRORATION",
+        invalidWorkedDays: Boolean(verification?.invalidDays),
+        source: payrollLine ? "EXIT_SALARY_SCHEDULED_IN_PAYROLL" : verification?.source || "EXIT_MONTH_PAYROLL_PRORATION",
         formula: payrollLine ? "0 — salary is included in the exit-month payroll run"
-          : verification ? "Gross Monthly Salary ÷ 26 × verified payable days"
+          : verification?.source === "EXIT_VERIFIED_WORKED_DAYS" ? "Gross Monthly Salary ÷ 26 × verified payable days"
             : "Gross Monthly Salary ÷ 26 × entitled payroll days to exit date",
       },
       publicHolidayDays: {
@@ -701,8 +694,8 @@ async function getSettlementPreview({
 }
 
 function assertSettlementSalaryDays(preview) {
-  if (preview.systemItems.credits.outstandingSalary.requiresVerifiedDays) {
-    throw settlementError("EXIT_WORKED_DAYS_REQUIRED", "Enter verified payable days in Manual Worked Days for the exit month, then recalculate the settlement.");
+  if (preview.systemItems.credits.outstandingSalary.invalidWorkedDays) {
+    throw settlementError("EXIT_WORKED_DAYS_REQUIRED", "Correct the worked-days override in Manual Worked Days for the exit month, then recalculate the settlement.");
   }
 }
 

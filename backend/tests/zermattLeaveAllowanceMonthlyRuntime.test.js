@@ -120,14 +120,15 @@ test('exit settlements prorate current Basic for completed service months and ex
     assert.equal(result.credits.annualLeaveAllowance.amount, expected);
     if (expected) assert.equal(result.credits.annualLeaveAllowance.accruedMonths, 6);
     assert.equal(result.credits.outstandingSalary.daysEntitled, verifiedDays);
-    assert.equal(result.credits.outstandingSalary.requiresVerifiedDays, false);
+    assert.equal(result.credits.outstandingSalary.invalidWorkedDays, false);
   }
   verifiedDays = null;
   const pending = await exitService.deriveForTest({ client, organizationId: 'zermatt', input: {}, exit: {
     employeeId: 'employee', lastWorkingDay: '2026-10-15', employee: { employeeNumber: '001', hireDate: '2025-04-15', employmentType: 'Full-Time' },
   } });
-  assert.equal(pending.credits.outstandingSalary.requiresVerifiedDays, true);
-  assert.equal(pending.credits.outstandingSalary.amount, 0);
+  assert.equal(pending.credits.outstandingSalary.invalidWorkedDays, false);
+  assert.equal(pending.credits.outstandingSalary.daysEntitled, 13);
+  assert.equal(pending.credits.outstandingSalary.source, "EXIT_LAST_WORKING_DAY");
 });
 test('settings retire December salary authority and expose the fixed ten percent rate', () => {
   const result = settings.normalizeSettings({ salaryBasis: 'LAST_DECEMBER_GROSS' });

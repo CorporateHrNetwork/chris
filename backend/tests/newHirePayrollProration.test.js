@@ -88,17 +88,28 @@ test("pending branch hire blocks payroll calculation until Head HR approves", as
  assert.equal(f.state.saved.length, 2);
 });
 
-test("exit month requires verified days and preserves the partial salary in the draft", async () => {
+test("exit month automatically prorates from hire through the last working day and respects verified overrides", async () => {
  const fixture = engineFixture({ month: 10 });
- fixture.state.employees[0].exitDate = "2026-10-17";
+ fixture.state.employees[0].exitDate = "2026-10-19";
+ fixture.state.days = 8;
  await assert.rejects(fixture.run(), { code: "EXIT_WORKED_DAYS_REQUIRED" });
  assert.equal(fixture.state.writes, 0);
- fixture.state.days = 6;
- await assert.rejects(fixture.run(), { code: "EXIT_WORKED_DAYS_REQUIRED" });
- fixture.state.days = 4;
+ fixture.state.days = undefined;
  await fixture.run();
  const line = fixture.state.saved.find(row => row.employeeId === "new");
- assert.equal(line.grossPay, 40000);
- assert.equal(line.details.attendance.exitProration.lastWorkingDay, "2026-10-17");
- assert.equal(line.details.attendance.exitProration.verifiedPayableDays, 4);
+ assert.equal(line.grossPay, 60000);
+ assert.equal(line.details.attendance.exitProration.lastWorkingDay, "2026-10-19");
+ assert.equal(line.details.attendance.exitProration.payableDays, 6);
+ assert.equal(line.details.attendance.exitProration.source, "EXIT_LAST_WORKING_DAY");
+ fixture.state.days = 4;
+ fixture.state.saved = [];
+ await fixture.run();
+ assert.equal(fixture.state.saved.find(row => row.employeeId === "new").grossPay, 40000);
+});
+
+test("December 2026 exit dates apply the existing Sunday exclusion", () => {
+ const payableDays = day => P.resolvePayableDays({
+  ...period(12), hireDate: "2026-11-01", exitDate: day, standardDays: 26,
+ }).payableDays;
+ assert.deepEqual(["2026-12-02", "2026-12-08", "2026-12-10"].map(payableDays), [2, 7, 9]);
 });
