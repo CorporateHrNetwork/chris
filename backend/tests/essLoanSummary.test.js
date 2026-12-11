@@ -79,7 +79,7 @@ test('ESS loan endpoint ignores injected employee and organization selectors', a
 test('benefit export uses authoritative columns and external sign-off without loan recovery', async () => {
   const routes = [];
   const router = { get: (...args) => routes.push(args), post: () => {}, patch: () => {}, use: () => {} };
-  const snapshot = { employeeNumber: 'E1', employeeName: 'Example Employee', fullMonthlyGross: 120000, currentEntitlement: 30000, previousUnpaid: 1000, previousOverpaid: 500, overpaidDeduction: 500, overpaidRemaining: 0, paymentDetails: { bankName: 'Example Bank', accountName: 'Example Employee', accountNumber: '0000000000' } };
+  const snapshot = { employeeNumber: 'E1', employeeName: 'Example Employee', fullMonthlyGross: 120000, allocation: { normalMidMonth: 30000, eligibleDays: 15 }, currentEntitlement: 30000, previousUnpaid: 1000, previousOverpaid: 500, overpaidDeduction: 500, overpaidRemaining: 0, paymentDetails: { bankName: 'Example Bank', accountName: 'Example Employee', accountNumber: '0000000000' } };
   const detail = { run: { status: 'APPROVED', periodMonth: '2026-11-01' }, responsibilities: ['HEAD_HR'], lines: [{ snapshot, netPay: 30500, actualPaid: null }] };
   detail.register = require('../src/services/zermattTransportBenefitControl').buildRegister(detail.lines);
   let exportsRecorded = 0;
@@ -101,7 +101,8 @@ test('benefit export uses authoritative columns and external sign-off without lo
   const [headers, row] = res.book.Combined;
   assert.equal(headers.some(header => /loan/i.test(header)), false);
   assert.equal(headers.length, row.length);
-  assert.equal(headers.length,22);
+  assert.equal(headers.length,23);
+  assert.equal(row[headers.indexOf("Payable Days")],15);
   assert.ok(res.book['TSP Ineligible'],'The exclusion report must be present even when empty');
   assert.equal(row[headers.indexOf('Net')],30500);
   assert.equal(row[headers.indexOf('Previous Month Short Payment')],1000);
@@ -112,8 +113,8 @@ test('benefit export uses authoritative columns and external sign-off without lo
   assert.ok(res.book['External Approvals'].some(row=>String(row[0]).includes('Auditor')));
   assert.equal(exportsRecorded,1);
   assert.ok(res.book.Abuja && res.book.Lagos && res.book['Port Harcourt']);
-  await exportRoute[1]({auth:{organizationId:'org',userId:'hr'},params:{id:'run'},query:{stage:'external',columns:'[2,3,18]'}},res);
-  assert.deepEqual(res.book.Combined[0],['EmployeeNO','FullName','Net']);
+  await exportRoute[1]({auth:{organizationId:'org',userId:'hr'},params:{id:'run'},query:{stage:'external',columns:'[2,3,10,19]'}},res);
+  assert.deepEqual(res.book.Combined[0],['EmployeeNO','FullName','Payable Days','Net']);
   assert.equal(res.book.Reconciliation,undefined,'Selected copies omit unselected reconciliation fields');
   assert.equal(JSON.stringify(res.book).includes('0000000000'),false);
   assert.equal(exportsRecorded,2);

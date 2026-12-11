@@ -180,7 +180,7 @@ test('isolated PostgreSQL: activation, automatic salary allocation, approval, re
    assert.equal(Number(changed.lines.find(line=>line.id===first.id).netPay),Number(first.netPay)+3500);
    assert.equal(changed.register.headers.length,23);
    assert.equal(changed.register.headers[10],'Payable Days');
-   assert.equal(changed.register.rows[0][10],changed.lines[0].snapshot.allocation.eligibleDays);
+   assert.equal(changed.register.rows[0][10],0,'A carry-forward-only row has zero current payable days');
    assert.equal(changed.register.rows[0][1],'Fixture Branch');
    assert.equal(changed.register.rows[0][4],'Fixture Position');
    assert.equal(changed.register.rows[0][5],'Fixture Department');
