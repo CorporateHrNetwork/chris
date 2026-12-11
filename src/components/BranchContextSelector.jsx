@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   apiRequest,
   getActiveLocationId,
@@ -11,12 +11,16 @@ function locationLabel(location) {
   return `${name}${code ? ` · ${code}` : ""}`;
 }
 
-export default function BranchContextSelector({ compact = false }) {
+export default function BranchContextSelector({ compact = false, showStatus = false }) {
+  const selectId = useId();
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [context, setContext] = useState(null);
   const [value, setValue] = useState(getActiveLocationId() || "");
 
   useEffect(() => {
     let cancelled = false;
+    setLoadError("");
 
     async function loadContext({ allowRecovery = true } = {}) {
       try {
@@ -43,6 +47,7 @@ export default function BranchContextSelector({ compact = false }) {
           setValue(storedLocationId);
         }
       } catch (error) {
+        if (cancelled) return;
         if (
           allowRecovery &&
           error?.code === "LOCATION_SCOPE_FORBIDDEN" &&
@@ -54,15 +59,19 @@ export default function BranchContextSelector({ compact = false }) {
           return;
         }
 
-        if (!cancelled) setContext(null);
+        setContext(null);
+        setLoadError(error?.message || "Unable to load branch options.");
       }
     }
 
+    const syncValue = () => setValue(getActiveLocationId() || "");
+    window.addEventListener("chris:location-context-changed", syncValue);
     loadContext();
     return () => {
       cancelled = true;
+      window.removeEventListener("chris:location-context-changed", syncValue);
     };
-  }, []);
+  }, [attempt]);
 
   const branchLocations = useMemo(
     () =>
@@ -80,7 +89,13 @@ export default function BranchContextSelector({ compact = false }) {
     [branchLocations, value]
   );
 
-  if (!branchLocations.length) return null;
+  if (!branchLocations.length) {
+    if (!showStatus) return null;
+    if (loadError) return <p role="alert">{loadError}{" "}
+      <button type="button" onClick={() => setAttempt(current => current + 1)}>Retry branch selector</button>
+    </p>;
+    return <p role="status">{context ? "No branch options are available." : "Loading branch options…"}</p>;
+  }
 
   const change = (event) => {
     const next = event.target.value;
@@ -104,6 +119,7 @@ export default function BranchContextSelector({ compact = false }) {
               border-radius: 8px !important;
             }
 
+            [data-chris-branch-context="compact"] > label,
             [data-chris-branch-context="compact"] > span {
               display: none !important;
             }
@@ -135,9 +151,9 @@ export default function BranchContextSelector({ compact = false }) {
         style={wrapStyle}
         data-chris-branch-context={compact ? "compact" : "page"}
       >
-        <span style={labelStyle}>{compact ? "BRANCH" : "OPERATING CONTEXT"}</span>
+        <label htmlFor={selectId} style={labelStyle}>{compact ? "BRANCH" : "FILTER DASHBOARD BY BRANCH"}</label>
         <select
-          id="chris-branch-context"
+          id={selectId}
           name="branchContext"
           aria-label="CHRiS branch context"
           value={value}
