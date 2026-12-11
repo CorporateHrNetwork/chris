@@ -102,6 +102,7 @@ router.get('/runs/:id/export',async(req,res)=>{
    ['Workflow','Head HR prepares and approves in CHRiS; Auditor → General Manager → Chief Accountant approvals and payment processing occur externally.'],
    ['Payment date',`${new Date(data.run.periodMonth).toISOString().slice(0,7)}-15`],
    ['Net basis','Mid-Month + Bonus + Overtime Pay + Public Holiday Pay (or preserved legacy combined amount) + Previous Month Short Payment + Previous Month Outstanding (separately recorded; no duplication of ledger arrears) − applied overpayment deduction. End of the Month is a reference only.'],
+   ['Payable Days','Days used to calculate current-period Mid-Month TSP. Blank means the saved record has no day count. Overtime, public holidays and prior-period balances are shown separately.'],
    ['Extra / PH days','End-of-month gross ÷ 26 × days × 1.5 for overtime and × 2 for public holidays. Older manual amounts remain until recalculated.'],
    ['Overpayment control','Previous Month Overpayment is the opening balance. Deduction is capped at available benefit pay; remaining overpayment carries forward. See Reconciliation.'],
    ...(bankExceptions.length?[['Bank details required',`${bankExceptions.length} payable employee(s) require complete bank details. Hold payment for these employees. See Bank Details Required.`]]:[]),
