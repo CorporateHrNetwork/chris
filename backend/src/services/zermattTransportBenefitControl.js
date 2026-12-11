@@ -3,9 +3,15 @@ const {dateOnly}=require('./zermattSalarySplit');
 const HEADERS=['S/No','Location','EmployeeNO','FullName','Position','Department','EmploymentType','Gross Salary','End of the Month','Mid-Month','Payable Days','No Of Extra Day(S)','No Of Ph Day(S)','Bonus','Overtime Pay','Public Holiday Pay','Previous Month Short Payment','Previous Month Outstanding','Previous Month Overpayment','Net','AccountNO','Remark/Notes','Hire / Exit in Period'];
 function normalizeInputs(input={}) {
  const days=value=>{const n=Number(value||0);if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*10000))||Math.abs(n*10000-Math.round(n*10000))>0.0001)invalid('Days must be non-negative with at most four decimal places.',400);return n;};
- return {...(input.lastPayableDate?{lastPayableDate:dateOnly(input.lastPayableDate)}:{}),...(input.calculateFromDays===true?{calculateFromDays:true}:{}),extraDays:days(input.extraDays),phDays:days(input.phDays),bonus:cents(input.bonus||0)/100,overtimePhPay:cents(input.overtimePhPay||0)/100,previousShortPayment:input.previousShortPayment==null||input.previousShortPayment===''?null:cents(input.previousShortPayment)/100,previousMonthOutstanding:input.previousMonthOutstanding==null||input.previousMonthOutstanding===''?0:cents(input.previousMonthOutstanding)/100,previousOverpayment:input.previousOverpayment==null||input.previousOverpayment===''?null:cents(input.previousOverpayment)/100};
+ const payableDays=input.payableDays==null||input.payableDays===''?null:days(input.payableDays);
+ if(payableDays>15)invalid('TSP Payable Days cannot exceed 15.',400);
+ return {...(payableDays!==null?{payableDays}:{}),...(input.lastPayableDate?{lastPayableDate:dateOnly(input.lastPayableDate)}:{}),...(input.calculateFromDays===true?{calculateFromDays:true}:{}),extraDays:days(input.extraDays),phDays:days(input.phDays),bonus:cents(input.bonus||0)/100,overtimePhPay:cents(input.overtimePhPay||0)/100,previousShortPayment:input.previousShortPayment==null||input.previousShortPayment===''?null:cents(input.previousShortPayment)/100,previousMonthOutstanding:input.previousMonthOutstanding==null||input.previousMonthOutstanding===''?0:cents(input.previousMonthOutstanding)/100,previousOverpayment:input.previousOverpayment==null||input.previousOverpayment===''?null:cents(input.previousOverpayment)/100};
+}
+function restorePayableDays(line) {
+ return line.payableDaysBase?{...line,...line.payableDaysBase,payableDaysBase:undefined}:line;
 }
 function applyLastPayableDate(line,value,periodMonth) {
+ line=restorePayableDays(line);
  const cutoff=value?dateOnly(value):null;
  if(cutoff&&!cutoff.startsWith(periodMonth+'-'))invalid('Last payable date must be in the selected benefit month.',400);
  const base=line.cutoffBase||{allocation:line.allocation,currentEntitlement:line.currentEntitlement,periodMovement:line.periodMovement};
@@ -22,6 +28,15 @@ function applyLastPayableDate(line,value,periodMonth) {
 }
 function applyInputs(line,input) {
  const benefitInputs=normalizeInputs(input);
+ line=restorePayableDays(line);
+ if(benefitInputs.payableDays!==undefined){
+  const allocation=line.allocation;
+  const max=allocation?.normalMidMonth>0?allocation.eligibleDays:0;
+  if(benefitInputs.payableDays>max)invalid(`TSP Payable Days cannot exceed the ${max} eligible days for this employee and period.`,400);
+  const currentEntitlement=Math.round(cents(allocation?.normalMidMonth||0)*benefitInputs.payableDays/15)/100;
+  line={...line,payableDaysBase:{allocation,currentEntitlement:line.currentEntitlement},currentEntitlement,
+   allocation:allocation?{...allocation,eligibleDays:benefitInputs.payableDays,midMonthPayable:currentEntitlement}:null};
+ }
  let overtimePay=null,publicHolidayPay=null;
  if(benefitInputs.calculateFromDays){
   const gross=Number(line.allocation?.endMonthGross||0);
@@ -83,6 +98,7 @@ function buildRegister(lines) {
   const days=s.allocation?.eligibleDays;
   const payableDays=Number(s.allocation?.normalMidMonth ?? s.currentEntitlement ?? 0)===0
    ? 0 : days==null?'':Number(days);
+  if(i.payableDays!==undefined)notes.push(`Manually set TSP payable days: ${i.payableDays}`);
   if(days<15&&(days>0||i.lastPayableDate))notes.push(`Mid-Month prorated: ${days}/15 eligible days`);
   if(!i.calculateFromDays&&i.overtimePhPay>0)notes.push(`Previously recorded combined overtime/PH pay: NGN ${i.overtimePhPay.toFixed(2)}`);
   return [index+1,s.location||'',s.employeeNumber||'',s.employeeName||'',s.position||'',s.department||'',s.employmentType||'',Number(s.fullMonthlyGross||0),Number(s.allocation?.endMonthGross||0),Number(s.currentEntitlement||0),payableDays,i.extraDays,i.phDays,i.bonus,s.overtimePay??'',s.publicHolidayPay??'',Number(s.previousUnpaid||0),i.previousMonthOutstanding,Number(s.previousOverpaid||0),Number(line.netPay||0),String(bank.accountNumber||''),notes.join(' · '),s.periodMovement||''];

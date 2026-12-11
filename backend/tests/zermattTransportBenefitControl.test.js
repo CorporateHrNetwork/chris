@@ -113,3 +113,19 @@ test('payable days preserve zero entitlement and leave unavailable legacy counts
  ]).rows;
  assert.deepEqual(rows.map(row=>row[column]),[0,0,'']);
 });
+
+test('manual payable days recalculate net, support zero, and restore automatic days when cleared',()=>{
+ const automatic=base();
+ const manual=c.applyInputs(automatic,{payableDays:8.5});
+ assert.equal(manual.currentEntitlement,28333.33);
+ assert.equal(manual.netPay,33333.33);
+ assert.equal(c.buildRegister([{snapshot:manual,netPay:manual.netPay}]).rows[0][c.HEADERS.indexOf('Payable Days')],8.5);
+ assert.deepEqual(c.applyInputs(manual,manual.benefitInputs),manual);
+ assert.equal(c.applyInputs(manual,{payableDays:0}).currentEntitlement,0);
+ assert.equal(c.applyInputs(manual,{payableDays:''}).currentEntitlement,50000);
+ const cutoff=c.applyLastPayableDate(manual,'2026-11-10','2026-11');
+ assert.equal(cutoff.allocation.eligibleDays,10);
+ assert.throws(()=>c.applyInputs(cutoff,{payableDays:11}),/cannot exceed the 10 eligible days/);
+ assert.throws(()=>c.applyInputs(automatic,{payableDays:16}),/cannot exceed 15/);
+ assert.throws(()=>c.applyInputs({...automatic,allocation:null},{payableDays:1}),/cannot exceed the 0 eligible days/);
+});
