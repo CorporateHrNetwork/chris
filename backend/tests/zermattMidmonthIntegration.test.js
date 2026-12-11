@@ -196,6 +196,13 @@ test('isolated PostgreSQL: activation, automatic salary allocation, approval, re
    assert.equal(correctedSnapshot.previousUnpaid,2000);
    assert.equal(correctedSnapshot.previousOverpaid,100000);
    assert.ok(correctedSnapshot.overpaidRemaining>0);
+   const payableDaysLine = async()=> (await benefits.detail('zll','hr',benefitRun)).lines.find(line=>line.employeeId==='new-hire');
+   await benefits.saveBenefitInputs('zll','hr',benefitRun,(await payableDaysLine()).id,{payableDays:8},'Verified payable days');
+   assert.equal((await payableDaysLine()).snapshot.currentEntitlement,19200);
+   await benefits.generate('zll','hr','2026-11');
+   assert.equal((await payableDaysLine()).snapshot.allocation.eligibleDays,8);
+   await benefits.saveBenefitInputs('zll','hr',benefitRun,(await payableDaysLine()).id,{payableDays:''},'Use automatic payable days');
+   assert.equal((await payableDaysLine()).snapshot.currentEntitlement,24000);
    await assert.rejects(benefits.decide('zll','auditor',benefitRun,'HEAD_HR_APPROVE','Wrong actor'),/assigned HEAD HR/);
    await benefits.decide('zll','hr',benefitRun,'HEAD_HR_APPROVE','Head HR approved for external Auditor, GM and Accounts');
    await assert.rejects(benefits.saveBenefitInputs('zll','hr',benefitRun,changed.lines[0].id,{bonus:9000},'Locked'),/Only draft or rejected/);
