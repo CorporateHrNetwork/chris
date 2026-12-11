@@ -14,6 +14,7 @@ const EXIT_TYPES = [
   ["RETIREMENT", "Retirement"],
   ["END_OF_CONTRACT", "End of Contract"],
   ["REDUNDANCY", "Redundancy"],
+  ["JOB_ABANDONMENT", "Job Abandonment"],
   ["OTHER", "Other"],
 ];
 

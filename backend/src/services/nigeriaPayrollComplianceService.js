@@ -1,4 +1,5 @@
 const { payrollReturnDeficits, missedDatesFor } = require("./leaveReturnPayrollService");
+const { assertExitPayrollCoverage, lockExitPayroll } = require("./exitPayrollCoverageService");
 const { resolvePayableDays } = require("./newHirePayrollProrationService");
 const { splitSalary } = require("./zermattSalarySplit");
 const crypto = require("crypto");
@@ -709,8 +710,15 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
   if (!organization) throw payrollError("ORGANIZATION_NOT_FOUND", "Organization not found.", 404);
   if (String(policy.jurisdiction || "").toUpperCase() !== "NG") throw payrollError("PAYROLL_JURISDICTION_UNSUPPORTED", "The active payroll policy is not a Nigeria policy.", 409);
 
+  const isZermatt = organization.slug === "zermatt-liquor-limited";
+  const exitWindow = { gte: new Date(`${period.periodStart}T00:00:00.000Z`), lte: new Date(`${period.periodEnd}T23:59:59.999Z`) };
   const employees = await prismaClient.employee.findMany({
-    where: { organizationId, status: { in: CURRENT_EMPLOYEE_STATUSES }, ...(organization.slug === "zermatt-liquor-limited" ? { lifecycleEvents: { none: { eventType: "DEACTIVATED", effectiveDate: { gte: new Date(`${period.periodStart.slice(0, 7)}-01T00:00:00.000Z`), lte: new Date(`${period.periodEnd}T23:59:59.999Z`) } } }, OR: [{ hireDate: null }, { hireDate: { lte: new Date(`${period.periodEnd}T23:59:59.999Z`) } }] } : {}) },
+    where: { organizationId, ...(isZermatt ? {
+      AND: [
+        { OR: [{ status: { in: CURRENT_EMPLOYEE_STATUSES }, OR: [{ exitDate: null }, { exitDate: { gt: exitWindow.lte } }] }, { exitDate: exitWindow }] },
+        { exitProcesses: { none: { organizationId, status: "COMPLETED", lastWorkingDay: exitWindow, settlement: { is: { organizationId, status: { in: ["APPROVED", "PAYMENT_PENDING", "PARTIALLY_PAID", "PAID"] }, finalSalary: { gt: 0 } } } } } },
+      ],
+      lifecycleEvents: { none: { eventType: "DEACTIVATED", effectiveDate: { gte: new Date(`${period.periodStart.slice(0, 7)}-01T00:00:00.000Z`), lte: new Date(`${period.periodEnd}T23:59:59.999Z`) } } }, OR: [{ hireDate: null }, { hireDate: { lte: new Date(`${period.periodEnd}T23:59:59.999Z`) } }] } : { status: { in: CURRENT_EMPLOYEE_STATUSES } }) },
     select: {
       id: true,
       employeeNumber: true,
@@ -719,6 +727,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
       lastName: true,
       employmentType: true,
       hireDate: true,
+      ...(isZermatt ? { exitDate: true } : {}),
       costCentreId: true,
       newHireSubmittedByUserId: true,
       newHireApprovedAt: true,
@@ -870,12 +879,22 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
   const employmentDaysByEmployee = new Map();
   if (organization.slug === "zermatt-liquor-limited") {
     const issues = [];
+    const exitIssues = [];
     for (const employee of employees) {
       const rate = rateByEmployee.get(employee.id);
       const basis = rate.fullMonthlyGross ? 26 : Number(policy.standardDays[employee.employmentType]);
-      const result = resolvePayableDays({ hireDate: employee.hireDate, periodStart: period.periodStart, periodEnd: period.periodEnd, standardDays: basis, employmentType: employee.employmentType, attendanceInput: attendanceByEmployee.get(employee.id) });
+      const result = resolvePayableDays({ hireDate: employee.hireDate, exitDate: employee.exitDate, periodStart: period.periodStart, periodEnd: period.periodEnd, standardDays: basis, employmentType: employee.employmentType, attendanceInput: attendanceByEmployee.get(employee.id) });
       employmentDaysByEmployee.set(employee.id, result);
+      if (result.exitDate && result.invalidDays) {
+        exitIssues.push({ employeeNumber: employee.employeeNumber, exitDate: result.exitDate, maximumCalendarDays: result.maximumCalendarDays });
+        continue;
+      }
       if (result.requiresVerifiedDays || result.invalidDays) issues.push({ employeeNumber: employee.employeeNumber, hireDate: result.hireDate, maximumCalendarDays: result.maximumCalendarDays, issue: result.requiresVerifiedDays ? "HR-confirmed payable days required" : "Worked days exceed employment window or are invalid" });
+    }
+    if (exitIssues.length) {
+      throw payrollError("EXIT_WORKED_DAYS_REQUIRED",
+        `Correct the worked-days override in Manual Worked Days for ${exitIssues.map(row => `${row.employeeNumber} (exit ${row.exitDate}, maximum ${row.maximumCalendarDays})`).join(", ")}. Then recalculate payroll.`,
+        409, { employees: exitIssues });
     }
     if (issues.length) throw payrollError("NEW_HIRE_WORKED_DAYS_REQUIRED", `Confirm payable workdays from the employment effective date for ${issues.map(row => `${row.employeeNumber} (${row.hireDate})`).join(", ")}. Correct the HR-entered worked-days exception, then recalculate. Full-time new hires otherwise use automatic one-off-day-per-seven-day proration.`, 409, { employees: issues, rule: "ACTUAL_PAYABLE_WORKDAYS_FROM_EMPLOYMENT_DATE" });
   }
@@ -1063,6 +1082,11 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
           notes: [employmentDays?.notes || attendanceInput?.notes, returnNote].filter(Boolean).join(" ") || null,
           ...(returnItems ? { leaveReturn: { missedDates, appliedDeficit, pending: returnItems.some(item => item.pending), requestIds: returnItems.map(item => item.requestId) } } : {}),
           hrNotes: attendanceInput?.notes || null,
+          exitProration: employmentDays?.exitDate ? {
+            lastWorkingDay: employmentDays.exitDate,
+            payableDays,
+            source: employmentDays.source,
+          } : undefined,
           employmentProration: employmentDays?.newHire && (employmentDays.automatic || employmentDays.source === "NEW_HIRE_VERIFIED_WORKED_DAYS") ? { rule: employmentDays.rule, employmentEffectiveDate: employmentDays.hireDate, eligibleFrom: employmentDays.eligibleFrom, periodEnd: employmentDays.periodEnd, verifiedPayableDays: payableDays, maximumCalendarDays: employmentDays.maximumCalendarDays, automatic: employmentDays.automatic === true, weeklyOffDays: employmentDays.weeklyOffDays } : null,
           manualInputResetPolicy: "PERIOD_SCOPED_NO_CARRY_FORWARD",
         },
@@ -1124,6 +1148,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
   const runId = existing[0] && !freshRun ? existing[0].id : crypto.randomUUID();
 
   await prismaClient.$transaction(async (tx) => {
+    if (isZermatt) await lockExitPayroll(tx, organizationId);
     if (existing[0]) {
       const postedLoanRecoveries = await tx.$queryRawUnsafe(
         `SELECT COUNT(*)::int AS "count", COALESCE(SUM("amount"),0) AS "amount"
@@ -1174,6 +1199,8 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
       runId,
       lines,
     });
+
+    if (isZermatt) await assertExitPayrollCoverage(tx, organizationId, runId);
 
     await replaceDraftObligations(tx, {
       organizationId,

@@ -18,7 +18,10 @@ async function context(db, auth, periodId, { lock = false, requireEditable = tru
     const workflows = await db.$queryRawUnsafe(`SELECT w."stage" FROM "payroll_approval_workflows" w JOIN "payroll_runs" r ON r."organizationId"=w."organizationId" AND r."id"=w."runId" JOIN "payroll_periods" p ON p."organizationId"=r."organizationId" AND p."id"=r."periodId" WHERE r."organizationId"=$1 AND date_trunc('month',p."periodStart")=date_trunc('month',$2::date)${lock ? ' FOR UPDATE OF w' : ''}`,auth.organizationId,period.periodStart);
     if (workflows.some(w => !['DRAFT','AUDIT_DISAPPROVED'].includes(w.stage))) fail('Payroll is under review. Return it to HR correction before importing.',409);
   }
-  const employees = await db.employee.findMany({where:employeeTemplateScope(auth), include:{location:{select:{name:true}}},orderBy:{employeeNumber:'asc'}});
+  const scope = employeeTemplateScope(auth);
+  const { status, ...branchScope } = scope;
+  const exitDate = { gte: new Date(date(period.periodStart)), lte: new Date(`${date(period.periodEnd)}T23:59:59.999Z`) };
+  const employees = await db.employee.findMany({where:{ ...branchScope, OR: [{ status }, { exitDate }] }, include:{location:{select:{name:true}}},orderBy:{employeeNumber:'asc'}});
   return {period, employees};
 }
 async function template(db, auth, periodId) {
@@ -72,8 +75,9 @@ async function prepare(db,auth,periodId,buffer,lock=false) {
     if(employee && String(row.Branch).trim()!==(employee.location?.name || '')) errors.push('Employee branch has changed. Download a fresh template.');
     if(String(row['Payroll Period']).trim()!==period.code) errors.push('Payroll period does not match the selected period.');
     if(typeof row['Worked Days']==='boolean' || !Number.isFinite(days) || days<0 || days>maxDays) errors.push(`Worked Days must be between 0 and ${maxDays}.`);
-    if(employee?.hireDate) {
-      const window = employmentWindow({ hireDate: employee.hireDate, periodStart: period.periodStart, periodEnd: period.periodEnd });
+    if(employee) {
+      const window = employmentWindow({ hireDate: employee.hireDate, exitDate: employee.exitDate, periodStart: period.periodStart, periodEnd: period.periodEnd });
+      if (window.exitDate && days > window.maximumCalendarDays) errors.push(`Exit on ${window.exitDate}. Enter no more than ${window.maximumCalendarDays} days within the employment window.`);
       if(window.futureHire || (window.newHire && days > window.maximumCalendarDays)) errors.push(`Employment starts ${window.hireDate}; payable days cannot include days before employment. Maximum ${window.maximumCalendarDays} calendar days in this period. Enter actual verified workdays, not a full-cycle default.`);
     }
     if(!notes || notes.length>1000) errors.push('Enter a reason of 1–1,000 characters.');

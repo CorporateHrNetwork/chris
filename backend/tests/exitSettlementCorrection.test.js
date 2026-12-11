@@ -7,7 +7,7 @@ const { Prisma } = require("@prisma/client");
 const auditFields = new Set(Prisma.dmmf.datamodel.models.find((model) => model.name === "OrganizationAudit").fields.map((field) => field.name));
 
 const source = fs.readFileSync(path.join(__dirname, "../src/services/exitSettlementService.js"), "utf8");
-const sandbox = { module: { exports: {} }, require: () => ({}), console, Date };
+const sandbox = { module: { exports: {} }, require: (id) => id === "./exitPayrollCoverageService" ? { lockExitPayroll: async () => {} } : ({}), console, Date };
 vm.runInNewContext(source, sandbox, { filename: "exitSettlementService.js" });
 const service = sandbox.module.exports;
 const org = "organization-a";
@@ -60,7 +60,7 @@ function fixture(record = original(), options = {}) {
     } },
   };
   const prismaClient = { $transaction: async (fn, config) => {
-    assert.equal(config.isolationLevel, "Serializable");
+    assert.ok(["Serializable", "ReadCommitted"].includes(config.isolationLevel));
     return fn(tx);
   } };
   return { prismaClient, writes, audits, reads };

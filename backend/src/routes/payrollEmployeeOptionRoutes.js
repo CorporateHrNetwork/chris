@@ -2,6 +2,8 @@ const express = require("express");
 const prisma = require("../config/prisma");
 const { requireAuth, requirePermission } = require("../middleware/authMiddleware");
 
+const { employeeTemplateScope } = require("../services/payrollVariableInputTemplateService");
+
 const router = express.Router();
 const CURRENT_PAYROLL_STATUSES = ["ACTIVE", "PROBATION", "LEAVE", "SUSPENDED"];
 router.use(requireAuth);
@@ -9,8 +11,20 @@ router.use(requireAuth);
 router.get("/", requirePermission("payroll.view"), async (req, res) => {
   try {
     const organizationId = req.auth.organizationId;
+    let workedDaysScope;
+    if (typeof req.query.workedDaysPeriodId === "string" && req.query.workedDaysPeriodId) {
+      const [period] = await prisma.$queryRawUnsafe(
+        'SELECT "periodStart", "periodEnd" FROM "payroll_periods" WHERE "organizationId"=$1 AND "id"=$2 AND "archivedAt" IS NULL',
+        organizationId, req.query.workedDaysPeriodId
+      );
+      if (!period) return res.status(404).json({ status: "error", message: "Payroll period not found." });
+      const { status, ...scope } = employeeTemplateScope(req.auth);
+      const periodEnd = new Date(period.periodEnd);
+      periodEnd.setUTCHours(23, 59, 59, 999);
+      workedDaysScope = { ...scope, OR: [{ status }, { exitDate: { gte: period.periodStart, lte: periodEnd } }] };
+    }
     const employees = await prisma.employee.findMany({
-      where: {
+      where: workedDaysScope || {
         organizationId,
         status: { in: CURRENT_PAYROLL_STATUSES },
         ...(req.auth.activeLocationId ? { locationId: req.auth.activeLocationId } : {}),
