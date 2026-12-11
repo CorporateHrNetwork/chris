@@ -36,3 +36,41 @@ test('deactivation atomically removes its whole month and future unpaid drafts, 
  assert.equal((await db.query(`SELECT chris_exclude_deactivated_payroll_employee('org','employee','2026-12-01',NULL) n`)).rows[0].n,0);
  }finally{await db.close();}
 });
+
+test('completed inactive separation allows only an exit-month proration, while explicit deactivation still blocks payroll', async () => {
+ const db = new PGlite();
+ try {
+  await db.exec(`
+    CREATE TABLE organizations(id text PRIMARY KEY, slug text);
+    CREATE TABLE employees(id text PRIMARY KEY, "organizationId" text, status text, "exitDate" timestamp);
+    CREATE TABLE employee_exit_processes("organizationId" text, "employeeId" text, status text, "lastWorkingDay" timestamp);
+    CREATE TABLE employee_lifecycle_events("organizationId" text, "employeeId" text, "eventType" text, "effectiveDate" timestamp);
+    CREATE TABLE payroll_periods(id text PRIMARY KEY, "organizationId" text, "periodStart" date, "periodEnd" date);
+    CREATE TABLE payroll_runs(id text PRIMARY KEY, "organizationId" text, "periodId" text, status text);
+    CREATE TABLE payroll_run_lines(id text PRIMARY KEY, "organizationId" text, "runId" text, "employeeId" text, details jsonb);
+    INSERT INTO organizations VALUES ('org', 'zermatt-liquor-limited');
+    INSERT INTO employees VALUES ('exit', 'org', 'INACTIVE', '2026-12-08'), ('inactive', 'org', 'INACTIVE', NULL);
+    INSERT INTO employee_exit_processes VALUES ('org', 'exit', 'COMPLETED', '2026-12-08');
+    INSERT INTO payroll_periods VALUES ('dec', 'org', '2026-12-01', '2026-12-31'), ('jan', 'org', '2027-01-01', '2027-01-31');
+    INSERT INTO payroll_runs VALUES ('dec-run', 'org', 'dec', 'DRAFT'), ('jan-run', 'org', 'jan', 'DRAFT');
+  `);
+  await db.exec(fs.readFileSync(path.join(__dirname, '../prisma/migrations/20261211143000_allow_documented_exit_month_payroll/migration.sql'), 'utf8'));
+  await db.exec(`
+    CREATE TRIGGER guard_line BEFORE INSERT OR UPDATE ON payroll_run_lines FOR EACH ROW EXECUTE FUNCTION chris_guard_deactivated_payroll_line();
+    CREATE TRIGGER guard_approval BEFORE UPDATE OF status ON payroll_runs FOR EACH ROW EXECUTE FUNCTION chris_guard_deactivated_payroll_approval();
+  `);
+  const details = JSON.stringify({ attendance: { exitProration: { lastWorkingDay: '2026-12-08', source: 'EXIT_LAST_WORKING_DAY' } } });
+  const insert = (run, employee, metadata) => db.query(
+    "INSERT INTO payroll_run_lines VALUES ('line', 'org', $1, $2, $3::jsonb)", [run, employee, metadata]
+  );
+  await assert.rejects(insert('dec-run', 'inactive', details), /DEACTIVATED_EMPLOYEE_PAYROLL_EXCLUDED/);
+  await assert.rejects(insert('jan-run', 'exit', details), /DEACTIVATED_EMPLOYEE_PAYROLL_EXCLUDED/);
+  await assert.rejects(insert('dec-run', 'exit', '{}'), /DEACTIVATED_EMPLOYEE_PAYROLL_EXCLUDED/);
+  await insert('dec-run', 'exit', details);
+  await db.exec("UPDATE payroll_runs SET status='PENDING_APPROVAL' WHERE id='dec-run'");
+  await db.exec("INSERT INTO employee_lifecycle_events VALUES ('org', 'exit', 'DEACTIVATED', '2026-12-08')");
+  await assert.rejects(db.exec("UPDATE payroll_runs SET status='APPROVED' WHERE id='dec-run'"), /DEACTIVATED_EMPLOYEE_PAYROLL_EXCLUDED/);
+ } finally {
+  await db.close();
+ }
+});
