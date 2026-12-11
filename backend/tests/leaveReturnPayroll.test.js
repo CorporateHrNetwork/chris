@@ -50,7 +50,7 @@ test("allows pending confirmation and flags stale payroll based on imputed absen
   let liveRequest = request;
   const db = {
     organization: { findUnique: async () => ({ slug: "zermatt-liquor-limited" }) },
-    $queryRawUnsafe: async (sql) => sql.includes("payroll_run_lines") ? [row] : [],
+    $queryRawUnsafe: async (sql) => sql.includes('FROM "payroll_run_lines" pl') ? [row] : [],
     leaveRequest: { findMany: async ({ where }) => where.leaveType ? [] : [liveRequest] },
     attendanceRecord: { findMany: async () => [] },
     publicHoliday: { findMany: async () => [] },

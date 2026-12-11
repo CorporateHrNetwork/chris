@@ -1,3 +1,4 @@
+const { assertExitPayrollCoverage } = require("./exitPayrollCoverageService");
 const { dateKey, utcDay } = require("./leaveDayCalculator");
 
 const DAY = 86400000;
@@ -119,6 +120,7 @@ async function assertLeaveReturnPayrollReady({ db, organizationId, runId, today 
     organizationId, runId
   );
   if (!rows.length) return;
+  await assertExitPayrollCoverage(db, organizationId, runId);
   const deficits = await payrollReturnDeficits({
     db, organizationId, employeeIds: rows.map(row => row.employeeId),
     start: utcDay(rows[0].periodStart), end: utcDay(rows[0].periodEnd), today,

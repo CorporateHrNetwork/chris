@@ -14,6 +14,7 @@ test('employment window excludes pre-hire days; zero remains explicit; next mont
 function engineFixture({split=false,days,month=10,leaveRequests=[],attendanceRecords=[],paidLeaveRows=[]}={}) {
  const state={saved:[],writes:0,month,days,employees:[{id:'new',employeeNumber:'NEW',firstName:'Synthetic',lastName:'New',employmentType:'Full-Time',costCentreId:'cc',hireDate:'2026-10-13'},{id:'old',employeeNumber:'OLD',firstName:'Synthetic',lastName:'Existing',employmentType:'Full-Time',costCentreId:'cc',hireDate:'2020-01-01'}]};
  const client={leaveRequest:{findMany:async ({where})=>where.leaveType ? paidLeaveRows : leaveRequests},attendanceRecord:{findMany:async()=>attendanceRecords},publicHoliday:{findMany:async()=>[]},complianceRule:{findFirst:async()=>null},organization:{findUnique:async()=>({id:'org',slug:'zermatt-liquor-limited',currency:'NGN'})},employee:{findMany:async options=>{assert.equal(options.select.hireDate,true);assert.ok(options.where.OR);return state.employees;}},attendancePayrollInput:{findMany:async()=>state.days==null?[]:[{employeeId:'new',workedDays:state.days,notes:'Verified after employment start'}]},statutoryObligation:{deleteMany:async()=>{}},organizationAudit:{create:async()=>{}},$transaction:async f=>f(client),$queryRawUnsafe:async(sql)=>{
+  if(sql.includes("zermatt_exit_payroll") || sql.includes("FROM payroll_runs r"))return [];
   if(sql.includes('FROM "payroll_periods"'))return [{id:'period',code:`2026-${String(state.month).padStart(2,'0')}`,status:'OPEN',...period(state.month)}];
   if(sql.includes('FROM "payroll_policy_versions"'))return [{id:'policy',code:'NG',versionNumber:1,jurisdiction:'NG',salaryStructure:{basic:50,housing:30,transport:20},standardDays:{'Full-Time':26},pensionableComponents:['basic','housing','transport'],pensionEmployeeRate:8,pensionEmployerRate:10,payeRules:{bands:[{limit:null,rate:10}]},employerStatutoryRules:{}}];
   if(sql.includes('FROM "payroll_salary_rates"'))return state.employees.map(e=>({employeeId:e.id,amount:split?195000:260000,fullMonthlyGross:split?260000:null,currency:'NGN'}));
@@ -23,7 +24,7 @@ function engineFixture({split=false,days,month=10,leaveRequests=[],attendanceRec
   if(sql.includes('SELECT pr.'))return [{id:'run',periodId:'period',status:'DRAFT',...period(state.month)}];
   if(sql.includes('FROM "payroll_runs"'))return [{id:'run',status:'DRAFT'}];throw Error(sql);
  },$executeRawUnsafe:async(sql,...a)=>{state.writes++;if(sql.includes('INSERT INTO "payroll_run_lines"')){const stride=14;for(let i=0;i<a.length;i+=stride)state.saved.push({id:a[i],employeeId:a[i+3],employeeNumber:a[i+4],baseSalary:a[i+7],allowances:a[i+8],deductions:a[i+9],advanceRecovery:a[i+10],grossPay:a[i+11],netPreview:a[i+12],details:JSON.parse(a[i+13])});}}};
- const deps={'./leaveReturnPayrollService':require('../src/services/leaveReturnPayrollService'),'./newHirePayrollProrationService':P,'./zermattSalarySplit':require('../src/services/zermattSalarySplit'),'../config/prisma':client,'./statutoryObligationService':{replaceDraftObligations:async()=>{}},'./zermattLeaveAllowanceService':{applyZermattLeaveAllowanceToDraft:async()=>null},'./zermattVariablePayrollService':{loadPeriodVariableItems:async()=>new Map(),calculateVariableValue:()=>0},'./zermattEmployeeEntitlementPolicy':require('../src/services/zermattEmployeeEntitlementPolicy')};
+ const deps={'./exitPayrollCoverageService':require('../src/services/exitPayrollCoverageService'),'./leaveReturnPayrollService':require('../src/services/leaveReturnPayrollService'),'./newHirePayrollProrationService':P,'./zermattSalarySplit':require('../src/services/zermattSalarySplit'),'../config/prisma':client,'./statutoryObligationService':{replaceDraftObligations:async()=>{}},'./zermattLeaveAllowanceService':{applyZermattLeaveAllowanceToDraft:async()=>null},'./zermattVariablePayrollService':{loadPeriodVariableItems:async()=>new Map(),calculateVariableValue:()=>0},'./zermattEmployeeEntitlementPolicy':require('../src/services/zermattEmployeeEntitlementPolicy')};
  const module={exports:{}};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/services/nigeriaPayrollComplianceService.js'),'utf8'),{module,exports:module.exports,require:id=>id in deps?deps[id]:require(id),Date,Map,Set,console});
  return {state,run:()=>module.exports.executeNigeriaDraftPayroll({organizationId:'org',actorUserId:'hr',periodId:'period',prismaClient:client})};
 }
@@ -85,4 +86,19 @@ test("pending branch hire blocks payroll calculation until Head HR approves", as
  employee.newHireApprovedAt = new Date();
  await f.run();
  assert.equal(f.state.saved.length, 2);
+});
+
+test("exit month requires verified days and preserves the partial salary in the draft", async () => {
+ const fixture = engineFixture({ month: 10 });
+ fixture.state.employees[0].exitDate = "2026-10-17";
+ await assert.rejects(fixture.run(), { code: "EXIT_WORKED_DAYS_REQUIRED" });
+ assert.equal(fixture.state.writes, 0);
+ fixture.state.days = 6;
+ await assert.rejects(fixture.run(), { code: "EXIT_WORKED_DAYS_REQUIRED" });
+ fixture.state.days = 4;
+ await fixture.run();
+ const line = fixture.state.saved.find(row => row.employeeId === "new");
+ assert.equal(line.grossPay, 40000);
+ assert.equal(line.details.attendance.exitProration.lastWorkingDay, "2026-10-17");
+ assert.equal(line.details.attendance.exitProration.verifiedPayableDays, 4);
 });

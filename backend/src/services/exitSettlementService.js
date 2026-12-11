@@ -1,3 +1,5 @@
+const { resolvePayableDays } = require("./newHirePayrollProrationService");
+const { lockExitPayroll } = require("./exitPayrollCoverageService");
 const prisma = require("../config/prisma");
 const { getEosbStatement } = require("./eosbService");
 const { calculateLeaveAllowance, ZERMATT_SLUG, ELIGIBLE_EMPLOYMENT_TYPE } = require("./zermattLeaveAllowanceService");
@@ -178,11 +180,11 @@ async function effectiveSalaryRate(client, organizationId, employeeId, asOf) {
 
 async function exitPayrollPeriod(client, organizationId, lastWorkingDay) {
   const rows = await client.$queryRawUnsafe(
-    `SELECT "id","code","name","periodStart","periodEnd","payDate"
+    `SELECT "id","code","name","periodStart","periodEnd","payDate","status"
        FROM "payroll_periods"
       WHERE "organizationId"=$1
         AND $2::date BETWEEN "periodStart" AND "periodEnd"
-      ORDER BY "periodStart" DESC
+      ORDER BY ("code" = to_char("periodStart", 'YYYY-MM')) DESC, "periodStart" DESC
       LIMIT 1`,
     organizationId,
     dateText(lastWorkingDay)
@@ -190,19 +192,22 @@ async function exitPayrollPeriod(client, organizationId, lastWorkingDay) {
   return rows[0] || null;
 }
 
-async function approvedPayrollLine(client, organizationId, employeeId, periodId) {
-  if (!periodId) return null;
+async function scheduledPayrollLine(client, organizationId, employeeId, lastWorkingDay, includeDrafts) {
   const rows = await client.$queryRawUnsafe(
     `SELECT pl."id",pl."baseSalary",pl."grossPay",pl."netPreview",pl."details",pr."id" AS "runId",pr."status"
        FROM "payroll_run_lines" pl
        JOIN "payroll_runs" pr ON pr."id"=pl."runId" AND pr."organizationId"=pl."organizationId"
-      WHERE pl."organizationId"=$1 AND pl."employeeId"=$2 AND pr."periodId"=$3
-        AND pr."status"='APPROVED'
+      JOIN "payroll_periods" pp ON pp."id"=pr."periodId" AND pp."organizationId"=pr."organizationId"
+      WHERE pl."organizationId"=$1 AND pl."employeeId"=$2
+        AND $3::date BETWEEN pp."periodStart" AND pp."periodEnd"
+        AND pr."archivedAt" IS NULL
+        AND (pr."status" = 'APPROVED' OR ($4::boolean AND pr."status" IN ('DRAFT','PENDING_APPROVAL')))
       ORDER BY pr."approvedAt" DESC NULLS LAST,pr."updatedAt" DESC
       LIMIT 1`,
     organizationId,
     employeeId,
-    periodId
+    dateText(lastWorkingDay),
+    includeDrafts
   );
   return rows[0] || null;
 }
@@ -280,13 +285,24 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
     client.organization.findUnique({ where: { id: organizationId }, select: { slug: true } }),
   ]);
 
-  const [approvedLine, variableInputs] = await Promise.all([
-    approvedPayrollLine(client, organizationId, exit.employeeId, period?.id),
+  const [payrollLine, variableInputs] = await Promise.all([
+    scheduledPayrollLine(client, organizationId, exit.employeeId, lastWorkingDay, organization?.slug === ZERMATT_SLUG),
     exitPeriodVariableInputs(client, organizationId, exit.employeeId, period?.id),
   ]);
 
-  const salaryDaysEntitled = approvedLine ? 0 : countPayrollDaysThroughDate(lastWorkingDay);
-  const outstandingSalary = approvedLine ? 0 : money(dayRate * salaryDaysEntitled);
+  let verification;
+  if (!payrollLine && organization?.slug === ZERMATT_SLUG && period?.status === "OPEN") {
+    const attendanceInput = await client.attendancePayrollInput.findFirst({
+      where: { organizationId, employeeId: exit.employeeId, periodStart: period.periodStart, periodEnd: period.periodEnd },
+      select: { workedDays: true },
+    });
+    verification = resolvePayableDays({
+      hireDate: exit.employee.hireDate, exitDate: lastWorkingDay, periodStart: period.periodStart,
+      periodEnd: period.periodEnd, standardDays: 26, attendanceInput,
+    });
+  }
+  const salaryDaysEntitled = payrollLine ? 0 : verification ? (verification.payableDays ?? 0) : countPayrollDaysThroughDate(lastWorkingDay);
+  const outstandingSalary = payrollLine ? 0 : money(dayRate * salaryDaysEntitled);
 
   let fullLeaveAllowance = 0;
   let leaveAllowanceCalculation = null;
@@ -315,9 +331,9 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
   const extraHours = unitsByCode.get(SYSTEM_VARIABLE_CODES.extraHoursOvertime.code) || { quantity: 0, references: [] };
 
   const gratuity = money(eosb?.eosb?.accruedValue || 0);
-  const publicHolidayAmount = approvedLine ? 0 : variableValue("GROSS_DIV_26_X2", monthlyGross, publicHoliday.quantity);
-  const extraDayAmount = approvedLine ? 0 : variableValue("GROSS_DIV_26_X1_5", monthlyGross, extraDay.quantity);
-  const extraHoursAmount = approvedLine ? 0 : variableValue("GROSS_DIV_208_X1_25", monthlyGross, extraHours.quantity);
+  const publicHolidayAmount = payrollLine ? 0 : variableValue("GROSS_DIV_26_X2", monthlyGross, publicHoliday.quantity);
+  const extraDayAmount = payrollLine ? 0 : variableValue("GROSS_DIV_26_X1_5", monthlyGross, extraDay.quantity);
+  const extraHoursAmount = payrollLine ? 0 : variableValue("GROSS_DIV_208_X1_25", monthlyGross, extraHours.quantity);
 
   return {
     salary: {
@@ -338,8 +354,9 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
           name: period.name,
           periodStart: dateText(period.periodStart),
           periodEnd: dateText(period.periodEnd),
-          approvedPayrollAlreadyExists: Boolean(approvedLine),
-          approvedPayrollRunId: approvedLine?.runId || null,
+          approvedPayrollAlreadyExists: payrollLine?.status === "APPROVED",
+          exitSalaryScheduledInPayroll: Boolean(payrollLine),
+          approvedPayrollRunId: payrollLine?.runId || null,
         }
       : null,
     credits: {
@@ -365,8 +382,11 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
       outstandingSalary: {
         amount: outstandingSalary,
         daysEntitled: salaryDaysEntitled,
-        source: approvedLine ? "APPROVED_PAYROLL_ALREADY_PAID" : "EXIT_MONTH_PAYROLL_PRORATION",
-        formula: approvedLine ? "0 — approved payroll already exists for exit period" : "Gross Monthly Salary ÷ 26 × entitled payroll days to exit date",
+        requiresVerifiedDays: Boolean(verification?.requiresVerifiedDays || verification?.invalidDays),
+        source: payrollLine ? "EXIT_SALARY_SCHEDULED_IN_PAYROLL" : "EXIT_MONTH_PAYROLL_PRORATION",
+        formula: payrollLine ? "0 — salary is included in the exit-month payroll run"
+          : verification ? "Gross Monthly Salary ÷ 26 × verified payable days"
+            : "Gross Monthly Salary ÷ 26 × entitled payroll days to exit date",
       },
       publicHolidayDays: {
         amount: publicHolidayAmount,
@@ -680,6 +700,12 @@ async function getSettlementPreview({
   return preview;
 }
 
+function assertSettlementSalaryDays(preview) {
+  if (preview.systemItems.credits.outstandingSalary.requiresVerifiedDays) {
+    throw settlementError("EXIT_WORKED_DAYS_REQUIRED", "Enter verified payable days in Manual Worked Days for the exit month, then recalculate the settlement.");
+  }
+}
+
 async function calculateSettlement({
   organizationId,
   actorUserId,
@@ -705,6 +731,7 @@ async function calculateSettlement({
       prismaClient: tx,
     });
 
+    assertSettlementSalaryDays(preview);
     const values = {
       finalSalary: preview.credits.outstandingSalary,
       allowancePayable: money(
@@ -904,6 +931,10 @@ async function assertCurrentSettlementBenefits(tx, organizationId, settlement) {
     input: snapshot.hrInputs,
     prismaClient: tx,
   });
+  assertSettlementSalaryDays(current);
+  if (money(current.credits.outstandingSalary) !== money(settlement.finalSalary)) {
+    throw settlementError("SETTLEMENT_SALARY_RECALCULATION_REQUIRED", "Exit salary coverage changed. Recalculate the settlement before approval.");
+  }
   if (
     Math.abs(money(current.credits.gratuityEosb) - money(savedGratuity)) >= 0.005 ||
     Math.abs(money(current.credits.annualLeaveAllowance) - money(savedLeaveAllowance)) >= 0.005
@@ -1021,6 +1052,7 @@ async function submitSettlement({ organizationId, actorUserId, exitProcessId, pr
 
 async function approveSettlement({ organizationId, actorUserId, exitProcessId, notes, prismaClient = prisma }) {
   return prismaClient.$transaction(async (tx) => {
+    await lockExitPayroll(tx, organizationId);
     await assertActor(tx, organizationId, actorUserId);
     const settlement = await tx.exitSettlement.findFirst({ where: { exitProcessId, organizationId } });
     if (!settlement || settlement.status !== "PENDING_APPROVAL") {
@@ -1032,7 +1064,7 @@ async function approveSettlement({ organizationId, actorUserId, exitProcessId, n
     // occur on the printed settlement document outside CHRiS.
     const zeroBalance = Math.round(Number(settlement.netSettlement || 0) * 100) / 100 === 0;
     const updated = await tx.exitSettlement.update({
-      where: { id: settlement.id },
+      where: { id: settlement.id, status: "PENDING_APPROVAL", updatedAt: settlement.updatedAt },
       data: {
         status: zeroBalance ? "PAID" : "PAYMENT_PENDING",
         approvedByUserId: actorUserId,
@@ -1049,7 +1081,7 @@ async function approveSettlement({ organizationId, actorUserId, exitProcessId, n
       },
     });
     return updated;
-  }, { isolationLevel: "Serializable" });
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 async function recordSettlementPayment({ organizationId, actorUserId, exitProcessId, amount, notes, prismaClient = prisma }) {
