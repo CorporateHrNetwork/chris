@@ -86,6 +86,7 @@ const SupportDesk = lazy(() => import("./pages/SupportDesk"));
 const CommercialOperations = lazy(() => import("./pages/CommercialOperations"));
 const StatutoryRecords = lazy(() => import("./pages/statutories/StatutoryRecords"));
 const RemittanceWorkspace = lazy(() => import("./pages/statutories/RemittanceWorkspace"));
+const ConsolidatedStatutoryWorkspace = lazy(() => import("./pages/statutories/ConsolidatedStatutoryWorkspace"));
 
 function ProtectedLayout({ children }) {
   return (
@@ -244,6 +245,7 @@ function App() {
         <Route path="/statutories/itf" element={<ProtectedLayout><ConsolidatedComplianceRoute allowBranch><StatutoryRecords type="ITF" /></ConsolidatedComplianceRoute></ProtectedLayout>} />
         <Route path="/statutories/remittances" element={<ProtectedLayout><ConsolidatedComplianceRoute allowBranch><RemittanceWorkspace /></ConsolidatedComplianceRoute></ProtectedLayout>} />
         <Route path="/statutories/reports" element={<ProtectedLayout><ConsolidatedComplianceRoute allowBranch><StatutoryRecords title="Statutory Reports" /></ConsolidatedComplianceRoute></ProtectedLayout>} />
+        <Route path="/statutories/consolidated" element={<PermissionLayout permission="reports.export"><ConsolidatedStatutoryWorkspace /></PermissionLayout>} />
         <Route path="/performance/goals-kpis" element={<ProtectedLayout><Performance /></ProtectedLayout>} />
         <Route path="/performance/cycles" element={<ProtectedLayout><Performance /></ProtectedLayout>} />
         <Route path="/performance/reviews" element={<ProtectedLayout><Performance /></ProtectedLayout>} />
