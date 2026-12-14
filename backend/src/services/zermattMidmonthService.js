@@ -133,8 +133,12 @@ function createService(prisma, { benefitsOnly = false } = {}) {
   const adjustmentMap=new Map(adjustments.map(a=>[a.employeeId,a]));
   const luckyException=benefitsOnly&&periodMonth==='2026-11'&&employees.some(employee=>employee.employeeNumber==='ZLL000042')
    && (await c.organization.findUnique({where:{id:org},select:{slug:true}}))?.slug==='zermatt-liquor-limited';
-  const lines=employees.map(employee=>{
-   const fullTimeException=luckyException&&employee.employeeNumber==='ZLL000042';
+  const hasFullTimeException=employee=>luckyException&&employee.employeeNumber==='ZLL000042';
+  const registerEmployees=benefitsOnly?employees.filter(employee=>
+   hasFullTimeException(employee)||String(employee.employmentType||'').toLowerCase().replace(/[\s_-]+/g,'')!=='parttime'
+  ):employees;
+  const lines=registerEmployees.map(employee=>{
+   const fullTimeException=hasFullTimeException(employee);
    const tspEmployee=fullTimeException?{...employee,employmentType:'Full-Time'}:employee;
    const salary=byEmployee.get(employee.id);
    if((benefitsOnly?(fullTimeException||domain.eligibleForCurrentSupport(employee,periodMonth)):['ACTIVE','PROBATION','LEAVE','SUSPENDED'].includes(employee.status)&&dateOnly(employee.hireDate)<=`${periodMonth}-15`)&&!salary?.fullMonthlyGross)domain.invalid(`Full salary is missing for ${employee.employeeNumber}. Prepare its reviewed full-salary benefit basis in Benefits before generating Transport Support.`);
