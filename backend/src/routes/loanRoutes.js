@@ -48,8 +48,8 @@ function sendError(res, error, fallback = "Loan operation failed.") {
   return res.status(500).json({ status: "error", message: error?.message || fallback });
 }
 
-async function recordCollateral({ organizationId, actorUserId, loanId, assessment, reason }) {
-  await prisma.organizationAudit.create({
+async function recordCollateral({ organizationId, actorUserId, loanId, assessment, reason, prismaClient }) {
+  await prismaClient.organizationAudit.create({
     data: {
       organizationId,
       actorUserId: actorUserId || null,
@@ -253,26 +253,32 @@ router.get("/", requirePermission("payroll.view"), async (req, res) => {
 router.post("/", requirePermission("payroll.manage"), async (req, res) => {
   try {
     const purpose = await validateLoanPurpose({ organizationId: req.auth.organizationId, purpose: req.body?.purpose, prismaClient: prisma });
-    const assessment = await assessLoanCollateral({
-      organizationId: req.auth.organizationId,
-      employeeNumber: req.body?.employeeNumber,
-      requestedAmount: req.body?.principalAmount,
-      suretyEmployeeNumber: req.body?.suretyEmployeeNumber,
-      prismaClient: prisma,
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "organizations" WHERE "id"=$1 FOR UPDATE', req.auth.organizationId);
+      const assessment = await assessLoanCollateral({
+        organizationId: req.auth.organizationId,
+        employeeNumber: req.body?.employeeNumber,
+        requestedAmount: req.body?.principalAmount,
+        suretyEmployeeNumber: req.body?.suretyEmployeeNumber,
+        prismaClient: tx,
+      });
+      const data = await loans.createLoan({
+        organizationId: req.auth.organizationId,
+        actorUserId: req.auth.userId,
+        input: { ...(req.body || {}), purpose },
+        prismaClient: tx,
+      });
+      await recordCollateral({
+        organizationId: req.auth.organizationId,
+        actorUserId: req.auth.userId,
+        loanId: data.id,
+        assessment,
+        prismaClient: tx,
+        reason: assessment.mode === "EOSB" ? "EoSB collateral validated for compatibility loan creation" : "Internal surety validated for compatibility loan creation",
+      });
+      return { ...data, collateral: assessment };
     });
-    const data = await loans.createLoan({
-      organizationId: req.auth.organizationId,
-      actorUserId: req.auth.userId,
-      input: { ...(req.body || {}), purpose },
-    });
-    await recordCollateral({
-      organizationId: req.auth.organizationId,
-      actorUserId: req.auth.userId,
-      loanId: data.id,
-      assessment,
-      reason: assessment.mode === "EOSB" ? "EoSB collateral validated for compatibility loan creation" : "Internal surety validated for compatibility loan creation",
-    });
-    return res.status(201).json({ status: "success", data: { ...data, collateral: assessment } });
+    return res.status(201).json({ status: "success", data: result });
   } catch (error) {
     return sendError(res, error, "Unable to create loan application.");
   }
@@ -341,27 +347,33 @@ router.post("/:id/top-up", requirePermission("payroll.manage"), async (req, res)
       throw error;
     }
     const purpose = await validateLoanPurpose({ organizationId: req.auth.organizationId, purpose: req.body?.purpose, prismaClient: prisma });
-    const assessment = await assessLoanCollateral({
-      organizationId: req.auth.organizationId,
-      employeeNumber: parentRows[0].employeeNumber,
-      requestedAmount: req.body?.principalAmount,
-      suretyEmployeeNumber: req.body?.suretyEmployeeNumber,
-      prismaClient: prisma,
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "organizations" WHERE "id"=$1 FOR UPDATE', req.auth.organizationId);
+      const assessment = await assessLoanCollateral({
+        organizationId: req.auth.organizationId,
+        employeeNumber: parentRows[0].employeeNumber,
+        requestedAmount: req.body?.principalAmount,
+        suretyEmployeeNumber: req.body?.suretyEmployeeNumber,
+        prismaClient: tx,
+      });
+      const data = await loans.createTopUp({
+        organizationId: req.auth.organizationId,
+        actorUserId: req.auth.userId,
+        loanId: req.params.id,
+        input: { ...(req.body || {}), purpose },
+        prismaClient: tx,
+      });
+      await recordCollateral({
+        organizationId: req.auth.organizationId,
+        actorUserId: req.auth.userId,
+        loanId: data.id,
+        assessment,
+        prismaClient: tx,
+        reason: assessment.mode === "EOSB" ? "Top-up validated against remaining EoSB collateral" : "Top-up internal surety validated",
+      });
+      return { ...data, collateral: assessment };
     });
-    const data = await loans.createTopUp({
-      organizationId: req.auth.organizationId,
-      actorUserId: req.auth.userId,
-      loanId: req.params.id,
-      input: { ...(req.body || {}), purpose },
-    });
-    await recordCollateral({
-      organizationId: req.auth.organizationId,
-      actorUserId: req.auth.userId,
-      loanId: data.id,
-      assessment,
-      reason: assessment.mode === "EOSB" ? "Top-up validated against remaining EoSB collateral" : "Top-up internal surety validated",
-    });
-    return res.status(201).json({ status: "success", data: { ...data, collateral: assessment } });
+    return res.status(201).json({ status: "success", data: result });
   } catch (error) {
     return sendError(res, error, "Unable to create top-up loan application.");
   }

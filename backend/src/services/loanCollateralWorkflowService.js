@@ -101,23 +101,27 @@ async function revalidateExistingLoan({ organizationId, actorUserId, loanId, pri
 }
 
 async function createDraftApplication(args) {
-  const input = args.input || {};
-  const assessment = await assessLoanCollateral({
-    organizationId: args.organizationId,
-    employeeNumber: input.employeeNumber,
-    requestedAmount: input.principalAmount,
-    suretyEmployeeNumber: input.suretyEmployeeNumber,
-    prismaClient: args.prismaClient || prisma,
+  const client = args.prismaClient || prisma;
+  return client.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe('SELECT "id" FROM "organizations" WHERE "id"=$1 FOR UPDATE', args.organizationId);
+    const input = args.input || {};
+    const assessment = await assessLoanCollateral({
+      organizationId: args.organizationId,
+      employeeNumber: input.employeeNumber,
+      requestedAmount: input.principalAmount,
+      suretyEmployeeNumber: input.suretyEmployeeNumber,
+      prismaClient: tx,
+    });
+    const created = await baseWorkflow.createDraftApplication({ ...args, prismaClient: tx });
+    await recordCollateral(tx, {
+      organizationId: args.organizationId,
+      actorUserId: args.actorUserId,
+      loanId: created.id,
+      assessment: { ...assessment, assessedAt: new Date().toISOString() },
+      reason: assessment.mode === "EOSB" ? "EoSB collateral reserved at loan application" : "Internal employee surety recorded at loan application",
+    });
+    return { ...created, collateral: assessment };
   });
-  const created = await baseWorkflow.createDraftApplication(args);
-  await recordCollateral(args.prismaClient || prisma, {
-    organizationId: args.organizationId,
-    actorUserId: args.actorUserId,
-    loanId: created.id,
-    assessment: { ...assessment, assessedAt: new Date().toISOString() },
-    reason: assessment.mode === "EOSB" ? "EoSB collateral reserved at loan application" : "Internal employee surety recorded at loan application",
-  });
-  return { ...created, collateral: assessment };
 }
 
 async function submitForHrVerification(args) {
