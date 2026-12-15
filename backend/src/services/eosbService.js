@@ -303,7 +303,7 @@ async function listEosbAccounts({ organizationId, asOf = new Date(), locationIds
 // the reservation. Historical audit events remain immutable.
 async function suretyCommitments(client, organizationId, employeeNumber, excludeLoanId = null) {
   return client.$queryRawUnsafe(
-    `SELECT l."id",l."outstandingAmount",c.assessment
+    `SELECT l."id",l."employeeId",l."outstandingAmount",c.assessment
        FROM "payroll_loans" l
        JOIN LATERAL (
          SELECT COALESCE(a."newValue"->'collateral',a."newValue") AS assessment
@@ -342,7 +342,14 @@ async function assessLoanCollateral({ organizationId, employeeNumber, requestedA
   if (!CURRENT_STATUSES.has(String(surety.status || "").toUpperCase())) throw eosbError("LOAN_SURETY_NOT_CURRENT", "Select a current employee as surety.", 409);
   const expatriate = normalizeEmploymentType(surety.employmentType) === "EXPATRIATE";
   if (!expatriate && !isFullTime(surety.employmentType)) throw eosbError("LOAN_SURETY_TYPE_INELIGIBLE", "Only full-time or expatriate employees may act as sureties.", 409);
-  if ((await suretyCommitments(prismaClient, organizationId, suretyNumber, excludeLoanId)).length) throw eosbError("LOAN_SURETY_ALREADY_COMMITTED", "This employee already guarantees an outstanding loan. Only one loan may be guaranteed until it is fully repaid.", 409);
+  const commitments = await suretyCommitments(prismaClient, organizationId, suretyNumber, excludeLoanId);
+  if (expatriate) {
+    const borrowers = new Set(commitments.map((commitment) => commitment.employeeId));
+    borrowers.add(statement.employee.id);
+    if (borrowers.size > 3) throw eosbError("LOAN_SURETY_ALREADY_COMMITTED", "An expatriate surety can guarantee up to three employees with outstanding loans.", 409);
+  } else if (commitments.length) {
+    throw eosbError("LOAN_SURETY_ALREADY_COMMITTED", "This employee already guarantees an outstanding loan. Only one loan may be guaranteed until it is fully repaid.", 409);
+  }
   let suretyAvailable = null;
   if (!expatriate) {
     const cover = await getEosbStatement({ organizationId, employeeNumber: suretyNumber, asOf, excludeLoanId, prismaClient });
