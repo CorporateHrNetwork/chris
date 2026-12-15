@@ -613,7 +613,7 @@ function Loans({ completedOnly = false }) {
             {collateralLoading && <div style={collateralCard}><strong>Checking EoSB / internal-surety basis…</strong></div>}
             {!editingLoan && collateral && <div style={{ ...collateralCard, gridColumn: "1 / -1" }}>
               <strong style={{ color: "var(--chris-dashboard-gold-bright)" }}>Loan Surety & System Approval</strong>
-              <p>Surety covers only the loan shortfall after available applicant EoSB. Other employment types require full surety cover. A full-time surety must have sufficient eligible EoSB; expatriates qualify without EoSB. Each surety may guarantee only one outstanding loan until fully repaid. Self-guarantees are prohibited. CHRiS validates eligibility before recording; GM approval and Accounts payment remain external.</p>
+              <p>Surety covers only the loan shortfall after available applicant EoSB. Other employment types require full surety cover. A full-time surety must have sufficient eligible EoSB; expatriates qualify without EoSB. A full-time surety may guarantee one outstanding loan. An expatriate surety may guarantee up to three employees with outstanding loans. Self-guarantees are prohibited. CHRiS validates eligibility before recording; GM approval and Accounts payment remain external.</p>
               <div style={collateralGrid}>
                 <span>Service: <strong>{collateral.service?.serviceDays || 0} days</strong></span>
                 <span>EoSB: <strong>{money(collateral.eosb?.accruedValue)}</strong></span>
