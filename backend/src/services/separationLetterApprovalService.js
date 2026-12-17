@@ -62,9 +62,9 @@ function snapshot(exit, event, userRole) {
 function normalizeLetter(input) {
   const limits = {
     heading: 200, issueDate: 10, reference: 100, cause: 2500, policyReference: 200,
-    offerReference: 200, decision: 2500, terms: 2500, signatory: 100, title: 100,
+    offerReference: 200, decision: 2500, terms: 2500, closing: 2500, signatory: 100, title: 100,
   };
-  const optional = new Set(["reference", "terms"]);
+  const optional = new Set(["reference", "terms", "closing"]);
   const letter = Object.fromEntries(Object.entries(limits).map(([key, limit]) => {
     const value = typeof input?.[key] === "string" ? input[key].trim() : "";
     if (value.length > limit || (!value && !optional.has(key))) fail("Complete the required letter fields using the permitted lengths.", 400);

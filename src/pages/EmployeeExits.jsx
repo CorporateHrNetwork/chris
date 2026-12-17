@@ -1690,6 +1690,7 @@ export default function EmployeeExits() {
                           allowsSummaryDismissal={activeExit.terminationReasonClass === "MISCONDUCT"}
                           employeeName={nameOf(selectedEmployee)}
                           employeeNumber={selectedEmployee.employeeNumber}
+                          branchName={selectedEmployee.location?.name}
                           effectiveDate={activeExit.lastWorkingDay}
                           recordedCause={activeExit.reason}
                           onClose={() => setDismissalLetterExitId(null)}
@@ -1935,6 +1936,7 @@ export default function EmployeeExits() {
               exitId={employee.exitProcess.id}
               employeeName={nameOf(employee)}
               employeeNumber={employee.employeeNumber}
+              branchName={employee.location?.name}
               effectiveDate={employee.exitProcess.effectiveDate}
               exitType={employee.exitProcess.exitType}
               recordedCause={employee.exitProcess.reason}
