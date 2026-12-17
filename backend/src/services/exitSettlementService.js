@@ -460,7 +460,7 @@ function calculate(input = {}) {
   };
 }
 
-function calculateAccount(system, input) {
+function calculateAccount(system, input, unusedAnnualLeaveDays = 0) {
   const noticePosition = resolveNoticePosition({
     noticeDate: system.notice?.noticeDate,
     lastWorkingDay: system.notice?.lastWorkingDay,
@@ -476,6 +476,7 @@ function calculateAccount(system, input) {
   const credits = {
     gratuityEosb: money(system.credits.gratuityEosb.amount),
     annualLeaveAllowance: money(system.credits.annualLeaveAllowance.amount),
+    unusedAnnualLeavePay: money(system.salary.dayRate * unusedAnnualLeaveDays),
     outstandingSalary: money(system.credits.outstandingSalary.amount),
     publicHolidayDays: money(system.credits.publicHolidayDays.amount),
     extraDayOvertime: money(system.credits.extraDayOvertime.amount),
@@ -535,6 +536,11 @@ function buildCalculationNote(preview) {
     "Annual Leave Allowance",
     preview.credits.annualLeaveAllowance,
     `${preview.systemItems.credits.annualLeaveAllowance.formula}; ${preview.systemItems.credits.annualLeaveAllowance.accruedMonths}/${preview.systemItems.credits.annualLeaveAllowance.serviceYearMonths} completed months`
+  );
+  push(
+    "Unused Annual Leave Pay",
+    preview.credits.unusedAnnualLeavePay,
+    `${preview.hrInputs.unusedAnnualLeaveDays} day(s) × ${currency} ${formatSettlementNumber(preview.salary.dayRate)} daily pay rate`
   );
   push(
     "Outstanding Salary",
@@ -635,7 +641,10 @@ async function getSettlementPreview({
     exit,
     input,
   });
-  const account = calculateAccount(system, input);
+  const unusedAnnualLeaveDays = exit.organization?.slug === ZERMATT_SLUG
+    ? quantity(input.unusedAnnualLeaveDays, "Unused annual leave days")
+    : 0;
+  const account = calculateAccount(system, input, unusedAnnualLeaveDays);
 
   const preview = {
     employee: {
@@ -668,6 +677,7 @@ async function getSettlementPreview({
     payrollPeriod: system.payrollPeriod,
     systemItems: system,
     hrInputs: {
+      unusedAnnualLeaveDays,
       bonusGift: money(input.bonusGift),
       noticePayDays: account.noticePayDays,
       noticeResponsibleParty: system.notice.responsibleParty,
@@ -734,7 +744,7 @@ async function calculateSettlement({
         preview.credits.bonusGift +
         preview.credits.previousSalaryShortPaid
       ),
-      leavePayable: preview.credits.annualLeaveAllowance,
+      leavePayable: money(preview.credits.annualLeaveAllowance + preview.credits.unusedAnnualLeavePay),
       noticePay: preview.credits.noticePay,
       gratuitySeverance: preview.credits.gratuityEosb,
       taxAdjustment: 0,
@@ -769,6 +779,13 @@ async function calculateSettlement({
           amount: preview.credits.annualLeaveAllowance,
           ...preview.systemItems.credits.annualLeaveAllowance,
           entryMode: "SYSTEM",
+        },
+        unusedAnnualLeavePay: {
+          label: "Unused Annual Leave Pay",
+          amount: preview.credits.unusedAnnualLeavePay,
+          quantity: preview.hrInputs.unusedAnnualLeaveDays,
+          dailyRate: preview.salary.dayRate,
+          entryMode: "HR_QUANTITY",
         },
         outstandingSalary: {
           label: "Full / Prorated Outstanding Salary",
@@ -927,6 +944,9 @@ async function assertCurrentSettlementBenefits(tx, organizationId, settlement) {
   assertSettlementSalaryDays(current);
   if (money(current.credits.outstandingSalary) !== money(settlement.finalSalary)) {
     throw settlementError("SETTLEMENT_SALARY_RECALCULATION_REQUIRED", "Exit salary coverage changed. Recalculate the settlement before approval.");
+  }
+  if (money(current.credits.unusedAnnualLeavePay) !== money(snapshot.creditItems?.unusedAnnualLeavePay?.amount)) {
+    throw settlementError("SETTLEMENT_BENEFITS_RECALCULATION_REQUIRED", "Unused annual leave pay changed. Recalculate the settlement before approval.");
   }
   if (
     Math.abs(money(current.credits.gratuityEosb) - money(savedGratuity)) >= 0.005 ||

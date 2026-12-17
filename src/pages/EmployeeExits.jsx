@@ -83,6 +83,7 @@ const EMPTY_REHIRE = {
 
 const EMPTY_SETTLEMENT = {
   bonusGift: "",
+  unusedAnnualLeaveDays: "",
   noticePayDays: "",
   previousSalaryShortPaid: "",
   unreturnedUniform: "",
@@ -96,6 +97,7 @@ function settlementFormFromRecord(record) {
   const hrInputs = record.calculationSnapshot?.hrInputs || {};
   return {
     bonusGift: String(hrInputs.bonusGift || ""),
+    unusedAnnualLeaveDays: String(hrInputs.unusedAnnualLeaveDays || ""),
     noticePayDays: String(hrInputs.noticePayDays || ""),
     previousSalaryShortPaid: String(hrInputs.previousSalaryShortPaid || ""),
     unreturnedUniform: String(hrInputs.unreturnedUniform || ""),
@@ -322,6 +324,7 @@ export default function EmployeeExits() {
     const timer = window.setTimeout(() => {
       const requestId = ++settlementPreviewRequestId.current;
       const params = new URLSearchParams({
+        unusedAnnualLeaveDays: String(settlementForm.unusedAnnualLeaveDays || 0),
         bonusGift: String(settlementForm.bonusGift || 0),
         noticePayDays: String(settlementForm.noticePayDays || 0),
         previousSalaryShortPaid: String(settlementForm.previousSalaryShortPaid || 0),
@@ -348,6 +351,7 @@ export default function EmployeeExits() {
   }, [
     settlementExitId,
     settlement?.status,
+    settlementForm.unusedAnnualLeaveDays,
     settlementForm.bonusGift,
     settlementForm.noticePayDays,
     settlementForm.previousSalaryShortPaid,
@@ -940,7 +944,7 @@ export default function EmployeeExits() {
       setNoticePeriodReason("");
       setFeedback("Notice period saved. Recalculate the Exit Settlement Account and approve it again before payout.");
       const params = new URLSearchParams();
-      for (const key of ["bonusGift", "noticePayDays", "previousSalaryShortPaid", "unreturnedUniform", "previousSalaryOverpaid"]) {
+      for (const key of ["unusedAnnualLeaveDays", "bonusGift", "noticePayDays", "previousSalaryShortPaid", "unreturnedUniform", "previousSalaryOverpaid"]) {
         params.set(key, String(settlementForm[key] || 0));
       }
       const preview = await apiRequest(`/api/exits/${encodeURIComponent(settlementExitId)}/settlement/preview?${params.toString()}`);
@@ -957,6 +961,7 @@ export default function EmployeeExits() {
   function calculateExitSettlement(event) {
     event.preventDefault();
     const amountFields = [
+      "unusedAnnualLeaveDays",
       "bonusGift",
       "noticePayDays",
       "previousSalaryShortPaid",
@@ -1170,6 +1175,7 @@ export default function EmployeeExits() {
                     <SettlementAccountSection title="Benefits" tone="credit">
                       <SettlementLine label="Gratuity / EoSB" value={accountCredits?.gratuityEosb} currency={accountSalary?.currency} source="System · EoSB Account" />
                       <SettlementLine label="Full / Prorated Annual Leave Allowance" value={accountCredits?.annualLeaveAllowance} currency={accountSalary?.currency} source="System · Leave Allowance formula" />
+                      {separateExitWorkflow ? <SettlementInputLine label="Unused Annual Leave Pay" inputLabel="Balance days" value={settlementForm.unusedAnnualLeaveDays} onChange={(value) => setSettlementField("unusedAnnualLeaveDays", value)} amount={accountCredits?.unusedAnnualLeavePay} currency={accountSalary?.currency} step="0.0001" /> : null}
                       <SettlementLine label="Full / Prorated Outstanding Salary" value={accountCredits?.outstandingSalary} currency={accountSalary?.currency} source="System · Payroll to exit date" />
                       <SettlementLine label="Public Holiday Days" value={accountCredits?.publicHolidayDays} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementLine label="Extra Day Work Overtime" value={accountCredits?.extraDayOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
@@ -1260,6 +1266,7 @@ export default function EmployeeExits() {
                       items={[
                         ["Gratuity / EoSB", accountCredits?.gratuityEosb],
                         ["Full / Prorated Annual Leave Allowance", accountCredits?.annualLeaveAllowance],
+                        ["Unused Annual Leave Pay", accountCredits?.unusedAnnualLeavePay],
                         ["Full / Prorated Outstanding Salary", accountCredits?.outstandingSalary],
                         ["Public Holiday Days", accountCredits?.publicHolidayDays],
                         ["Extra Day Work Overtime", accountCredits?.extraDayOvertime],
@@ -1386,6 +1393,7 @@ export default function EmployeeExits() {
                           items={[
                             ["Gratuity / EoSB", accountCredits?.gratuityEosb],
                             ["Full / Prorated Annual Leave Allowance", accountCredits?.annualLeaveAllowance],
+                            ["Unused Annual Leave Pay", accountCredits?.unusedAnnualLeavePay],
                             ["Full / Prorated Outstanding Salary", accountCredits?.outstandingSalary],
                             ["Public Holiday Days", accountCredits?.publicHolidayDays],
                             ["Extra Day Work Overtime", accountCredits?.extraDayOvertime],
@@ -2407,6 +2415,7 @@ function SettlementInputLine({
   amount,
   currency = "NGN",
   hideAmount = false,
+  step,
 }) {
   return (
     <div style={settlementInputLine}>
@@ -2418,7 +2427,7 @@ function SettlementInputLine({
         <input
           type="number"
           min="0"
-          step={inputLabel.toLowerCase().includes("day") ? "0.5" : "0.01"}
+          step={step ?? (inputLabel.toLowerCase().includes("day") ? "0.5" : "0.01")}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           style={settlementMiniInput}

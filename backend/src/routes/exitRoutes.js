@@ -951,6 +951,7 @@ router.get("/:id/settlement/preview", requirePermission("employees.view"), async
         organizationId: req.auth.organizationId,
         exitProcessId: req.params.id,
         input: {
+          unusedAnnualLeaveDays: req.query?.unusedAnnualLeaveDays,
           bonusGift: req.query?.bonusGift,
           noticePayDays: req.query?.noticePayDays,
           previousSalaryShortPaid: req.query?.previousSalaryShortPaid,
