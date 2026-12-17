@@ -64,3 +64,17 @@ test("Zermatt company notice shortfall is paid once as an employee credit", () =
   system.notice.noticeStatus = "WAIVED";
   assert.equal(calculateAccount(system, {}).netSettlement, 0);
 });
+
+test("unused annual leave days use the settlement day rate as a separate credit", () => {
+  const zero = { amount: 0 };
+  const system = {
+    salary: { dayRate: 1234.57 },
+    credits: { gratuityEosb: zero, annualLeaveAllowance: { amount: 5000 }, outstandingSalary: zero, publicHolidayDays: zero, extraDayOvertime: zero, extraHoursOvertime: zero },
+    debits: { loanBalance: zero, salaryAdvance: zero },
+  };
+  const settlement = calculateAccount(system, {}, 2.5);
+  assert.equal(settlement.credits.unusedAnnualLeavePay, 3086.43);
+  assert.equal(settlement.credits.annualLeaveAllowance, 5000);
+  assert.equal(settlement.netSettlement, 8086.43);
+  assert.equal(calculateAccount(system, {}).netSettlement, 5000);
+});
