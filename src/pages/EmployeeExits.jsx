@@ -202,7 +202,8 @@ export default function EmployeeExits() {
   const employeeNumber = searchParams.get("employeeNumber");
   const rehireNumber = searchParams.get("rehire");
   const settlementExitId = searchParams.get("settlement");
-  const exitSection = searchParams.get("section") === "settlements" ? "settlements" : "register";
+  const requestedSection = searchParams.get("section");
+  const exitSection = ["letters", "settlements"].includes(requestedSection) ? requestedSection : "register";
 
   const { hasPermission, profile } = useAuthorization();
   const canUpdate = hasPermission("employees.update");
@@ -976,6 +977,38 @@ export default function EmployeeExits() {
     runSettlementAction("calculate", body);
   }
 
+  function supportsSeparationLetter(exit) {
+    return separateExitWorkflow && ["TERMINATION", "JOB_ABANDONMENT"].includes(exit?.exitType);
+  }
+
+  function separationLetterAction(exit, buttonStyle = secondaryButton) {
+    if (!supportsSeparationLetter(exit)) return null;
+    return <button type="button" style={buttonStyle} disabled={!canUpdate}
+      title={canUpdate ? undefined : "Employee update permission is required"}
+      onClick={() => setDismissalLetterExitId(exit.id)}>
+      Separation Letter
+    </button>;
+  }
+
+  function renderSeparationLetter(employee, exit) {
+    if (!canUpdate || !supportsSeparationLetter(exit) || dismissalLetterExitId !== exit.id || !employee) return null;
+    return <section key={exit.id} style={panel}>
+      <SummaryDismissalLetter
+        exitId={exit.id}
+        employeeName={nameOf(employee)}
+        employeeNumber={employee.employeeNumber}
+        branchName={employee.location?.name}
+        effectiveDate={exit.effectiveDate || exit.lastWorkingDay}
+        exitType={exit.exitType}
+        recordedCause={exit.reason}
+        terminationReasonClass={exit.terminationReasonClass}
+        onClose={() => setDismissalLetterExitId(null)}
+      />
+    </section>;
+  }
+
+  const registerLetterEmployee = exitedEmployees.find(employee => employee.exitProcess?.id === dismissalLetterExitId);
+
   if (settlementExitId) {
     const snapshot = settlement?.calculationSnapshot || {};
     const fallbackAccountEmployee = settlementExit ? {
@@ -1036,6 +1069,7 @@ export default function EmployeeExits() {
         />
 
         {feedback ? <div style={feedbackStyle}>{feedback}</div> : null}
+        {renderSeparationLetter(settlementExit, settlementExit?.exitProcess)}
         {loading ? <div style={panel}>Loading settlement workflow...</div> : !settlementExit ? <div style={warning}>The completed exit could not be found.</div> : (
           <div className="exit-settlement-workspace" style={twoColumn}>
             <EmployeeCard employee={settlementExit} />
@@ -1046,6 +1080,7 @@ export default function EmployeeExits() {
                   <h2 style={sectionTitle}>{titleCase(settlementExit.exitProcess?.financialStatus || "PENDING")}</h2>
                 </div>
                 <div style={settlementHeaderActions}>
+                  {separationLetterAction(settlementExit?.exitProcess)}
                   {settlementExit ? (
                     <button
                       type="button"
@@ -1483,6 +1518,7 @@ export default function EmployeeExits() {
   }
 
   if (employeeNumber) {
+    const completedExit = !activeExit ? exitedEmployees.find(employee => employee.employeeNumber === employeeNumber) : null;
     return (
       <div>
         <PageHero
@@ -1507,6 +1543,12 @@ export default function EmployeeExits() {
             <EmployeeCard employee={selectedEmployee} />
 
             <section style={panel}>
+              {completedExit && supportsSeparationLetter(completedExit.exitProcess) && (
+                <div style={{ marginBottom: 16 }}>
+                  {separationLetterAction(completedExit.exitProcess)}
+                  {renderSeparationLetter(completedExit, completedExit.exitProcess)}
+                </div>
+              )}
               {!activeExit ? (
                 <>
                   <div style={eyebrow}>EXIT INITIATION</div>
@@ -1681,22 +1723,8 @@ export default function EmployeeExits() {
                     <span>Process: <strong>{titleCase(activeExit.status)}</strong></span>
                   </div>
 
-                  {separateExitWorkflow && canUpdate && ["TERMINATION", "JOB_ABANDONMENT"].includes(activeExit.exitType) && (
-                      dismissalLetterExitId === activeExit.id ? (
-                        <SummaryDismissalLetter
-                          key={activeExit.id}
-                          exitId={activeExit.id}
-                          exitType={activeExit.exitType}
-                          terminationReasonClass={activeExit.terminationReasonClass}
-                          employeeName={nameOf(selectedEmployee)}
-                          employeeNumber={selectedEmployee.employeeNumber}
-                          branchName={selectedEmployee.location?.name}
-                          effectiveDate={activeExit.lastWorkingDay}
-                          recordedCause={activeExit.reason}
-                          onClose={() => setDismissalLetterExitId(null)}
-                        />
-                      ) : <button type="button" style={secondaryButton} onClick={() => setDismissalLetterExitId(activeExit.id)}>Separation Letter</button>
-                    )}
+                  {separationLetterAction(activeExit)}
+                  {renderSeparationLetter(selectedEmployee, activeExit)}
 
                   <div style={clearanceGrid}>
                     {CLEARANCE_ITEMS.map(([key, label]) => (
@@ -1897,13 +1925,14 @@ export default function EmployeeExits() {
   }
 
   const settlementEmployees = exitedEmployees.filter((employee) => employee.exitProcess?.id);
+  const letterEmployees = exitedEmployees.filter(employee => supportsSeparationLetter(employee.exitProcess));
 
   return (
     <div>
       <PageHero
         eyebrow="EMPLOYEE LIFECYCLE"
-        title={exitSection === "settlements" ? "Employee Exit Settlement Account" : "Exited Employees"}
-        subtitle={exitSection === "settlements"
+        title={exitSection === "letters" ? "Separation Letters" : exitSection === "settlements" ? "Employee Exit Settlement Account" : "Exited Employees"}
+        subtitle={exitSection === "letters" ? "Prepare and review letters for completed Termination and Job Abandonment exits." : exitSection === "settlements"
           ? "Prepare, approve and print employee exit settlement accounts from one dedicated workspace."
           : "Current-state exit register for employees whose employment relationship has concluded."}
       />
@@ -1916,6 +1945,13 @@ export default function EmployeeExits() {
         >
           Exit Register
         </button>
+        {separateExitWorkflow && (
+          <button type="button" style={exitSection === "letters" ? exitWorkspaceTabActive : exitWorkspaceTab}
+            onClick={() => navigate("/employees/exits?section=letters")}>
+            Separation Letters
+            <span style={tabCountBadge}>{letterEmployees.length}</span>
+          </button>
+        )}
         <button
           type="button"
           style={exitSection === "settlements" ? exitWorkspaceTabActive : exitWorkspaceTab}
@@ -1928,25 +1964,22 @@ export default function EmployeeExits() {
 
       {feedback ? <div style={feedbackStyle}>{feedback}</div> : null}
 
-      {separateExitWorkflow && canUpdate && exitSection === "register" &&
-        exitedEmployees.filter(employee => employee.exitProcess?.id === dismissalLetterExitId &&
-          ["TERMINATION", "JOB_ABANDONMENT"].includes(employee.exitProcess.exitType)).map(employee => (
-          <section key={employee.exitProcess.id} style={panel}>
-            <SummaryDismissalLetter
-              exitId={employee.exitProcess.id}
-              employeeName={nameOf(employee)}
-              employeeNumber={employee.employeeNumber}
-              branchName={employee.location?.name}
-              effectiveDate={employee.exitProcess.effectiveDate}
-              exitType={employee.exitProcess.exitType}
-              recordedCause={employee.exitProcess.reason}
-              terminationReasonClass={employee.exitProcess.terminationReasonClass}
-              onClose={() => setDismissalLetterExitId(null)}
-            />
-          </section>
-        ))}
+      {renderSeparationLetter(registerLetterEmployee, registerLetterEmployee?.exitProcess)}
 
-      {exitSection === "settlements" ? (
+      {exitSection === "letters" ? (
+        <section style={panel}>
+          <h2 style={sectionTitle}>Separation Letters</h2>
+          {!canUpdate && <p style={muted}>Employee update permission is required to open letters.</p>}
+          {loading ? <p>Loading eligible exits…</p> : letterEmployees.length ? (
+            <ul>
+              {letterEmployees.map(employee => <li key={employee.exitProcess.id} style={{ marginBottom: 12 }}>
+                <strong>{nameOf(employee)}</strong> · {employee.employeeNumber} · {titleCase(employee.exitProcess.exitType)} · {dateText(employee.exitProcess.effectiveDate)}{" "}
+                {separationLetterAction(employee.exitProcess, rehireButton)}
+              </li>)}
+            </ul>
+          ) : <p>No completed Termination or Job Abandonment exits were found.</p>}
+        </section>
+      ) : exitSection === "settlements" ? (
         <section style={panel}>
           <div style={sectionHeader}>
             <div>
@@ -1998,7 +2031,8 @@ export default function EmployeeExits() {
                           style={primaryButton}
                         >
                           Open Settlement Account
-                        </button>
+                        </button>{" "}
+                        {separationLetterAction(employee.exitProcess, rehireButton)}
                       </td>
                     </tr>
                   ))}
@@ -2015,6 +2049,7 @@ export default function EmployeeExits() {
           <div>
             <div style={eyebrow}>EXIT REGISTER</div>
             <h2 style={sectionTitle}>Exited Employee Records</h2>
+            {separateExitWorkflow && <div style={muted}>Separation letters are available for recorded Termination and Job Abandonment exits.</div>}
           </div>
           <span style={countBadge}>
             {loading ? "..." : exitedEmployees.length} record{exitedEmployees.length === 1 ? "" : "s"}
@@ -2058,9 +2093,7 @@ export default function EmployeeExits() {
                     </td>
                     <td style={td}>
                       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                        {separateExitWorkflow && canUpdate && ["TERMINATION", "JOB_ABANDONMENT"].includes(employee.exitProcess?.exitType) ? (
-                            <button type="button" style={rehireButton} onClick={() => setDismissalLetterExitId(employee.exitProcess.id)}>Separation Letter</button>
-                          ) : null}
+                        {separationLetterAction(employee.exitProcess, rehireButton)}
                         {employee.exitProcess?.id ? <button type="button" onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)} style={rehireButton}>Settlement</button> : null}
                         {canUpdate && canManagePayroll && employee.exitProcess?.status==="COMPLETED" && ["RESIGNED","TERMINATED","RETIRED","INACTIVE"].includes(employee.status) && <button type="button" style={rehireButton} disabled={busy} onClick={()=>restoreCompletedExit(employee)}>Cancel Exit &amp; Restore</button>}
                         <button type="button" onClick={() => navigate(`/employees/exits?rehire=${encodeURIComponent(employee.employeeNumber)}`)} style={rehireButton} disabled={!canUpdate}><FaRedo /> Rehire</button>
