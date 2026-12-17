@@ -3,6 +3,8 @@ import "./SummaryDismissalLetter.css";
 import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api";
 
 const company = "Zermatt Liquor Limited";
+const handover = "Please return all Company property in your possession to the Branch HR & Admin Officer and complete the required handover.";
+const appeal = "You may appeal this decision in writing to HR within five working days of the decision under Section 10.5 of the Handbook.";
 
 const letterTemplates = {
   TERMINATION: {
@@ -12,16 +14,20 @@ const letterTemplates = {
     terms: "Any applicable notice, pay in lieu of notice and final entitlements will be handled under your employment terms and applicable law.",
   },
   JOB_ABANDONMENT: {
-    title: "Termination for Job Abandonment",
-    policy: "Section 11.5",
-    decision: "Following review of your absence and the opportunity provided to respond, the Company has determined that your employment has ended on the grounds of job abandonment.",
-    terms: "Any notice, final entitlements and lawful adjustments will be determined under your employment terms and applicable law.",
+    title: "Termination of Employment for Job Abandonment",
+    policy: "Section 11.5 of the HR Policy and Employee Handbook",
+    offer: "Clause 7 (Absence from Duty)",
+    decision: "Following a review of the circumstances set out below, Management has determined that your unauthorized absence constitutes job abandonment. Your employment with Zermatt Liquor Limited is terminated with effect from {{effectiveDate}}.",
+    terms: "HR and Accounts will issue a final settlement statement showing any amounts payable and any lawful adjustments under the applicable employment terms and Company policy.",
+    closing: handover + "\n\n" + appeal,
   },
   SUMMARY_DISMISSAL: {
     title: "Summary Dismissal for Gross Misconduct",
-    policy: "Section 10.4",
-    decision: "Following the disciplinary review, the Company has decided to summarily dismiss you for the gross misconduct stated below.",
-    terms: "Your employment ends without notice or pay in lieu of notice. HR and Accounts will determine final entitlements under your employment terms and applicable law. You may appeal the decision in writing to HR within five working days under Section 10.5 of the Company handbook.",
+    policy: "Section 10.4 of the HR Policy and Employee Handbook",
+    offer: "Clause 5 (Misconduct and Summary Dismissal)",
+    decision: "Following a disciplinary review, Management determined that the conduct set out below constitutes gross misconduct. You are summarily dismissed with effect from {{effectiveDate}}, without notice or pay in lieu of notice.",
+    terms: "By virtue of the evidence available and the resulting finding of gross misconduct, you forfeit the salary earned in the payroll period in which the dismissal takes effect, annual leave allowance, gratuity and all other employment or exit benefits.",
+    closing: handover + "\n\n" + appeal,
   },
 };
 
@@ -92,7 +98,7 @@ async function printLetter(source, title) {
 }
 
 export default function SummaryDismissalLetter({
-  employeeName, employeeNumber, effectiveDate, onClose, exitId, exitType, recordedCause, allowsSummaryDismissal,
+  employeeName, employeeNumber, branchName, effectiveDate, onClose, exitId, exitType, recordedCause, allowsSummaryDismissal,
 }) {
   const [reason, setReason] = useState(recordedCause || "");
   const [draft, setDraft] = useState(null);
@@ -133,7 +139,8 @@ export default function SummaryDismissalLetter({
     }
     const type = determineLetterType({ exitType, allowsSummaryDismissal, cause });
     setError("");
-    setDraft({ ...letterTemplates[type], type, cause });
+    const template = letterTemplates[type];
+    setDraft({ ...template, type, cause, decision: template.decision.replace("{{effectiveDate}}", effective) });
     setNeedsEvidence(type === "SUMMARY_DISMISSAL");
     setDraftEvidence(null);
     setLetter(null);
@@ -144,7 +151,7 @@ export default function SummaryDismissalLetter({
     if (!draft) return;
     const form = new FormData(event.currentTarget);
     const fields = Object.fromEntries(
-      ["issueDate", "reference", "cause", "policyReference", "offerReference", "decision", "terms", "signatory", "title", "heading"]
+      ["issueDate", "reference", "cause", "policyReference", "offerReference", "decision", "terms", "closing", "signatory", "title", "heading"]
         .map(key => [key, String(form.get(key) || "").trim()])
     );
     const summary = draft.type === "SUMMARY_DISMISSAL" || /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(fields.heading + " " + fields.decision);
@@ -266,7 +273,7 @@ export default function SummaryDismissalLetter({
               <input name="policyReference" defaultValue={draft.policy} maxLength={200} required />
             </label>
             <label>Signed offer letter clause reference
-              <input name="offerReference" maxLength={200} required />
+              <input name="offerReference" defaultValue={draft.offer || ""} maxLength={200} required />
             </label>
             <label className="summary-dismissal-wide">Cause and established findings
               <textarea name="cause" defaultValue={draft.cause} rows={5} maxLength={2500} required />
@@ -289,6 +296,9 @@ export default function SummaryDismissalLetter({
                 </label>
               </fieldset>
             )}
+            <label className="summary-dismissal-wide">Handover and appeal wording
+              <textarea name="closing" defaultValue={draft.closing || handover} rows={4} maxLength={2500} />
+            </label>
             <label>Authorized signatory<input name="signatory" maxLength={100} required /></label>
             <label>Signatory title<input name="title" maxLength={100} required /></label>
           </div>
@@ -334,6 +344,7 @@ export default function SummaryDismissalLetter({
             <header>
               <img src="/zrt-logo-transparent.png" alt="" />
               <strong>{company}</strong>
+              {branchName && <div>{branchName}</div>}
             </header>
             <p>Private and confidential<br />{formatDate(letter.issueDate)}{letter.reference && <><br />Reference {letter.reference}</>}</p>
             <p><strong>{employeeName}</strong><br />Employee No. {employeeNumber}</p>
@@ -344,7 +355,7 @@ export default function SummaryDismissalLetter({
             <p className="summary-dismissal-findings">{letter.cause}</p>
             <p><strong>HR policy</strong> {letter.policyReference}<br /><strong>Offer letter</strong> {letter.offerReference}</p>
             {letter.terms && <p className="summary-dismissal-findings">{letter.terms}</p>}
-            <p>Please return all company property in your possession to HR and complete the required handover and clearance.</p>
+            <p className="summary-dismissal-findings">{letter.closing ?? handover}</p>
             <div className="summary-dismissal-signature">
               For {company}
               <strong>{letter.signatory}</strong>
