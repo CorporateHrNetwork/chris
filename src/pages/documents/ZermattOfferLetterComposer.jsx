@@ -7,9 +7,9 @@ const clauses = [
   ["2. Hours of Work", "Your normal working hours shall commence at {{work_start_time}}, in accordance with the duty roster applicable to your position and department. You shall be entitled to at least one (1) rest day in every seven (7) consecutive days, subject to applicable labour regulations. The Company may reasonably adjust working hours, shifts and duty schedules to meet operational requirements, subject to applicable law and reasonable notice."],
   ["3. Probationary Period", "Your employment shall be subject to a probationary period of {{probation_duration}}, commencing on your official resumption date. During probation, either party may terminate employment by giving one (1) day's written notice or payment of one (1) day's gross salary in lieu of notice, subject to applicable law. Upon satisfactory completion of probation and the relevant performance evaluation, your appointment may be confirmed in writing."],
   ["4. Payment of Salary", "The Company's payroll period runs from the first to the last day of each calendar month. Your salary shall be processed and paid according to the Company's approved salary payment schedule and applicable statutory requirements. Where employment commences or terminates during a payroll period, salary shall be calculated proportionately in accordance with the applicable payroll rules."],
-  ["5. Misconduct and Summary Dismissal", "The Company maintains standards of integrity, discipline and professional conduct. Acts of gross misconduct may warrant summary dismissal, subject to appropriate investigation, due process and applicable law. Examples include theft, fraud, falsification of records, gross insubordination, fighting or violence on duty, corruption or bribery, intoxication or unauthorized use of prohibited substances on duty, and serious negligence or deliberate misconduct causing material loss, danger or damage. Disciplinary action shall be determined under the Company's procedures and applicable law."],
+  ["5. Misconduct and Summary Dismissal","The Company maintains standards of integrity, discipline and professional conduct. Acts of gross misconduct may warrant summary dismissal, subject to appropriate investigation, due process and applicable law. Examples include theft, fraud, falsification of records, gross insubordination, fighting or violence on duty, corruption or bribery, intoxication or unauthorized use of prohibited substances on duty, and serious negligence or deliberate misconduct causing material loss, danger or damage. Disciplinary action shall be determined under the Company's procedures and applicable law. Where evidence establishes theft, fraud, attempted theft or fraud, misappropriation, falsification of records to conceal wrongdoing, or comparable dishonest conduct that materially harms or endangers the Company's assets, finances, operations or trust, the Company may impose summary dismissal with immediate effect, without notice or pay in lieu of notice, following investigation and an opportunity for you to respond. As a disciplinary sanction, an employee summarily dismissed for established fraud, theft or related gross misconduct that materially harms or endangers the Company’s interests is dismissed with immediate effect and without notice or pay in lieu of notice. The employee forfeits salary earned in the payroll period in which the dismissal takes effect, annual leave allowance, gratuity and all other employment or exit benefits. You may appeal the decision in writing to HR within five working days under the Company's disciplinary procedure."],
   ["6. Termination of Employment After Probation", "Following confirmation of appointment, either party may terminate employment by giving written notice or payment in lieu as follows: one (1) week for continuous service over three months but less than two years; two (2) weeks for two to less than five years; one (1) month for five years and above. The applicable notice shall not be less than the statutory minimum. Termination for other lawful reasons remains subject to applicable procedures and contractual obligations."],
-  ["7. Absence from Duty", "You must report for duty according to your schedule and promptly inform your Supervisor or Line Manager if unable to attend work. Unauthorized absence without lawful justification may constitute misconduct. After three (3) consecutive working days without notice or satisfactory explanation, the Company will make reasonable efforts to contact you and request an explanation. Unsatisfactory or absent explanations may lead to disciplinary proceedings, including possible termination after due process. Employment does not terminate automatically. Approved leave, certified sickness, public holidays, lawful suspension and other valid excuses are excluded."],
+  ["7. Absence from Duty","You must report for duty according to your schedule and promptly inform your Supervisor or Line Manager if unable to attend work. Unauthorized absence without lawful justification may constitute misconduct. After three (3) consecutive working days without notice or satisfactory explanation, the Company will make reasonable efforts to contact you and request an explanation. Unsatisfactory or absent explanations may lead to disciplinary proceedings, including possible termination after due process. Approved leave, certified sickness, public holidays, lawful suspension and other valid excuses are excluded."],
   ["8. Bank Details", "You must provide accurate personal bank account information within two (2) weeks of resumption to facilitate salary payment, and promptly notify HR of subsequent changes."],
   ["9. Statutory and Employment Benefits", "Subject to eligibility requirements, applicable legislation and approved Company policies, you shall receive: pension contributions in accordance with the Pension Reform Act; {{annual_leave_days}} {{annual_leave_day_unit}} of annual leave as determined by your effective CHRiS employment level, applicable leave policy and approved individual exceptions; recognized Nigerian public holidays; individual HMO coverage after satisfactory completion of probation, subject to scheme rules; and other eligible employment benefits. Year-End Bonus (if approved by management): {{year_end_bonus_clause}} Benefits shall be administered through CHRiS where applicable and remain subject to approved eligibility conditions."],
   ["10. Confidentiality and Conduct", "You shall comply with lawful Company rules, policies, procedures and professional standards. You must protect confidential information about the Company, its employees, customers, suppliers, operations and business affairs during and after employment, except where disclosure is authorized or required by law."],
@@ -46,39 +46,64 @@ function formatDate(value) {
   const d = new Date(value + "T00:00:00");
   return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
 }
-function createPrintDocument({ values, sections, brandingLogo, signatureDataUrl }) {
+const emptyJobDescription = { purpose: "", responsibilities: "", requirements: "" };
+
+function createPrintDocument({ values, sections, brandingLogo, signatureDataUrl, jobDescription, mode }) {
   const frame = document.createElement("iframe");
   frame.title = "Zermatt offer letter print";
   frame.style.cssText = "position:fixed;left:-12000px;top:0;width:794px;height:1123px;border:0;";
   document.body.append(frame);
   const doc = frame.contentDocument;
-  doc.title = "Offer of Employment";
+  doc.title = mode === "jd" ? "Job Description" : mode === "pack" ? "Offer of Employment and Job Description" : "Offer of Employment";
   const css = doc.createElement("style");
-  css.textContent = `@page{size:A4;margin:0} html{margin:0;padding:0} body{box-sizing:border-box;width:210mm;min-height:297mm;margin:0;padding:16mm 17mm;font:11pt/1.48 Arial,sans-serif;color:#17271e;background:white} h1{text-align:center;font-size:16pt;letter-spacing:.04em;margin:8px 0 15px} h2{font-size:11pt;margin:14px 0 4px;break-after:avoid} p{margin:5px 0 9px;white-space:pre-wrap} .meta{border-top:1px solid #c3d0c7;border-bottom:1px solid #c3d0c7;padding:8px 0;margin:12px 0} .meta p{margin:2px 0} .logo{width:72px;height:55px;object-fit:contain;display:block;margin:0 auto} .section{break-inside:avoid-page}.sign{margin-top:22px;white-space:pre-wrap} footer{font-size:9pt;text-align:center;border-top:1px solid #b7c3ba;margin-top:26px;padding-top:7px} `;
+  css.textContent = `@page{size:A4;margin:0} html{margin:0;padding:0} body{box-sizing:border-box;width:210mm;min-height:297mm;margin:0;padding:16mm 17mm;font:11pt/1.48 Arial,sans-serif;color:#17271e;background:white} h1{text-align:center;font-size:16pt;letter-spacing:.04em;margin:8px 0 15px} h2{font-size:11pt;margin:14px 0 4px;break-after:avoid} p{margin:5px 0 9px;white-space:pre-wrap} .meta{border-top:1px solid #c3d0c7;border-bottom:1px solid #c3d0c7;padding:8px 0;margin:12px 0} .meta p{margin:2px 0} .logo{width:72px;height:55px;object-fit:contain;display:block;margin:0 auto} .section{break-inside:avoid-page}.offer-job-description-attachment{break-before:page;padding-top:16mm}.sign{margin-top:22px;white-space:pre-wrap} footer{font-size:9pt;text-align:center;border-top:1px solid #b7c3ba;margin-top:26px;padding-top:7px} `;
   doc.head.append(css);
   function el(tag, text, parent = doc.body, className = "") {
     const e = doc.createElement(tag); if (className) e.className = className; e.textContent = text; parent.append(e); return e;
   }
   const img = doc.createElement("img"); img.className = "logo"; img.src = brandingLogo; img.alt = "Zermatt Liquor Limited logo"; doc.body.append(img);
-  el("h1", "OFFER OF EMPLOYMENT");
-  const meta = el("div", "", doc.body, "meta");
-  el("p", `TO: ${values.employee_title} ${values.employee_full_name}`, meta);
-  el("p", "FROM: Administration & Human Resources Department", meta);
-  el("p", `DATE: ${formatDate(values.letter_date)}     REFERENCE: ${values.offer_reference_number}`, meta);
-  el("p", `Dear ${values.employee_salutation_name},`);
-  el("p", `SUBJECT: OFFER OF EMPLOYMENT\nWe are pleased to offer you employment with Zermatt Liquor Limited as ${values.job_title}, effective ${formatDate(values.commencement_date)}, at ${values.branch_name}, subject to the following terms and conditions.`);
-  sections.forEach(([heading, text]) => { const div = el("section", "", doc.body, "section"); el("h2", heading, div); el("p", text, div); });
-  el("p", "Congratulations on your appointment. We look forward to your contribution to the continued success of Zermatt Liquor Limited.");
-  el("div", `Yours faithfully,\nFor: ZERMATT LIQUOR LIMITED\n\nAuthorized Company Representative`, doc.body, "sign");
-  if (signatureDataUrl) {
-    const signature = doc.createElement("img");
-    signature.src = signatureDataUrl;
-    signature.alt = "Authorized signatory signature";
-    signature.style.cssText = "display:block;width:190px;max-height:70px;object-fit:contain;object-position:left center;margin:5px 0";
-    doc.body.append(signature);
+  if (mode !== "jd") {
+    el("h1", "OFFER OF EMPLOYMENT");
+    const meta = el("div", "", doc.body, "meta");
+    el("p", `TO: ${values.employee_title} ${values.employee_full_name}`, meta);
+    el("p", "FROM: Administration & Human Resources Department", meta);
+    el("p", `DATE: ${formatDate(values.letter_date)}     REFERENCE: ${values.offer_reference_number}`, meta);
+    el("p", `Dear ${values.employee_salutation_name},`);
+    el("p", `SUBJECT: OFFER OF EMPLOYMENT\nWe are pleased to offer you employment with Zermatt Liquor Limited as ${values.job_title}, effective ${formatDate(values.commencement_date)}, at ${values.branch_name}, subject to the following terms and conditions.`);
+    sections.forEach(([heading, text]) => { const div = el("section", "", doc.body, "section"); el("h2", heading, div); el("p", text, div); });
+    el("p", "Congratulations on your appointment. We look forward to your contribution to the continued success of Zermatt Liquor Limited.");
+    el("div", `Yours faithfully,\nFor: ZERMATT LIQUOR LIMITED\n\nAuthorized Company Representative`, doc.body, "sign");
+    if (signatureDataUrl) {
+      const signature = doc.createElement("img");
+      signature.src = signatureDataUrl;
+      signature.alt = "Authorized signatory signature";
+      signature.style.cssText = "display:block;width:190px;max-height:70px;object-fit:contain;object-position:left center;margin:5px 0";
+      doc.body.append(signature);
+    }
+    el("div", `Signature: __________________________\nName: ${values.authorized_signatory_name}\nDesignation: ${values.authorized_signatory_position}\nDate: __________________________\n\nACCEPTANCE OF EMPLOYMENT\nI, ${values.employee_full_name}, acknowledge receipt and accept the terms above.\nEmployee Signature: __________________________\nEmployee Name: ${values.employee_full_name}\nDate: __________________________`, doc.body, "sign");
+    el("footer", `ZERMATT LIQUOR LIMITED · ${values.branch_name}\nConfidential Employment Document | Powered and generated by CHRiS`);
   }
-  el("div", `Signature: __________________________\nName: ${values.authorized_signatory_name}\nDesignation: ${values.authorized_signatory_position}\nDate: __________________________\n\nACCEPTANCE OF EMPLOYMENT\nI, ${values.employee_full_name}, acknowledge receipt and accept the terms above.\nEmployee Signature: __________________________\nEmployee Name: ${values.employee_full_name}\nDate: __________________________`, doc.body, "sign");
-  el("footer", `ZERMATT LIQUOR LIMITED · ${values.branch_name}\nConfidential Employment Document | Powered and generated by CHRiS`);
+  if (mode !== "offer") {
+    const attachment = el("article", "", doc.body, mode === "pack" ? "offer-job-description-attachment" : "");
+    if (mode === "pack") attachment.append(img.cloneNode());
+    el("h1", "JOB DESCRIPTION", attachment);
+    const meta = el("div", "", attachment, "meta");
+    el("p", `Position: ${values.job_title}`, meta);
+    el("p", `Employee: ${values.employee_full_name}`, meta);
+    el("p", `Branch: ${values.branch_name}`, meta);
+    el("p", `Reports to: ${values.reporting_manager_or_department}`, meta);
+    el("p", `Effective date: ${formatDate(values.commencement_date)}     Offer reference: ${values.offer_reference_number}`, meta);
+    for (const [label, value] of [
+      ["Role purpose", jobDescription.purpose],
+      ["Key responsibilities", jobDescription.responsibilities],
+      ["Qualifications and requirements", jobDescription.requirements],
+    ]) {
+      if (!value.trim()) continue;
+      el("h2", label, attachment);
+      el("p", value.trim(), attachment);
+    }
+    el("footer", "ZERMATT LIQUOR LIMITED · Job Description | Powered by CHRiS", attachment);
+  }
   return { frame, img };
 }
 export default function ZermattOfferLetterComposer() {
@@ -87,6 +112,7 @@ export default function ZermattOfferLetterComposer() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [selectedEmployeeNumber, setSelectedEmployeeNumber] = useState("");
   const [terms, setTerms] = useState(null);
+  const [jobDescription, setJobDescription] = useState(emptyJobDescription);
   const [values, setValues] = useState(initial);
   const [overrides, setOverrides] = useState({});
   const [loading, setLoading] = useState(false);
@@ -148,7 +174,7 @@ export default function ZermattOfferLetterComposer() {
 
   async function load(employeeNumber) {
     try {
-      setLoading(true); setError(""); setTerms(null); setOverrides({});
+      setLoading(true); setError(""); setTerms(null); setOverrides({}); setJobDescription(emptyJobDescription);
       if (!employeeNumber) throw new Error("Select an employee from the matching names.");
       const result = await apiRequest(`/api/zermatt/offer-terms/${encodeURIComponent(employeeNumber)}`);
       const detail = result.data;
@@ -165,11 +191,15 @@ export default function ZermattOfferLetterComposer() {
     } catch (err) { setError(err.message || "Unable to load employee details."); }
     finally { setLoading(false); }
   }
-  async function print() {
+  async function print(mode) {
     if (!terms || missing.length || referenceLoading || !selectedManagerId) { setError("Complete required fields, select a reporting manager and generate the offer reference before printing."); return; }
+    if (mode !== "offer" && !jobDescription.responsibilities.trim()) {
+      setError("Enter the key responsibilities before generating the Job Description.");
+      return;
+    }
     setError("");
     const logo = new URL("/zrt-logo.jpeg", window.location.href).href;
-    const { frame, img } = createPrintDocument({ values, sections, brandingLogo: logo, signatureDataUrl: signatureAuthorized ? signatureDataUrl : "" });
+    const { frame, img } = createPrintDocument({ values, sections, brandingLogo: logo, signatureDataUrl: signatureAuthorized ? signatureDataUrl : "", jobDescription, mode });
     try { await Promise.race([img.decode(), new Promise(resolve => setTimeout(resolve, 1200))]); } catch { /* Leave logo image in print layout; report unavailable asset. */ }
     if (!img.complete || img.naturalWidth === 0) {
       setError("The official Zermatt logo could not be loaded. Printing was stopped to prevent an unbranded letter.");
@@ -265,9 +295,31 @@ export default function ZermattOfferLetterComposer() {
         </label>)}
         <button type="button" onClick={() => setOverrides({})}>Restore standard clauses</button>
       </div>}
+      <fieldset style={{ display: "grid", gap: 12, marginTop: 18 }}>
+        <legend>Job Description attachment</legend>
+        {[
+          ["purpose", "Role purpose"],
+          ["responsibilities", "Key responsibilities"],
+          ["requirements", "Qualifications and requirements"],
+        ].map(([key, label]) => (
+          <label key={key} style={{ display: "grid", gap: 4 }}>
+            {label}
+            <textarea
+              rows={key === "responsibilities" ? 6 : 3}
+              maxLength={6000}
+              value={jobDescription[key]}
+              onChange={event => setJobDescription(current => ({ ...current, [key]: event.target.value }))}
+            />
+          </label>
+        ))}
+      </fieldset>
       <p style={{ marginTop: 12 }}>For PDF output, select <strong>Save as PDF</strong> and turn off <strong>Headers and footers</strong> in the browser print dialog if the option appears. This removes browser-generated date/time, page title and URL.</p>
       <p style={{ marginTop: 12 }}><strong>Review:</strong> {missing.length ? `Complete ${missing.length} required field(s): ${missing.join(", ")}` : "All required fields entered. Final HR/legal review and signatory approval still required."}</p>
-      <button type="button" disabled={Boolean(missing.length)} onClick={print}>Print / Save Draft PDF</button>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" disabled={Boolean(missing.length)} onClick={() => print("offer")}>Print / Save Draft PDF</button>
+        <button type="button" disabled={Boolean(missing.length) || !jobDescription.responsibilities.trim()} onClick={() => print("jd")}>Print Job Description</button>
+        <button type="button" disabled={Boolean(missing.length) || !jobDescription.responsibilities.trim()} onClick={() => print("pack")}>Print Offer with Job Description</button>
+      </div>
     </>}
   </section>;
 }
