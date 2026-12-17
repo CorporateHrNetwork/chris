@@ -1041,13 +1041,9 @@ export default function EmployeeExits() {
     const currentLeaveAllowance = previewReady ? Number(settlementPreview.credits.annualLeaveAllowance || 0) : null;
     const gratuityChanged = savedGratuity !== null && currentGratuity !== null && Math.abs(savedGratuity - currentGratuity) >= 0.005;
     const leaveAllowanceChanged = savedLeaveAllowance !== null && currentLeaveAllowance !== null && Math.abs(savedLeaveAllowance - currentLeaveAllowance) >= 0.005;
-    const savedUnusedLeavePay = snapshotReady ? Number(snapshot.creditItems.unusedAnnualLeavePay?.amount || 0) : null;
-    const previewUnusedLeavePay = previewReady ? Number(settlementPreview.credits.unusedAnnualLeavePay || 0) : null;
     const benefitEligibility = previewReady ? settlementPreview.systemItems?.benefitEligibility : snapshot.benefitEligibility;
     const serviceBenefitsBlocked = benefitEligibility?.eligible === false;
-    const unusedLeavePayChanged = serviceBenefitsBlocked && savedUnusedLeavePay !== null && previewUnusedLeavePay !== null &&
-      Math.abs(savedUnusedLeavePay - previewUnusedLeavePay) >= 0.005;
-    const benefitsNeedRecalculation = gratuityChanged || leaveAllowanceChanged || unusedLeavePayChanged;
+    const benefitsNeedRecalculation = gratuityChanged || leaveAllowanceChanged;
     const accountEmployee = snapshotReady ? snapshot.employee : settlementPreview?.employee || fallbackAccountEmployee;
     const accountExit = snapshotReady ? snapshot.exit : settlementPreview?.exit || fallbackAccountExit;
     const accountSalary = snapshotReady ? snapshot.salary : settlementPreview?.salary || null;
@@ -1219,12 +1215,12 @@ export default function EmployeeExits() {
                     <SettlementAccountSection title="Benefits" tone="credit">
                       {serviceBenefitsBlocked && (
                         <p style={muted}>{benefitEligibility.firstAnniversary
-                          ? `Gratuity and annual leave-related benefits are ineligible before the first service anniversary (${dateText(benefitEligibility.firstAnniversary)}).`
+                          ? `Company gratuity and annual leave allowance are ineligible before the first service anniversary (${dateText(benefitEligibility.firstAnniversary)}).`
                           : "A verified employment start date is required to establish first-anniversary eligibility."}</p>
                       )}
                       <SettlementLine label="Gratuity / EoSB" value={accountCredits?.gratuityEosb} currency={accountSalary?.currency} source="System · EoSB Account" />
                       <SettlementLine label="Full / Prorated Annual Leave Allowance" value={accountCredits?.annualLeaveAllowance} currency={accountSalary?.currency} source="System · Leave Allowance formula" />
-                      {separateExitWorkflow ? <SettlementInputLine label="Unused Annual Leave Pay" inputLabel="Balance days" value={serviceBenefitsBlocked ? "" : settlementForm.unusedAnnualLeaveDays} disabled={serviceBenefitsBlocked} onChange={(value) => setSettlementField("unusedAnnualLeaveDays", value)} amount={accountCredits?.unusedAnnualLeavePay} currency={accountSalary?.currency} step="0.0001" /> : null}
+                      {separateExitWorkflow ? <SettlementInputLine label="Unused Annual Leave Pay" inputLabel="Balance days" value={settlementForm.unusedAnnualLeaveDays} onChange={(value) => setSettlementField("unusedAnnualLeaveDays", value)} amount={accountCredits?.unusedAnnualLeavePay} currency={accountSalary?.currency} step="0.0001" /> : null}
                       <SettlementLine label="Full / Prorated Outstanding Salary" value={accountCredits?.outstandingSalary} currency={accountSalary?.currency} source="System · Payroll to exit date" />
                       <SettlementLine label="Public Holiday Days" value={accountCredits?.publicHolidayDays} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementLine label="Extra Day Work Overtime" value={accountCredits?.extraDayOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
@@ -2500,7 +2496,6 @@ function SettlementInputLine({
   amount,
   currency = "NGN",
   hideAmount = false,
-  disabled = false,
   step,
 }) {
   return (
@@ -2514,7 +2509,6 @@ function SettlementInputLine({
           type="number"
           min="0"
           step={step ?? (inputLabel.toLowerCase().includes("day") ? "0.5" : "0.01")}
-          disabled={disabled}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           style={settlementMiniInput}

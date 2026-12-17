@@ -139,8 +139,8 @@ test('exit settlements prorate current Basic for completed service months and ex
       employee: { employeeNumber: '001', hireDate: '2025-10-16', employmentType: 'Full-Time' },
     }) } },
   });
-  assert.equal(preview.credits.unusedAnnualLeavePay, 0);
-  assert.equal(preview.hrInputs.unusedAnnualLeaveDays, 0);
+  assert.equal(preview.credits.unusedAnnualLeavePay, 23076.93);
+  assert.equal(preview.hrInputs.unusedAnnualLeaveDays, 3);
   assert.equal(preview.credits.gratuityEosb, 0);
   assert.ok(preview.credits.outstandingSalary > 0);
   const anniversary = exitService.exitBenefitEligibility;

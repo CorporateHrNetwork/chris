@@ -655,7 +655,7 @@ async function getSettlementPreview({
     exit,
     input,
   });
-  const unusedAnnualLeaveDays = exit.organization?.slug === ZERMATT_SLUG && system.benefitEligibility?.eligible !== false
+  const unusedAnnualLeaveDays = exit.organization?.slug === ZERMATT_SLUG
     ? quantity(input.unusedAnnualLeaveDays, "Unused annual leave days")
     : 0;
   const account = calculateAccount(system, input, unusedAnnualLeaveDays);
