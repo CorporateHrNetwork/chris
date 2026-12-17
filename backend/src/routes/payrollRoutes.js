@@ -1583,13 +1583,10 @@ router.get("/coverage/employee", requirePermission("payroll.view"), async (req,r
     const period=periods[0];
     if(!period)return res.status(404).json({status:"error",message:"Payroll period not found."});
     const start=new Date(period.periodStart),end=new Date(period.periodEnd);
-    const startsMonth=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth(),1));
-    const deactivations=await prisma.employeeLifecycleEvent.findMany({
-      where:{organizationId:req.auth.organizationId,employeeId:employee.id,
-        eventType:"DEACTIVATED",effectiveDate:{gte:startsMonth,lte:end}},
-      orderBy:{effectiveDate:"desc"},take:5,
-      select:{effectiveDate:true,eventType:true},
-    });
+    const [deactivation] = await prisma.$queryRawUnsafe(
+      "SELECT * FROM chris_monthly_payroll_deactivation($1, $2, $3::date, $4::date)",
+      req.auth.organizationId, employee.id, period.periodStart, period.periodEnd
+    );
     const rates=await prisma.$queryRawUnsafe(
       `SELECT id,amount,"fullMonthlyGross","effectiveFrom","effectiveTo",status
        FROM public.payroll_salary_rates WHERE "organizationId"=$1 AND "employeeId"=$2
@@ -1606,9 +1603,9 @@ router.get("/coverage/employee", requirePermission("payroll.view"), async (req,r
     const presentIds=new Set(runLines.map(line=>line.runId));
     const activeStates=["ACTIVE","PROBATION","LEAVE","SUSPENDED"];
     const blockers=[];
-    if(!activeStates.includes(employee.status))blockers.push("EMPLOYMENT_STATUS_NOT_PAYROLL_CURRENT");
+    if(!activeStates.includes(employee.status) && !(employee.status === "INACTIVE" && deactivation?.permits_inclusion))blockers.push("EMPLOYMENT_STATUS_NOT_PAYROLL_CURRENT");
     if(employee.hireDate && new Date(employee.hireDate)>end)blockers.push("HIRE_DATE_AFTER_PERIOD_END");
-    if(deactivations.length)blockers.push("DEACTIVATION_EVENT_IN_PERIOD");
+    if(deactivation?.has_deactivation && !deactivation.permits_inclusion)blockers.push("DEACTIVATION_EVENT_IN_PERIOD");
     if(!employee.employmentType)blockers.push("EMPLOYMENT_TYPE_MISSING");
     if(!employee.costCentreId)blockers.push("COST_CENTRE_MISSING");
     if(!validRate)blockers.push("NO_SALARY_RATE_EFFECTIVE_IN_PERIOD");

@@ -712,13 +712,23 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
 
   const isZermatt = organization.slug === "zermatt-liquor-limited";
   const exitWindow = { gte: new Date(`${period.periodStart}T00:00:00.000Z`), lte: new Date(`${period.periodEnd}T23:59:59.999Z`) };
+  const deactivationRows = isZermatt ? await prismaClient.$queryRawUnsafe(
+    `SELECT d."employeeId", rule.permits_inclusion AS "permitsInclusion"
+       FROM (SELECT DISTINCT "employeeId" FROM employee_lifecycle_events
+              WHERE "organizationId"=$1 AND "eventType"='DEACTIVATED'
+                AND "effectiveDate">=date_trunc('month',$2::date) AND "effectiveDate"<$3::date+1) d
+       CROSS JOIN LATERAL chris_monthly_payroll_deactivation($1,d."employeeId",$2::date,$3::date) rule`,
+    organizationId, period.periodStart, period.periodEnd
+  ) : [];
+  const includedAfterDeactivation = deactivationRows.filter(row => row.permitsInclusion).map(row => row.employeeId);
+  const blockedAfterDeactivation = deactivationRows.filter(row => !row.permitsInclusion).map(row => row.employeeId);
   const employees = await prismaClient.employee.findMany({
     where: { organizationId, ...(isZermatt ? {
       AND: [
-        { OR: [{ status: { in: CURRENT_EMPLOYEE_STATUSES }, OR: [{ exitDate: null }, { exitDate: { gt: exitWindow.lte } }] }, { exitDate: exitWindow }] },
+        { OR: [{ AND: [{ OR: [{ status: { in: CURRENT_EMPLOYEE_STATUSES } }, { id: { in: includedAfterDeactivation }, status: "INACTIVE" }] }, { OR: [{ exitDate: null }, { exitDate: { gt: exitWindow.lte } }] }] }, { exitDate: exitWindow }] },
         { exitProcesses: { none: { organizationId, status: "COMPLETED", lastWorkingDay: exitWindow, settlement: { is: { organizationId, status: { in: ["APPROVED", "PAYMENT_PENDING", "PARTIALLY_PAID", "PAID"] }, finalSalary: { gt: 0 } } } } } },
       ],
-      lifecycleEvents: { none: { eventType: "DEACTIVATED", effectiveDate: { gte: new Date(`${period.periodStart.slice(0, 7)}-01T00:00:00.000Z`), lte: new Date(`${period.periodEnd}T23:59:59.999Z`) } } }, OR: [{ hireDate: null }, { hireDate: { lte: new Date(`${period.periodEnd}T23:59:59.999Z`) } }] } : { status: { in: CURRENT_EMPLOYEE_STATUSES } }) },
+      id: { notIn: blockedAfterDeactivation }, OR: [{ hireDate: null }, { hireDate: { lte: exitWindow.lte } }] } : { status: { in: CURRENT_EMPLOYEE_STATUSES } }) },
     select: {
       id: true,
       employeeNumber: true,

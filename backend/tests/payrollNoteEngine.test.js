@@ -11,7 +11,7 @@ for (const splitMode of [false,true]) test('real Nigeria engine recalculates not
   leaveRequest:{findMany:async()=>[]},attendancePayrollInput:{findMany:async()=>[]},statutoryObligation:{deleteMany:async()=>{}},organizationAudit:{create:async()=>{}},
   $transaction:async fn=>fn(client),
   $queryRawUnsafe:async(sql,...args)=>{
-   if(sql.includes("zermatt_exit_payroll") || sql.includes("FROM payroll_runs r"))return [];
+   if(sql.includes("chris_monthly_payroll_deactivation") || sql.includes("zermatt_exit_payroll") || sql.includes("FROM payroll_runs r"))return [];
    if(sql.includes('FROM "payroll_periods"'))return[{id:activePeriod,code:activePeriod==='p'?'2026-10':'2026-11',periodStart:activePeriod==='p'?'2026-10-01':'2026-11-01',periodEnd:activePeriod==='p'?'2026-10-31':'2026-11-30',status:'OPEN'}];
    if(sql.includes('FROM "payroll_policy_versions"'))return[{id:'policy',code:'NG',versionNumber:1,jurisdiction:'NG',salaryStructure:{basic:50,housing:30,transport:20},standardDays:{'Full-Time':26},pensionableComponents:['basic','housing','transport'],pensionEmployeeRate:8,pensionEmployerRate:10,payeRules:{bands:[{limit:null,rate:10}]},employerStatutoryRules:{}}];
    if(sql.includes('FROM "payroll_salary_rates"'))return[{employeeId:'e',amount:splitMode?150000:200000,fullMonthlyGross:splitMode?200000:null,currency:'NGN'}];

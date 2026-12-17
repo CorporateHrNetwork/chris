@@ -29,6 +29,7 @@ function fixture() {
     organizationAudit: { findFirst: async () => ({ newValue: { enabled: state.enabled } }), create: async () => ({}) },
     $transaction: async (fn) => fn(client),
     $queryRawUnsafe: async (sql) => {
+      if (sql.includes("chris_monthly_payroll_deactivation")) return [];
       if (sql.includes('FROM "payroll_periods"')) return [{ id: 'period', code: 'MONTH', periodStart: state.periodStart, periodEnd: state.periodEnd }];
       if (sql.includes('FROM "payroll_policy_versions"')) return [{ salaryStructure: structure }];
       if (sql.includes('FOR UPDATE')) return [{ status: state.status, periodId: 'period' }];
