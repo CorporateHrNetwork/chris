@@ -97,7 +97,7 @@ test('Zermatt tenant boundary rejects other organizations', async () => {
 });
 test('exit settlements prorate current Basic for completed service months and exclude Zermatt part-time', async () => {
   const exitService = load('exitSettlementService.js', {
-    '../config/prisma': {}, './eosbService': { getEosbStatement: async () => ({}) },
+    '../config/prisma': {}, './eosbService': { getEosbStatement: async () => ({ eosb: { accruedValue: 25000 } }) },
     './zermattLeaveAllowanceService': service,
     './newHirePayrollProrationService': require('../src/services/newHirePayrollProrationService'),
     './exitPayrollCoverageService': require('../src/services/exitPayrollCoverageService'),
@@ -123,6 +123,30 @@ test('exit settlements prorate current Basic for completed service months and ex
     assert.equal(result.credits.outstandingSalary.daysEntitled, verifiedDays);
     assert.equal(result.credits.outstandingSalary.invalidWorkedDays, false);
   }
+  const underYear = await exitService.deriveForTest({ client, organizationId: 'zermatt', input: {}, exit: {
+    employeeId: 'employee', lastWorkingDay: '2026-10-15', employee: { employeeNumber: '001', hireDate: '2025-10-16', employmentType: 'Full-Time' },
+  } });
+  assert.equal(underYear.benefitEligibility.firstAnniversary, '2026-10-16');
+  assert.equal(underYear.benefitEligibility.eligible, false);
+  assert.equal(underYear.credits.annualLeaveAllowance.amount, 0);
+  assert.equal(underYear.credits.gratuityEosb.amount, 0);
+  assert.equal(underYear.credits.outstandingSalary.daysEntitled, verifiedDays);
+  const preview = await exitService.getSettlementPreview({
+    organizationId: 'zermatt', exitProcessId: 'exit', input: { unusedAnnualLeaveDays: 3 },
+    prismaClient: { ...client, employeeExitProcess: { findFirst: async () => ({
+      id: 'exit', organization: { slug: 'zermatt-liquor-limited' }, employeeId: 'employee',
+      lastWorkingDay: '2026-10-15',
+      employee: { employeeNumber: '001', hireDate: '2025-10-16', employmentType: 'Full-Time' },
+    }) } },
+  });
+  assert.equal(preview.credits.unusedAnnualLeavePay, 23076.93);
+  assert.equal(preview.hrInputs.unusedAnnualLeaveDays, 3);
+  assert.equal(preview.credits.gratuityEosb, 0);
+  assert.ok(preview.credits.outstandingSalary > 0);
+  const anniversary = exitService.exitBenefitEligibility;
+  assert.equal(anniversary('2025-10-15', '2026-10-15').eligible, true);
+  assert.equal(anniversary('2024-02-29', '2025-02-28').eligible, true);
+  assert.equal(anniversary(null, '2026-10-15').eligible, false);
   verifiedDays = null;
   const pending = await exitService.deriveForTest({ client, organizationId: 'zermatt', input: {}, exit: {
     employeeId: 'employee', lastWorkingDay: '2026-10-15', employee: { employeeNumber: '001', hireDate: '2025-04-15', employmentType: 'Full-Time' },

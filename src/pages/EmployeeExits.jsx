@@ -1041,6 +1041,8 @@ export default function EmployeeExits() {
     const currentLeaveAllowance = previewReady ? Number(settlementPreview.credits.annualLeaveAllowance || 0) : null;
     const gratuityChanged = savedGratuity !== null && currentGratuity !== null && Math.abs(savedGratuity - currentGratuity) >= 0.005;
     const leaveAllowanceChanged = savedLeaveAllowance !== null && currentLeaveAllowance !== null && Math.abs(savedLeaveAllowance - currentLeaveAllowance) >= 0.005;
+    const benefitEligibility = previewReady ? settlementPreview.systemItems?.benefitEligibility : snapshot.benefitEligibility;
+    const serviceBenefitsBlocked = benefitEligibility?.eligible === false;
     const benefitsNeedRecalculation = gratuityChanged || leaveAllowanceChanged;
     const accountEmployee = snapshotReady ? snapshot.employee : settlementPreview?.employee || fallbackAccountEmployee;
     const accountExit = snapshotReady ? snapshot.exit : settlementPreview?.exit || fallbackAccountExit;
@@ -1211,6 +1213,11 @@ export default function EmployeeExits() {
                   <div className="exit-settlement-account-columns">
                     <div className="exit-settlement-credit-column">
                     <SettlementAccountSection title="Benefits" tone="credit">
+                      {serviceBenefitsBlocked && (
+                        <p style={muted}>{benefitEligibility.firstAnniversary
+                          ? `Company gratuity and annual leave allowance are ineligible before the first service anniversary (${dateText(benefitEligibility.firstAnniversary)}).`
+                          : "A verified employment start date is required to establish first-anniversary eligibility."}</p>
+                      )}
                       <SettlementLine label="Gratuity / EoSB" value={accountCredits?.gratuityEosb} currency={accountSalary?.currency} source="System · EoSB Account" />
                       <SettlementLine label="Full / Prorated Annual Leave Allowance" value={accountCredits?.annualLeaveAllowance} currency={accountSalary?.currency} source="System · Leave Allowance formula" />
                       {separateExitWorkflow ? <SettlementInputLine label="Unused Annual Leave Pay" inputLabel="Balance days" value={settlementForm.unusedAnnualLeaveDays} onChange={(value) => setSettlementField("unusedAnnualLeaveDays", value)} amount={accountCredits?.unusedAnnualLeavePay} currency={accountSalary?.currency} step="0.0001" /> : null}
