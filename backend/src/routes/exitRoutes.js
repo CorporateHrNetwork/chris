@@ -15,6 +15,7 @@ const {
 const { getExitRegister } = require("../services/exitRegisterService");
 const { assertTerminationReady, REASON_CLASSES } = require("../services/terminationGovernanceService");
 const settlements = require("../services/exitSettlementService");
+const separationLetters = require("../services/separationLetterApprovalService");
 const { ZERMATT_SLUG } = require("../services/zermattLeaveAllowanceService");
 const usesSeparateExitWorkflow = (req) => req.auth.organization?.slug === ZERMATT_SLUG;
 
@@ -943,14 +944,24 @@ function settlementWorkflowError(res, error) {
   });
 }
 
+function separationLetterError(res, error) {
+  const expected = Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode < 500;
+  if (!expected) console.error("Separation letter operation failed:", error);
+  return res.status(expected ? error.statusCode : 500).json({
+    status: "error",
+    code: expected ? error.code : "SEPARATION_LETTER_OPERATION_FAILED",
+    message: expected ? error.message : "Unable to complete the separation letter operation. Please try again.",
+  });
+}
+
 router.get("/separation-letters/pending", requirePermission("employees.view"), async (req, res) => {
   try { return res.json({ status: "success", data: await separationLetters.pendingSeparationLetters(prisma, req) }); }
-  catch (error) { return settlementWorkflowError(res, error); }
+  catch (error) { return separationLetterError(res, error); }
 });
 
 router.get("/:id/separation-letter", requirePermission("employees.update"), async (req, res) => {
   try { return res.json({ status: "success", data: await separationLetters.getSeparationLetter(prisma, req, req.params.id) }); }
-  catch (error) { return settlementWorkflowError(res, error); }
+  catch (error) { return separationLetterError(res, error); }
 });
 
 const separationEvidenceUpload = multer({
@@ -964,7 +975,7 @@ router.get("/:id/separation-letter/evidence", requirePermission("employees.updat
     res.set("Cache-Control", "private, no-store");
     res.set("X-Content-Type-Options", "nosniff");
     return res.attachment(evidence.fileName).type(evidence.contentType).send(Buffer.from(evidence.content));
-  } catch (error) { return settlementWorkflowError(res, error); }
+  } catch (error) { return separationLetterError(res, error); }
 });
 
 router.post("/:id/separation-letter/submit", requirePermission("employees.update"), (req, res, next) => {
@@ -980,12 +991,12 @@ router.post("/:id/separation-letter/submit", requirePermission("employees.update
       catch { return res.status(400).json({ status: "error", message: "The separation letter submission is invalid." }); }
     }
     return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, input, false, req.file) });
-  } catch (error) { return settlementWorkflowError(res, error); }
+  } catch (error) { return separationLetterError(res, error); }
 });
 
 router.post("/:id/separation-letter/approve", requirePermission("employees.update"), async (req, res) => {
   try { return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, req.body, true) }); }
-  catch (error) { return settlementWorkflowError(res, error); }
+  catch (error) { return separationLetterError(res, error); }
 });
 
 router.get("/:id/settlement/preview", requirePermission("employees.view"), async (req, res) => {
