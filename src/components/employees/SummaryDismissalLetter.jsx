@@ -9,7 +9,8 @@ const appeal = "You may appeal this decision in writing to HR within five workin
 const letterTemplates = {
   TERMINATION: {
     title: "Termination With Cause",
-    policy: "Section 11.2",
+    policy: "Section 11.2 (Termination by Employer)",
+    offer: "Clause 6 (Termination of Employment After Probation)",
     decision: "Following review, the Company has decided to terminate your employment for the cause stated below.",
     terms: "Any applicable notice, pay in lieu of notice and final entitlements will be handled under your employment terms and applicable law.",
   },
@@ -31,22 +32,43 @@ const letterTemplates = {
   },
 };
 
-function determineLetterType({ exitType, allowsSummaryDismissal, cause }) {
-  if (!exitType) return "SUMMARY_DISMISSAL";
-  if (exitType === "JOB_ABANDONMENT") return "JOB_ABANDONMENT";
+const separationCauses = {
+  JOB_ABANDONMENT: { label: "Job abandonment" },
+  THEFT: { label: "Theft", policy: "Section 10.2 (Gross Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
+  FRAUD: { label: "Fraud", policy: "Section 10.2 (Gross Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
+  DISHONESTY: { label: "Related dishonest conduct", policy: "Section 10.2 (Gross Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
+  MISCONDUCT: { label: "Other misconduct", policy: "Sections 10.2 and 10.3 (Misconduct and Disciplinary Workflow)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true },
+  ABSENCE: { label: "Unauthorized absence", policy: "Section 7.3 (Attendance and Punctuality)", offer: "Clause 7 (Absence from Duty)" },
+  PERFORMANCE: { label: "Performance", policy: "Section 6.1 (Performance Appraisal)", offer: "Clause 14 (Job Responsibilities)" },
+  PROBATION: { label: "Termination during probation", policy: "Section 2.7 (Probationary Period)", offer: "Clause 3 (Probationary Period)" },
+  OTHER: { label: "Other documented cause" },
+};
 
-  const reason = cause.toLowerCase();
-  const unresolved = /\b(?:alleged|allegation|unproven|unconfirmed|not (?:proven|confirmed|established)|pending investigation|no evidence|no finding|no (?:theft|fraud|misappropriation)|not approved|against summary dismissal|ruled out|cleared of)\b/.test(reason);
-  if (unresolved) return "TERMINATION";
-
-  if (/\b(?:confirmed|established|substantiated) job abandonment\b|\bjob abandonment (?:was |has been )?(?:confirmed|established|substantiated)\b/.test(reason)) {
-    return "JOB_ABANDONMENT";
-  }
-
-  const approvedSummaryDismissal = /\b(?:management approved summary dismissal|approved summary dismissal|summary dismissal (?:was |has been )?approved)\b/.test(reason);
-  const provenDishonesty = /\b(?:confirmed|established|proven|substantiated) (?:attempted )?(?:theft|fraud|misappropriation|falsification of records)\b/.test(reason);
-  if (allowsSummaryDismissal && (approvedSummaryDismissal || provenDishonesty)) return "SUMMARY_DISMISSAL";
-  return "TERMINATION";
+function buildLetterDraft({ exitType, causeType, summaryDismissal, effectiveDate, findings }) {
+  const cause = separationCauses[causeType];
+  if (!cause) return null;
+  const type = exitType === "JOB_ABANDONMENT" ? "JOB_ABANDONMENT"
+    : summaryDismissal && cause.summary ? "SUMMARY_DISMISSAL" : "TERMINATION";
+  const template = letterTemplates[type];
+  const sentence = type === "TERMINATION"
+    ? `Following review, the Company has decided to terminate your employment with effect from ${effectiveDate} on the ground of ${cause.label.toLowerCase()}.`
+    : template.decision.replace("{{effectiveDate}}", effectiveDate);
+  const decision = type === "SUMMARY_DISMISSAL"
+    ? `Management determined that the conduct described below constitutes gross misconduct involving ${cause.label.toLowerCase()}. You are summarily dismissed with effect from ${effectiveDate}, without notice or pay in lieu of notice.`
+    : sentence;
+  return {
+    ...template,
+    type,
+    decision,
+    terms: type === "SUMMARY_DISMISSAL" && !cause.forfeiture
+      ? "HR and Accounts will issue a final settlement statement showing any amounts payable and any lawful adjustments under the applicable employment terms and Company policy."
+      : template.terms,
+    policy: type === "TERMINATION" && cause.policy ? template.policy + "; " + cause.policy : template.policy,
+    offer: type === "TERMINATION" && cause.offer
+      ? [cause.offer, ...(causeType === "PROBATION" ? [] : [template.offer])].join("; ")
+      : template.offer,
+    cause: findings,
+  };
 }
 
 function formatDate(value) {
@@ -98,9 +120,18 @@ async function printLetter(source, title) {
 }
 
 export default function SummaryDismissalLetter({
-  employeeName, employeeNumber, branchName, effectiveDate, onClose, exitId, exitType, recordedCause, allowsSummaryDismissal,
+  employeeName, employeeNumber, branchName, effectiveDate, onClose, exitId, exitType, recordedCause, terminationReasonClass,
 }) {
   const [reason, setReason] = useState(recordedCause || "");
+  const [causeType, setCauseType] = useState(exitType === "JOB_ABANDONMENT" ? "JOB_ABANDONMENT"
+    : terminationReasonClass === "PERFORMANCE" ? "PERFORMANCE" : "");
+  const [summaryDismissal, setSummaryDismissal] = useState(false);
+  const misconductExit = terminationReasonClass === "MISCONDUCT";
+  const causeOptions = exitType === "JOB_ABANDONMENT" ? ["JOB_ABANDONMENT"]
+    : misconductExit ? ["THEFT", "FRAUD", "DISHONESTY", "MISCONDUCT", "ABSENCE", "OTHER"]
+    : terminationReasonClass === "PERFORMANCE" ? ["PERFORMANCE", "PROBATION"]
+    : ["PERFORMANCE", "PROBATION", "OTHER"];
+  const canChooseSummary = misconductExit && Boolean(separationCauses[causeType]?.summary);
   const [draft, setDraft] = useState(null);
   const formSection = useRef(null);
   const printSource = useRef(null);
@@ -132,16 +163,15 @@ export default function SummaryDismissalLetter({
 
   function draftFromReason(event) {
     event.preventDefault();
-    const cause = reason.trim();
-    if (!effective || !cause) {
-      setError("Enter the established separation reason and verify the effective date.");
+    const findings = reason.trim();
+    if (!effective || !findings || !causeOptions.includes(causeType)) {
+      setError("Select the separation cause, enter the established findings, and verify the effective date.");
       return;
     }
-    const type = determineLetterType({ exitType, allowsSummaryDismissal, cause });
+    const generated = buildLetterDraft({ exitType, causeType, summaryDismissal: canChooseSummary && summaryDismissal, effectiveDate: effective, findings });
     setError("");
-    const template = letterTemplates[type];
-    setDraft({ ...template, type, cause, decision: template.decision.replace("{{effectiveDate}}", effective) });
-    setNeedsEvidence(type === "SUMMARY_DISMISSAL");
+    setDraft(generated);
+    setNeedsEvidence(generated.type === "SUMMARY_DISMISSAL");
     setDraftEvidence(null);
     setLetter(null);
   }
@@ -242,6 +272,29 @@ export default function SummaryDismissalLetter({
       <p>{employeeName} ({employeeNumber}) · Effective {effective || "date unavailable"}</p>
       {editable && <form onSubmit={draftFromReason}>
         <div className="summary-dismissal-fields">
+          <label>Cause for the recorded exit
+            <select value={causeType} onChange={event => {
+              setCauseType(event.target.value);
+              setSummaryDismissal(false);
+              setDraft(null);
+              setLetter(null);
+              setError("");
+            }} required>
+              <option value="">Select the cause</option>
+              {causeOptions.map(value => <option key={value} value={value}>{separationCauses[value].label}</option>)}
+            </select>
+          </label>
+          {canChooseSummary && (
+            <label className="summary-dismissal-confirmation">
+              <input type="checkbox" checked={summaryDismissal} onChange={event => {
+                setSummaryDismissal(event.target.checked);
+                setDraft(null);
+                setLetter(null);
+                setError("");
+              }} />
+              Management decision is Summary Dismissal
+            </label>
+          )}
           <label className="summary-dismissal-wide">Reason for separation and established findings
             <textarea rows={5} maxLength={2500} value={reason} onChange={event => {
               setReason(event.target.value);
@@ -251,11 +304,11 @@ export default function SummaryDismissalLetter({
             }} required />
           </label>
         </div>
-        <button type="submit" disabled={!effective || !reason.trim() || Boolean(draft)}>Generate draft from reason</button>
+        <button type="submit" disabled={!effective || !reason.trim() || !causeType || Boolean(draft)}>Generate draft from reason</button>
       </form>}
       {editable && draft && <>
         <h3>Review generated letter</h3>
-        <p>CHRiS selected <strong>{draft.title}</strong>. Check the wording against the approved decision and enter the signed offer-letter clause before printing.</p>
+        <p>CHRiS selected <strong>{draft.title}</strong>. Confirm the prefilled references against the employee’s signed offer and applicable handbook before approval.</p>
         <form onSubmit={generate} onChange={event => {
           const fields = event.currentTarget.elements;
           setNeedsEvidence(draft.type === "SUMMARY_DISMISSAL" ||
