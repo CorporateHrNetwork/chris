@@ -117,6 +117,20 @@ function countPayrollDaysThroughDate(lastWorkingDay) {
   return countScheduledExitDays(`${lastDay.slice(0, 7)}-01`, lastDay, 26);
 }
 
+function serviceAnniversary(hire, year) {
+  const month = hire.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(hire.getUTCDate(), lastDay)));
+}
+
+function exitBenefitEligibility(hireDate, lastWorkingDay) {
+  const hireDay = dateText(hireDate);
+  const exitDay = dateText(lastWorkingDay);
+  const hire = hireDay ? new Date(hireDay) : null;
+  const firstAnniversary = hire ? dateText(serviceAnniversary(hire, hire.getUTCFullYear() + 1)) : null;
+  return { firstAnniversary, eligible: Boolean(firstAnniversary && exitDay && exitDay >= firstAnniversary) };
+}
+
 function serviceYearProration(hireDate, exitDate) {
   const hire = new Date(hireDate);
   const exit = new Date(exitDate);
@@ -124,12 +138,7 @@ function serviceYearProration(hireDate, exitDate) {
     return { factor: 0, serviceYearStart: null, serviceYearEnd: null, accruedMonths: 0, serviceYearMonths: 12 };
   }
 
-  const anniversaryFor = (year) => {
-    const month = hire.getUTCMonth();
-    const day = hire.getUTCDate();
-    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-    return new Date(Date.UTC(year, month, Math.min(day, lastDay)));
-  };
+  const anniversaryFor = (year) => serviceAnniversary(hire, year);
 
   let serviceYearStart = anniversaryFor(exit.getUTCFullYear());
   if (serviceYearStart > exit) serviceYearStart = anniversaryFor(exit.getUTCFullYear() - 1);
@@ -297,10 +306,14 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
   const salaryDaysEntitled = payrollLine ? 0 : verification ? (verification.payableDays ?? 0) : countPayrollDaysThroughDate(lastWorkingDay);
   const outstandingSalary = payrollLine ? 0 : money(dayRate * salaryDaysEntitled);
 
+  const benefitEligibility = organization?.slug === ZERMATT_SLUG
+    ? exitBenefitEligibility(exit.employee.hireDate, lastWorkingDay)
+    : null;
+  const qualifiesForServiceBenefits = benefitEligibility?.eligible !== false;
   let fullLeaveAllowance = 0;
   let leaveAllowanceCalculation = null;
   let leaveAllowanceProration = { factor: 0, accruedMonths: 0, serviceYearMonths: 12, serviceYearStart: null, serviceYearEnd: null };
-  const leaveAllowanceEligible = organization?.slug !== ZERMATT_SLUG || exit.employee.employmentType === ELIGIBLE_EMPLOYMENT_TYPE;
+  const leaveAllowanceEligible = qualifiesForServiceBenefits && (organization?.slug !== ZERMATT_SLUG || exit.employee.employmentType === ELIGIBLE_EMPLOYMENT_TYPE);
   if (policy && leaveAllowanceEligible) {
     leaveAllowanceCalculation = calculateLeaveAllowance({
       monthlyGross,
@@ -323,12 +336,13 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
   const extraDay = unitsByCode.get(SYSTEM_VARIABLE_CODES.extraDayOvertime.code) || { quantity: 0, references: [] };
   const extraHours = unitsByCode.get(SYSTEM_VARIABLE_CODES.extraHoursOvertime.code) || { quantity: 0, references: [] };
 
-  const gratuity = money(eosb?.eosb?.accruedValue || 0);
+  const gratuity = qualifiesForServiceBenefits ? money(eosb?.eosb?.accruedValue || 0) : 0;
   const publicHolidayAmount = payrollLine ? 0 : variableValue("GROSS_DIV_26_X2", monthlyGross, publicHoliday.quantity);
   const extraDayAmount = payrollLine ? 0 : variableValue("GROSS_DIV_26_X1_5", monthlyGross, extraDay.quantity);
   const extraHoursAmount = payrollLine ? 0 : variableValue("GROSS_DIV_208_X1_25", monthlyGross, extraHours.quantity);
 
   return {
+    benefitEligibility,
     salary: {
       salaryRateId: rate.id,
       monthlyGross,
@@ -641,7 +655,7 @@ async function getSettlementPreview({
     exit,
     input,
   });
-  const unusedAnnualLeaveDays = exit.organization?.slug === ZERMATT_SLUG
+  const unusedAnnualLeaveDays = exit.organization?.slug === ZERMATT_SLUG && system.benefitEligibility?.eligible !== false
     ? quantity(input.unusedAnnualLeaveDays, "Unused annual leave days")
     : 0;
   const account = calculateAccount(system, input, unusedAnnualLeaveDays);
@@ -766,6 +780,7 @@ async function calculateSettlement({
       employee: preview.employee,
       exit: preview.exit,
       salary: preview.salary,
+      benefitEligibility: preview.systemItems.benefitEligibility,
       payrollPeriod: preview.payrollPeriod,
       creditItems: {
         gratuityEosb: {
@@ -1176,6 +1191,7 @@ module.exports = {
   resolveNoticePosition,
   countPayrollDaysThroughDate,
   serviceYearProration,
+  exitBenefitEligibility,
   calculate,
   calculateAccount,
   getSettlementPreview,
