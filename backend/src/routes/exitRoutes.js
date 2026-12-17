@@ -953,9 +953,34 @@ router.get("/:id/separation-letter", requirePermission("employees.update"), asyn
   catch (error) { return settlementWorkflowError(res, error); }
 });
 
-router.post("/:id/separation-letter/submit", requirePermission("employees.update"), async (req, res) => {
-  try { return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, req.body) }); }
-  catch (error) { return settlementWorkflowError(res, error); }
+const separationEvidenceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 1, fieldSize: 65536 },
+}).single("evidenceFile");
+
+router.get("/:id/separation-letter/evidence", requirePermission("employees.update"), async (req, res) => {
+  try {
+    const evidence = await separationLetters.getSeparationLetterEvidence(prisma, req, req.params.id, req.query.revision);
+    res.set("Cache-Control", "private, no-store");
+    res.set("X-Content-Type-Options", "nosniff");
+    return res.attachment(evidence.fileName).type(evidence.contentType).send(Buffer.from(evidence.content));
+  } catch (error) { return settlementWorkflowError(res, error); }
+});
+
+router.post("/:id/separation-letter/submit", requirePermission("employees.update"), (req, res, next) => {
+  separationEvidenceUpload(req, res, error => {
+    if (error) return res.status(400).json({ status: "error", message: "Upload one PDF, PNG or JPEG evidence file, no larger than 5 MB." });
+    return next();
+  });
+}, async (req, res) => {
+  try {
+    let input = req.body;
+    if (req.is("multipart/form-data")) {
+      try { input = JSON.parse(req.body?.letterData || ""); }
+      catch { return res.status(400).json({ status: "error", message: "The separation letter submission is invalid." }); }
+    }
+    return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, input, false, req.file) });
+  } catch (error) { return settlementWorkflowError(res, error); }
 });
 
 router.post("/:id/separation-letter/approve", requirePermission("employees.update"), async (req, res) => {

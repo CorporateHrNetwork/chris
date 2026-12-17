@@ -1,3 +1,4 @@
+const { randomUUID } = require("node:crypto");
 const {
   hasHeadHrRole,
   isBranchHr,
@@ -29,7 +30,7 @@ async function readExit(db, req, id, lock = false) {
   }
   const exit = await db.employeeExitProcess.findFirst({
     where: { organizationId, id, status: { in: validStatuses }, exitType: { in: exitTypes } },
-    select: { id: true, status: true, lastWorkingDay: true, employee: { select: { employeeNumber: true } } },
+    select: { id: true, status: true, exitType: true, terminationReasonClass: true, lastWorkingDay: true, employee: { select: { employeeNumber: true } } },
   });
   if (!exit) fail("Eligible separation record not found.", 404);
   if (role(req) !== "HEAD_HR") {
@@ -75,14 +76,78 @@ function normalizeLetter(input) {
   return letter;
 }
 
+function isSummaryDismissal(letter) {
+  return letter?.type === "SUMMARY_DISMISSAL" ||
+    /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(`${letter?.heading || ""} ${letter?.decision || ""}`);
+}
+
+function evidenceFile(file) {
+  if (!file) return null;
+  const data = file.buffer;
+  if (!Buffer.isBuffer(data) || data.length === 0 || data.length > 5 * 1024 * 1024) {
+    fail("Upload an evidence file no larger than 5 MB.", 400);
+  }
+  const supported = [
+    [Buffer.from("%PDF-"), "application/pdf", "pdf"],
+    [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "image/png", "png"],
+    [Buffer.from([0xff, 0xd8, 0xff]), "image/jpeg", "jpg"],
+  ];
+  const format = supported.find(([signature]) => data.subarray(0, signature.length).equals(signature));
+  if (!format) fail("Upload a PDF, PNG or JPEG evidence file.", 400);
+  const [, mime, extension] = format;
+  const base = String(file.originalname || "").split(/[\\/]/).pop().replace(/\.[^.]*$/, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
+  return { data, mime, name: `${base || "dismissal-evidence"}.${extension}` };
+}
+
+async function recordEvidence(db, organizationId, exitId, input, file) {
+  const note = typeof input?.evidenceNote === "string" ? input.evidenceNote.trim() : "";
+  if (note.length > 8000) fail("The evidence description must be 8,000 characters or fewer.", 400);
+  const attachment = evidenceFile(file);
+  if (!note && !attachment) fail("Enter a description of the evidence or upload an evidence file for summary dismissal.", 400);
+  const id = randomUUID();
+  await db.$executeRawUnsafe(
+    `INSERT INTO separation_letter_evidence
+      (id, "organizationId", "exitProcessId", note, "fileName", "contentType", content)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    id, organizationId, exitId, note || null, attachment?.name ?? null, attachment?.mime ?? null, attachment?.data ?? null
+  );
+  return id;
+}
+
+async function readEvidence(db, organizationId, exitId, evidenceId, includeFile = false) {
+  if (!evidenceId) return null;
+  const rows = await db.$queryRawUnsafe(
+    `SELECT note, "fileName"${includeFile ? ', "contentType", content' : ""}
+       FROM separation_letter_evidence WHERE "organizationId"=$1 AND "exitProcessId"=$2 AND id=$3`,
+    organizationId, exitId, evidenceId
+  );
+  return rows[0] || null;
+}
+
+async function getSeparationLetterEvidence(db, req, id, revision) {
+  if (!role(req)) fail("Only authorized HR officers can access separation letter evidence.", 403);
+  const exit = await readExit(db, req, id);
+  const event = await latest(db, req.auth.organizationId, id);
+  const current = snapshot(exit, event, role(req));
+  if (current.revision !== revision || !["PENDING", "APPROVED"].includes(current.status)) fail("Evidence for this letter revision was not found.", 404);
+  const evidence = await readEvidence(db, req.auth.organizationId, id, event.newValue?.evidenceId, true);
+  if (!evidence?.content || !evidence.fileName) fail("This letter has no evidence attachment.", 404);
+  return evidence;
+}
+
 async function getSeparationLetter(db, req, id) {
   const userRole = role(req);
   if (!userRole) fail("Only authorized HR officers can access separation letters.", 403);
   const exit = await readExit(db, req, id);
-  return snapshot(exit, await latest(db, req.auth.organizationId, id), userRole);
+  const event = await latest(db, req.auth.organizationId, id);
+  const current = snapshot(exit, event, userRole);
+  const evidence = await readEvidence(db, req.auth.organizationId, id, event?.newValue?.evidenceId);
+  if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !evidence) current.status = "OUTDATED";
+  return { ...current, evidence };
 }
 
-async function changeSeparationLetter(db, req, id, input, approveExisting = false) {
+async function changeSeparationLetter(db, req, id, input, approveExisting = false, file = null) {
   const userRole = role(req);
   if (!userRole || (approveExisting && userRole !== "HEAD_HR")) fail("Only Head HR can approve a separation letter.", 403);
   if (input?.confirmed !== true) fail("Confirm the reviewed separation letter before continuing.", 400);
@@ -91,12 +156,22 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
     const exit = await readExit(tx, req, id, true);
     const event = await latest(tx, organizationId, id);
     const current = snapshot(exit, event, userRole);
+    if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !event.newValue?.evidenceId) current.status = "OUTDATED";
     if (approveExisting ? current.status !== "PENDING" || current.revision !== input.revision
       : current.status !== "DRAFT" && current.status !== "OUTDATED") {
       fail("The separation letter has changed. Refresh it before continuing.", 409);
     }
 
     const letter = approveExisting ? current.letter : normalizeLetter(input.letter);
+    if (!approveExisting) letter.type = ["TERMINATION", "JOB_ABANDONMENT", "SUMMARY_DISMISSAL"].includes(input.letter?.type) ? input.letter.type : null;
+    const summary = isSummaryDismissal(letter);
+    if (summary && (exit.exitType !== "TERMINATION" || exit.terminationReasonClass !== "MISCONDUCT")) {
+      fail("Summary dismissal requires a termination recorded as misconduct.", 409);
+    }
+    const evidenceId = approveExisting ? event.newValue?.evidenceId
+      : summary ? await recordEvidence(tx, organizationId, id, input, file) : null;
+    const evidence = await readEvidence(tx, organizationId, id, evidenceId);
+    if (summary && !evidence) fail("Summary dismissal requires recorded evidence before approval.", 409);
     const approved = userRole === "HEAD_HR";
     const saved = await tx.organizationAudit.create({
       data: {
@@ -105,13 +180,13 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
         action: approved ? actions.approved : actions.pending,
         newValue: {
           exitDate: new Date(exit.lastWorkingDay).toISOString(),
-          letter, submittedBy: approveExisting ? event.newValue.submittedBy : userId,
+          letter, ...(evidenceId ? { evidenceId } : {}), submittedBy: approveExisting ? event.newValue.submittedBy : userId,
           ...(approved ? { approvedBy: userId } : {}),
           ...(approveExisting ? { submittedRevision: event.id } : {}),
         },
       },
     });
-    return snapshot(exit, saved, userRole);
+    return { ...snapshot(exit, saved, userRole), evidence };
   });
 }
 
@@ -139,4 +214,4 @@ async function pendingSeparationLetters(db, req) {
   return { visible: true, rows };
 }
 
-module.exports = { getSeparationLetter, changeSeparationLetter, pendingSeparationLetters };
+module.exports = { getSeparationLetter, getSeparationLetterEvidence, changeSeparationLetter, pendingSeparationLetters };

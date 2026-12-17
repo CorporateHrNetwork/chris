@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./SummaryDismissalLetter.css";
-import { apiRequest } from "../../services/api";
+import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api";
 
 const company = "Zermatt Liquor Limited";
 
@@ -99,6 +99,8 @@ export default function SummaryDismissalLetter({
   const formSection = useRef(null);
   const printSource = useRef(null);
   const [reviewedLetter, setLetter] = useState(null);
+  const [draftEvidence, setDraftEvidence] = useState(null);
+  const [needsEvidence, setNeedsEvidence] = useState(false);
   const [workflow, setWorkflow] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -131,7 +133,9 @@ export default function SummaryDismissalLetter({
     }
     const type = determineLetterType({ exitType, allowsSummaryDismissal, cause });
     setError("");
-    setDraft({ ...letterTemplates[type], cause });
+    setDraft({ ...letterTemplates[type], type, cause });
+    setNeedsEvidence(type === "SUMMARY_DISMISSAL");
+    setDraftEvidence(null);
     setLetter(null);
   }
 
@@ -143,6 +147,18 @@ export default function SummaryDismissalLetter({
       ["issueDate", "reference", "cause", "policyReference", "offerReference", "decision", "terms", "signatory", "title", "heading"]
         .map(key => [key, String(form.get(key) || "").trim()])
     );
+    const summary = draft.type === "SUMMARY_DISMISSAL" || /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(fields.heading + " " + fields.decision);
+    const evidenceNote = String(form.get("evidenceNote") || "").trim();
+    const file = form.get("evidenceFile");
+    const evidenceFile = file?.size ? file : null;
+    if (summary && !evidenceNote && !evidenceFile) {
+      setError("Enter a description of the evidence or upload an evidence file before proceeding.");
+      return;
+    }
+    if (evidenceFile?.size > 5 * 1024 * 1024) {
+      setError("The evidence file must be 5 MB or smaller.");
+      return;
+    }
     const issueDate = formatDate(fields.issueDate);
     if (!effective || !issueDate || !fields.heading || !fields.cause || !fields.policyReference || !fields.offerReference ||
         !fields.decision || !fields.signatory || !fields.title || !form.has("confirmed")) {
@@ -150,7 +166,8 @@ export default function SummaryDismissalLetter({
       return;
     }
     setError("");
-    setLetter(fields);
+    setDraftEvidence(summary ? { note: evidenceNote, file: evidenceFile } : null);
+    setLetter({ ...fields, type: summary ? "SUMMARY_DISMISSAL" : draft.type });
   }
 
   async function submit(action) {
@@ -158,17 +175,34 @@ export default function SummaryDismissalLetter({
     setError("");
     setSaving(true);
     try {
-      const body = action === "approve"
+      let body = action === "approve"
         ? { revision: workflow.revision, confirmed: true }
-        : { letter: reviewedLetter, confirmed: true };
+        : { letter: reviewedLetter, evidenceNote: draftEvidence?.note, confirmed: true };
+      if (action === "submit" && draftEvidence?.file) {
+        const multipart = new FormData();
+        multipart.set("letterData", JSON.stringify(body));
+        multipart.set("evidenceFile", draftEvidence.file);
+        body = multipart;
+      }
       const result = await apiRequest(endpoint + "/" + action, { method: "POST", body });
       setWorkflow(result.data);
       setDraft(null);
+      setDraftEvidence(null);
       setLetter(null);
     } catch (requestError) {
       setError(requestError.message || "Unable to update the separation letter.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function downloadEvidence() {
+    setError("");
+    try {
+      const document = await apiDownload(endpoint + "/evidence?revision=" + encodeURIComponent(workflow.revision));
+      saveDownloadedBlob(document);
+    } catch (requestError) {
+      setError(requestError.message || "Unable to download the evidence attachment.");
     }
   }
 
@@ -215,7 +249,13 @@ export default function SummaryDismissalLetter({
       {editable && draft && <>
         <h3>Review generated letter</h3>
         <p>CHRiS selected <strong>{draft.title}</strong>. Check the wording against the approved decision and enter the signed offer-letter clause before printing.</p>
-        <form onSubmit={generate} onChange={() => { setLetter(null); setError(""); }}>
+        <form onSubmit={generate} onChange={event => {
+          const fields = event.currentTarget.elements;
+          setNeedsEvidence(draft.type === "SUMMARY_DISMISSAL" ||
+            /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(fields.heading.value + " " + fields.decision.value));
+          setLetter(null);
+          setError("");
+        }}>
           <div className="summary-dismissal-fields">
             <label>Issue date<input name="issueDate" type="date" required /></label>
             <label>Letter or case reference<input name="reference" maxLength={100} /></label>
@@ -237,6 +277,18 @@ export default function SummaryDismissalLetter({
             <label className="summary-dismissal-wide">Notice and final settlement wording
               <textarea name="terms" defaultValue={draft.terms} rows={4} maxLength={2500} />
             </label>
+            {needsEvidence && (
+              <fieldset className="summary-dismissal-wide">
+                <legend>Supporting evidence for Head HR review</legend>
+                <p>Provide a description, an attachment, or both. Supporting evidence stays with the approval record.</p>
+                <label>Evidence description
+                  <textarea name="evidenceNote" rows={4} maxLength={8000} />
+                </label>
+                <label>Evidence file (PDF, PNG or JPEG, up to 5 MB)
+                  <input name="evidenceFile" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" />
+                </label>
+              </fieldset>
+            )}
             <label>Authorized signatory<input name="signatory" maxLength={100} required /></label>
             <label>Signatory title<input name="title" maxLength={100} required /></label>
           </div>
@@ -249,6 +301,18 @@ export default function SummaryDismissalLetter({
       </>}
       {workflow?.status === "PENDING" && <p role="status">Pending Head HR approval for issuance.</p>}
       {workflow?.status === "APPROVED" && <p role="status">Approved by Head HR for issuance.</p>}
+      {(workflow?.evidence || (editable && reviewedLetter && draftEvidence)) && (
+        <section aria-label="Supporting evidence">
+          <h3>Supporting evidence</h3>
+          {(workflow?.evidence?.note || draftEvidence?.note) && (
+            <p className="summary-dismissal-findings">{workflow?.evidence?.note || draftEvidence?.note}</p>
+          )}
+          {workflow?.evidence?.fileName && (
+            <button type="button" onClick={downloadEvidence}>Download {workflow.evidence.fileName}</button>
+          )}
+          {editable && draftEvidence?.file && <p>Attachment {draftEvidence.file.name}</p>}
+        </section>
+      )}
       {error && <p role="alert">{error}</p>}
       {letter && (
         <>
