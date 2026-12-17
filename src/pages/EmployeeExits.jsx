@@ -43,6 +43,7 @@ function defaultExitDocumentType(exitType) {
   const map = {
     RESIGNATION: "RESIGNATION_LETTER",
     TERMINATION: "TERMINATION_LETTER",
+    JOB_ABANDONMENT: "TERMINATION_LETTER",
     RETIREMENT: "RETIREMENT_NOTICE",
     END_OF_CONTRACT: "END_OF_CONTRACT_NOTICE",
     REDUNDANCY: "REDUNDANCY_NOTICE",
@@ -1688,6 +1689,7 @@ export default function EmployeeExits() {
                           employeeName={nameOf(selectedEmployee)}
                           employeeNumber={selectedEmployee.employeeNumber}
                           effectiveDate={activeExit.lastWorkingDay}
+                          recordedCause={activeExit.reason}
                           onClose={() => setDismissalLetterExitId(null)}
                         />
                       ) : <button type="button" style={secondaryButton} onClick={() => setDismissalLetterExitId(activeExit.id)}>Summary Dismissal Letter</button>
@@ -1925,12 +1927,15 @@ export default function EmployeeExits() {
 
       {separateExitWorkflow && canUpdate && exitSection === "register" &&
         exitedEmployees.filter(employee => employee.exitProcess?.id === dismissalLetterExitId &&
-          employee.exitProcess.exitType === "TERMINATION" && employee.exitProcess.terminationReasonClass === "MISCONDUCT").map(employee => (
+          ["TERMINATION", "JOB_ABANDONMENT"].includes(employee.exitProcess.exitType)).map(employee => (
           <section key={employee.exitProcess.id} style={panel}>
             <SummaryDismissalLetter
               employeeName={nameOf(employee)}
               employeeNumber={employee.employeeNumber}
               effectiveDate={employee.exitProcess.effectiveDate}
+              exitType={employee.exitProcess.exitType}
+              recordedCause={employee.exitProcess.reason}
+              allowsSummaryDismissal={employee.exitProcess.terminationReasonClass === "MISCONDUCT"}
               onClose={() => setDismissalLetterExitId(null)}
             />
           </section>
@@ -2048,9 +2053,8 @@ export default function EmployeeExits() {
                     </td>
                     <td style={td}>
                       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                        {separateExitWorkflow && canUpdate && employee.exitProcess?.exitType === "TERMINATION" &&
-                          employee.exitProcess.terminationReasonClass === "MISCONDUCT" ? (
-                            <button type="button" style={rehireButton} onClick={() => setDismissalLetterExitId(employee.exitProcess.id)}>Summary Dismissal Letter</button>
+                        {separateExitWorkflow && canUpdate && ["TERMINATION", "JOB_ABANDONMENT"].includes(employee.exitProcess?.exitType) ? (
+                            <button type="button" style={rehireButton} onClick={() => setDismissalLetterExitId(employee.exitProcess.id)}>Separation Letter</button>
                           ) : null}
                         {employee.exitProcess?.id ? <button type="button" onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)} style={rehireButton}>Settlement</button> : null}
                         {canUpdate && canManagePayroll && employee.exitProcess?.status==="COMPLETED" && ["RESIGNED","TERMINATED","RETIRED","INACTIVE"].includes(employee.status) && <button type="button" style={rehireButton} disabled={busy} onClick={()=>restoreCompletedExit(employee)}>Cancel Exit &amp; Restore</button>}
