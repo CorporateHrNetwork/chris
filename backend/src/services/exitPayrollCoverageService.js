@@ -17,11 +17,9 @@ async function assertExitPayrollCoverage(db, organizationId, runId) {
        LEFT JOIN attendance_payroll_inputs a ON a."organizationId" = e."organizationId" AND a."employeeId" = e.id
          AND a."periodStart" = p."periodStart" AND a."periodEnd" = p."periodEnd"
        WHERE r."organizationId" = $1 AND r.id = $2
-         AND NOT EXISTS (
-           SELECT 1 FROM employee_lifecycle_events event
-            WHERE event."organizationId" = e."organizationId" AND event."employeeId" = e.id
-              AND event."eventType" = 'DEACTIVATED'
-              AND event."effectiveDate"::date BETWEEN date_trunc('month', p."periodStart")::date AND p."periodEnd"
+         AND EXISTS (
+           SELECT 1 FROM chris_monthly_payroll_deactivation(e."organizationId", e.id, p."periodStart", p."periodEnd") d
+            WHERE NOT d.has_deactivation OR d.permits_inclusion
          )
          AND (
            EXISTS (
