@@ -173,8 +173,9 @@ test("unapproved settlements can refresh but stale benefits cannot be approved",
 test("Zermatt exit leave allowance uses completed service months, not a daily fraction", () => {
   const vm = require("node:vm");
   const functionSource = service.match(/function serviceYearProration\(hireDate, exitDate\) \{[\s\S]*?\n\}/)?.[0];
-  assert.ok(functionSource);
-  const proration = vm.runInNewContext(`(${functionSource})`, {
+  const anniversarySource = service.match(/function serviceAnniversary\(hire, year\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(functionSource && anniversarySource);
+  const proration = vm.runInNewContext(`${anniversarySource}\n(${functionSource})`, {
     Date,
     round4: (value) => Math.round(value * 10000) / 10000,
     dateText: (value) => value?.toISOString().slice(0, 10) || null,
