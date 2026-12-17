@@ -24,6 +24,24 @@ const letterTemplates = {
   },
 };
 
+function determineLetterType({ exitType, allowsSummaryDismissal, cause }) {
+  if (!exitType) return "SUMMARY_DISMISSAL";
+  if (exitType === "JOB_ABANDONMENT") return "JOB_ABANDONMENT";
+
+  const reason = cause.toLowerCase();
+  const unresolved = /\b(?:alleged|allegation|unproven|unconfirmed|not (?:proven|confirmed|established)|pending investigation|no evidence|no finding|no (?:theft|fraud|misappropriation)|not approved|against summary dismissal|ruled out|cleared of)\b/.test(reason);
+  if (unresolved) return "TERMINATION";
+
+  if (/\b(?:confirmed|established|substantiated) job abandonment\b|\bjob abandonment (?:was |has been )?(?:confirmed|established|substantiated)\b/.test(reason)) {
+    return "JOB_ABANDONMENT";
+  }
+
+  const approvedSummaryDismissal = /\b(?:management approved summary dismissal|approved summary dismissal|summary dismissal (?:was |has been )?approved)\b/.test(reason);
+  const provenDishonesty = /\b(?:confirmed|established|proven|substantiated) (?:attempted )?(?:theft|fraud|misappropriation|falsification of records)\b/.test(reason);
+  if (allowsSummaryDismissal && (approvedSummaryDismissal || provenDishonesty)) return "SUMMARY_DISMISSAL";
+  return "TERMINATION";
+}
+
 function formatDate(value) {
   const day = String(value || "").slice(0, 10);
   const date = new Date(day + "T00:00:00Z");
@@ -75,10 +93,8 @@ async function printLetter(source, title) {
 export default function SummaryDismissalLetter({
   employeeName, employeeNumber, effectiveDate, onClose, exitType, recordedCause, allowsSummaryDismissal,
 }) {
-  const availableTypes = !exitType ? ["SUMMARY_DISMISSAL"] : exitType === "JOB_ABANDONMENT" ? ["JOB_ABANDONMENT"]
-    : allowsSummaryDismissal ? ["TERMINATION", "SUMMARY_DISMISSAL"] : ["TERMINATION"];
-  const [type, setType] = useState(availableTypes[0]);
-  const template = letterTemplates[type];
+  const [reason, setReason] = useState(recordedCause || "");
+  const [draft, setDraft] = useState(null);
   const formSection = useRef(null);
   const printSource = useRef(null);
   const [letter, setLetter] = useState(null);
@@ -90,19 +106,35 @@ export default function SummaryDismissalLetter({
     formSection.current?.scrollIntoView({ block: "nearest" });
   }, []);
 
+  function draftFromReason(event) {
+    event.preventDefault();
+    const cause = reason.trim();
+    if (!effective || !cause) {
+      setError("Enter the established separation reason and verify the effective date.");
+      return;
+    }
+    const type = determineLetterType({ exitType, allowsSummaryDismissal, cause });
+    setError("");
+    setDraft({ ...letterTemplates[type], cause });
+    setLetter(null);
+  }
+
   function generate(event) {
     event.preventDefault();
+    if (!draft) return;
     const form = new FormData(event.currentTarget);
     const fields = Object.fromEntries(
-      ["issueDate", "reference", "cause", "policyReference", "offerReference", "decision", "terms", "signatory", "title"].map(key => [key, String(form.get(key) || "").trim()])
+      ["issueDate", "reference", "cause", "policyReference", "offerReference", "decision", "terms", "signatory", "title", "heading"]
+        .map(key => [key, String(form.get(key) || "").trim()])
     );
     const issueDate = formatDate(fields.issueDate);
-    if (!effective || !issueDate || !fields.cause || !fields.policyReference || !fields.offerReference || !fields.decision || !fields.signatory || !fields.title || !form.has("confirmed")) {
+    if (!effective || !issueDate || !fields.heading || !fields.cause || !fields.policyReference || !fields.offerReference ||
+        !fields.decision || !fields.signatory || !fields.title || !form.has("confirmed")) {
       setError("Complete the required fields and confirm the approved decision.");
       return;
     }
     setError("");
-    setLetter({ ...fields, issueDate, effective, heading: template.title });
+    setLetter({ ...fields, issueDate, effective });
   }
 
   async function print() {
@@ -125,39 +157,54 @@ export default function SummaryDismissalLetter({
         <button type="button" onClick={onClose}>Close letter</button>
       </div>
       <p>{employeeName} ({employeeNumber}) · Effective {effective || "date unavailable"}</p>
-      <form onSubmit={generate} onChange={() => { setLetter(null); setError(""); }}>
+      <form onSubmit={draftFromReason}>
         <div className="summary-dismissal-fields">
-          <label>Issue date<input name="issueDate" type="date" required /></label>
-          <label>Letter or case reference<input name="reference" maxLength={100} /></label>
-          {exitType && <label>Separation letter type
-            <select value={type} onChange={event => setType(event.target.value)}>
-              {availableTypes.map(value => <option key={value} value={value}>{letterTemplates[value].title}</option>)}
-            </select>
-          </label>}
-          <label>HR policy clause reference
-            <input key={type + "-policy"} name="policyReference" defaultValue={template.policy} maxLength={200} required />
+          <label className="summary-dismissal-wide">Reason for separation and established findings
+            <textarea rows={5} maxLength={2500} value={reason} onChange={event => {
+              setReason(event.target.value);
+              setDraft(null);
+              setLetter(null);
+              setError("");
+            }} required />
           </label>
-          <label>Signed offer letter clause reference
-            <input key={type + "-offer"} name="offerReference" maxLength={200} required />
-          </label>
-          <label className="summary-dismissal-wide">Cause and established findings
-            <textarea name="cause" defaultValue={recordedCause || ""} rows={5} maxLength={2500} required />
-          </label>
-          <label className="summary-dismissal-wide">Decision wording
-            <textarea key={type + "-decision"} name="decision" defaultValue={template.decision} rows={3} maxLength={2500} required />
-          </label>
-          <label className="summary-dismissal-wide">Notice and final settlement wording
-            <textarea key={type + "-terms"} name="terms" defaultValue={template.terms} rows={4} maxLength={2500} />
-          </label>
-          <label>Authorized signatory<input name="signatory" maxLength={100} required /></label>
-          <label>Signatory title<input name="title" maxLength={100} required /></label>
         </div>
-        <label className="summary-dismissal-confirmation">
-          <input key={type + "-confirmed"} type="checkbox" name="confirmed" required />
-          I confirm that management approved the selected decision and that the grounds and clause references are correct.
-        </label>
-        <button type="submit" disabled={!effective}>Generate letter</button>
+        <button type="submit" disabled={!effective || !reason.trim() || Boolean(draft)}>Generate draft from reason</button>
       </form>
+      {draft && <>
+        <h3>Review generated letter</h3>
+        <p>CHRiS selected <strong>{draft.title}</strong>. Check the wording against the approved decision and enter the signed offer-letter clause before printing.</p>
+        <form onSubmit={generate} onChange={() => { setLetter(null); setError(""); }}>
+          <div className="summary-dismissal-fields">
+            <label>Issue date<input name="issueDate" type="date" required /></label>
+            <label>Letter or case reference<input name="reference" maxLength={100} /></label>
+            <label>Letter heading
+              <input name="heading" defaultValue={draft.title} maxLength={200} required />
+            </label>
+            <label>HR policy clause reference
+              <input name="policyReference" defaultValue={draft.policy} maxLength={200} required />
+            </label>
+            <label>Signed offer letter clause reference
+              <input name="offerReference" maxLength={200} required />
+            </label>
+            <label className="summary-dismissal-wide">Cause and established findings
+              <textarea name="cause" defaultValue={draft.cause} rows={5} maxLength={2500} required />
+            </label>
+            <label className="summary-dismissal-wide">Decision wording
+              <textarea name="decision" defaultValue={draft.decision} rows={3} maxLength={2500} required />
+            </label>
+            <label className="summary-dismissal-wide">Notice and final settlement wording
+              <textarea name="terms" defaultValue={draft.terms} rows={4} maxLength={2500} />
+            </label>
+            <label>Authorized signatory<input name="signatory" maxLength={100} required /></label>
+            <label>Signatory title<input name="title" maxLength={100} required /></label>
+          </div>
+          <label className="summary-dismissal-confirmation">
+            <input type="checkbox" name="confirmed" required />
+            I confirm that management approved the selected decision and that the grounds and clause references are correct.
+          </label>
+          <button type="submit" disabled={!effective}>Preview reviewed letter</button>
+        </form>
+      </>}
       {error && <p role="alert">{error}</p>}
       {letter && (
         <>
