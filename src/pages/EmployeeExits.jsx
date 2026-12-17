@@ -212,7 +212,7 @@ export default function EmployeeExits() {
   const [rehireEmployeeRecord,setRehireEmployeeRecord] = useState(null);
   const [exits, setExits] = useState([]);
   const [exitRegister, setExitRegister] = useState([]);
-  const [dismissalLetterExitId, setDismissalLetterExitId] = useState(null);
+  const [dismissalLetterExitId, setDismissalLetterExitId] = useState(searchParams.get("letter"));
   const [departments, setDepartments] = useState([]);
   const [designations, setDesignations] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -1681,18 +1681,20 @@ export default function EmployeeExits() {
                     <span>Process: <strong>{titleCase(activeExit.status)}</strong></span>
                   </div>
 
-                  {separateExitWorkflow && canUpdate && activeExit.exitType === "TERMINATION" &&
-                    activeExit.terminationReasonClass === "MISCONDUCT" && (
+                  {separateExitWorkflow && canUpdate && ["TERMINATION", "JOB_ABANDONMENT"].includes(activeExit.exitType) && (
                       dismissalLetterExitId === activeExit.id ? (
                         <SummaryDismissalLetter
                           key={activeExit.id}
+                          exitId={activeExit.id}
+                          exitType={activeExit.exitType}
+                          allowsSummaryDismissal={activeExit.terminationReasonClass === "MISCONDUCT"}
                           employeeName={nameOf(selectedEmployee)}
                           employeeNumber={selectedEmployee.employeeNumber}
                           effectiveDate={activeExit.lastWorkingDay}
                           recordedCause={activeExit.reason}
                           onClose={() => setDismissalLetterExitId(null)}
                         />
-                      ) : <button type="button" style={secondaryButton} onClick={() => setDismissalLetterExitId(activeExit.id)}>Summary Dismissal Letter</button>
+                      ) : <button type="button" style={secondaryButton} onClick={() => setDismissalLetterExitId(activeExit.id)}>Separation Letter</button>
                     )}
 
                   <div style={clearanceGrid}>
@@ -1930,6 +1932,7 @@ export default function EmployeeExits() {
           ["TERMINATION", "JOB_ABANDONMENT"].includes(employee.exitProcess.exitType)).map(employee => (
           <section key={employee.exitProcess.id} style={panel}>
             <SummaryDismissalLetter
+              exitId={employee.exitProcess.id}
               employeeName={nameOf(employee)}
               employeeNumber={employee.employeeNumber}
               effectiveDate={employee.exitProcess.effectiveDate}

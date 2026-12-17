@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./SummaryDismissalLetter.css";
+import { apiRequest } from "../../services/api";
 
 const company = "Zermatt Liquor Limited";
 
@@ -91,16 +92,31 @@ async function printLetter(source, title) {
 }
 
 export default function SummaryDismissalLetter({
-  employeeName, employeeNumber, effectiveDate, onClose, exitType, recordedCause, allowsSummaryDismissal,
+  employeeName, employeeNumber, effectiveDate, onClose, exitId, exitType, recordedCause, allowsSummaryDismissal,
 }) {
   const [reason, setReason] = useState(recordedCause || "");
   const [draft, setDraft] = useState(null);
   const formSection = useRef(null);
   const printSource = useRef(null);
-  const [letter, setLetter] = useState(null);
+  const [reviewedLetter, setLetter] = useState(null);
+  const [workflow, setWorkflow] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [printing, setPrinting] = useState(false);
   const effective = formatDate(effectiveDate);
+  const endpoint = `/api/exits/${encodeURIComponent(exitId)}/separation-letter`;
+  const letter = ["APPROVED", "PENDING"].includes(workflow?.status) ? workflow.letter : reviewedLetter;
+  const editable = ["DRAFT", "OUTDATED"].includes(workflow?.status);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest(endpoint).then(result => {
+      if (active) setWorkflow(result.data);
+    }).catch(requestError => {
+      if (active) setError(requestError.message || "Unable to load the separation letter.");
+    });
+    return () => { active = false; };
+  }, [endpoint]);
 
   useEffect(() => {
     formSection.current?.scrollIntoView({ block: "nearest" });
@@ -134,7 +150,26 @@ export default function SummaryDismissalLetter({
       return;
     }
     setError("");
-    setLetter({ ...fields, issueDate, effective });
+    setLetter(fields);
+  }
+
+  async function submit(action) {
+    if (saving) return;
+    setError("");
+    setSaving(true);
+    try {
+      const body = action === "approve"
+        ? { revision: workflow.revision, confirmed: true }
+        : { letter: reviewedLetter, confirmed: true };
+      const result = await apiRequest(endpoint + "/" + action, { method: "POST", body });
+      setWorkflow(result.data);
+      setDraft(null);
+      setLetter(null);
+    } catch (requestError) {
+      setError(requestError.message || "Unable to update the separation letter.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function print() {
@@ -142,6 +177,13 @@ export default function SummaryDismissalLetter({
     setError("");
     setPrinting(true);
     try {
+      const result = await apiRequest(endpoint);
+      if (result.data?.status !== "APPROVED" || result.data.revision !== workflow?.revision) {
+        setWorkflow(result.data);
+        setLetter(null);
+        setError("Only the current approved letter can be printed for issuance.");
+        return;
+      }
       await printLetter(printSource.current, letter.heading);
     } catch {
       setError("Unable to open print preview. Try Print / Save PDF again.");
@@ -157,7 +199,7 @@ export default function SummaryDismissalLetter({
         <button type="button" onClick={onClose}>Close letter</button>
       </div>
       <p>{employeeName} ({employeeNumber}) · Effective {effective || "date unavailable"}</p>
-      <form onSubmit={draftFromReason}>
+      {editable && <form onSubmit={draftFromReason}>
         <div className="summary-dismissal-fields">
           <label className="summary-dismissal-wide">Reason for separation and established findings
             <textarea rows={5} maxLength={2500} value={reason} onChange={event => {
@@ -169,8 +211,8 @@ export default function SummaryDismissalLetter({
           </label>
         </div>
         <button type="submit" disabled={!effective || !reason.trim() || Boolean(draft)}>Generate draft from reason</button>
-      </form>
-      {draft && <>
+      </form>}
+      {editable && draft && <>
         <h3>Review generated letter</h3>
         <p>CHRiS selected <strong>{draft.title}</strong>. Check the wording against the approved decision and enter the signed offer-letter clause before printing.</p>
         <form onSubmit={generate} onChange={() => { setLetter(null); setError(""); }}>
@@ -205,24 +247,36 @@ export default function SummaryDismissalLetter({
           <button type="submit" disabled={!effective}>Preview reviewed letter</button>
         </form>
       </>}
+      {workflow?.status === "PENDING" && <p role="status">Pending Head HR approval for issuance.</p>}
+      {workflow?.status === "APPROVED" && <p role="status">Approved by Head HR for issuance.</p>}
       {error && <p role="alert">{error}</p>}
       {letter && (
         <>
           <div className="summary-dismissal-toolbar">
             <strong>Letter preview</strong>
-            <button type="button" onClick={print} disabled={printing}>Print / Save PDF</button>
+            {editable && reviewedLetter && (
+              <button type="button" disabled={saving} onClick={() => submit("submit")}>
+                {workflow.canApprove ? "Approve for issuance" : "Submit to Head HR"}
+              </button>
+            )}
+            {workflow?.status === "PENDING" && workflow.canApprove && (
+              <button type="button" disabled={saving} onClick={() => submit("approve")}>Approve submitted letter for issuance</button>
+            )}
+            {workflow?.status === "APPROVED" && (
+              <button type="button" onClick={print} disabled={printing}>Print / Save PDF</button>
+            )}
           </div>
           <article className="summary-dismissal-paper" ref={printSource}>
             <header>
               <img src="/zrt-logo-transparent.png" alt="" />
               <strong>{company}</strong>
             </header>
-            <p>Private and confidential<br />{letter.issueDate}{letter.reference && <><br />Reference {letter.reference}</>}</p>
+            <p>Private and confidential<br />{formatDate(letter.issueDate)}{letter.reference && <><br />Reference {letter.reference}</>}</p>
             <p><strong>{employeeName}</strong><br />Employee No. {employeeNumber}</p>
             <h2>{letter.heading}</h2>
             <p>Dear {employeeName},</p>
             <p className="summary-dismissal-findings">{letter.decision}</p>
-            <p><strong>Effective date</strong> {letter.effective}</p>
+            <p><strong>Effective date</strong> {effective}</p>
             <p className="summary-dismissal-findings">{letter.cause}</p>
             <p><strong>HR policy</strong> {letter.policyReference}<br /><strong>Offer letter</strong> {letter.offerReference}</p>
             {letter.terms && <p className="summary-dismissal-findings">{letter.terms}</p>}

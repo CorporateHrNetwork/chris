@@ -943,6 +943,26 @@ function settlementWorkflowError(res, error) {
   });
 }
 
+router.get("/separation-letters/pending", requirePermission("employees.view"), async (req, res) => {
+  try { return res.json({ status: "success", data: await separationLetters.pendingSeparationLetters(prisma, req) }); }
+  catch (error) { return settlementWorkflowError(res, error); }
+});
+
+router.get("/:id/separation-letter", requirePermission("employees.update"), async (req, res) => {
+  try { return res.json({ status: "success", data: await separationLetters.getSeparationLetter(prisma, req, req.params.id) }); }
+  catch (error) { return settlementWorkflowError(res, error); }
+});
+
+router.post("/:id/separation-letter/submit", requirePermission("employees.update"), async (req, res) => {
+  try { return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, req.body) }); }
+  catch (error) { return settlementWorkflowError(res, error); }
+});
+
+router.post("/:id/separation-letter/approve", requirePermission("employees.update"), async (req, res) => {
+  try { return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, req.body, true) }); }
+  catch (error) { return settlementWorkflowError(res, error); }
+});
+
 router.get("/:id/settlement/preview", requirePermission("employees.view"), async (req, res) => {
   try {
     return res.json({
