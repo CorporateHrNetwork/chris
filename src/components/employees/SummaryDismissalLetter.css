@@ -1,0 +1,16 @@
+.summary-dismissal { margin-block: 16px; }
+.summary-dismissal-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-block: 14px; }
+.summary-dismissal-toolbar h2 { margin: 0; }
+.summary-dismissal-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px; }
+.summary-dismissal-fields label { display: grid; gap: 5px; }
+.summary-dismissal-wide { grid-column: 1 / -1; }
+.summary-dismissal-fields :is(input, select, textarea) { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #667a6f; border-radius: 5px; }
+.summary-dismissal-confirmation { display: flex; align-items: flex-start; gap: 8px; margin-block: 14px; }
+.summary-dismissal button { cursor: pointer; padding: 8px 12px; border: 1px solid #47765d; border-radius: 5px; background: #17583b; color: white; }
+.summary-dismissal button:disabled { cursor: default; opacity: .55; }
+.summary-dismissal-paper { background: #faf9f5; color: #181818; padding: clamp(14px, 4vw, 36px); max-width: 760px; overflow-wrap: anywhere; font: 12pt/1.5 Arial, sans-serif; }
+.summary-dismissal-paper header { border-bottom: 2px solid #17583b; padding-bottom: 10px; }
+.summary-dismissal-paper header img { width: 115px; display: block; margin-bottom: 5px; }
+.summary-dismissal-paper .summary-dismissal-findings { white-space: pre-wrap; }
+.summary-dismissal-signature strong { display: block; margin-top: 18px; }
+.summary-dismissal-paper footer { margin-top: 18px; border-top: 1px solid #ddd; padding-top: 6px; font-size: 9pt; }
