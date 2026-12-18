@@ -120,3 +120,17 @@ test('external decisions require HR, a date and evidence reference with separate
  assert.equal(done.decisionAt,'2026-12-17');assert.equal(done.recordedAt,day);
  assert.equal(done.decisionBy,null);
 });
+
+test('HR recorder may investigate only when a distinct source is documented',async()=>{
+ const make=(id,no,name)=>({id,employeeId:id,organizationId:'org',organization:{slug:'zermatt-liquor-limited'},locationScope:'ALL_LOCATIONS',employee:{id,organizationId:'org',employeeNumber:no,locationId:'abj',status:'ACTIVE',designation:{name,isActive:true},firstName:id},userRoles:[{role:{name}}]});
+ const users=[make('hr','ZLL000117','HR & Admin Officer'),make('head','ZLL000043','Head of HR & Admin'),make('audit','ZLL000119','Head of Audit & Internal Control'),make('gm','ZLL000001','General Manager')];
+ const db={user:{findMany:async()=>users},employee:{findMany:async()=>[],findFirst:async({where})=>({id:where.employeeNumber,employeeNumber:where.employeeNumber,locationId:'abj'})}};
+ const submit=input=>service.assignments(db,{organizationId:'org',userId:'head'},{id:'subject',locationId:'abj'},{hrOwnerId:'hr',reviewerUserId:'head',decisionOwnerId:'gm',appealOwnerId:'audit',...input},'head');
+ await assert.rejects(submit({}));
+ await assert.rejects(submit({originalReporterNumber:'source'}));
+ await assert.rejects(submit({originalReporterNumber:'head',originalReportReference:'ref'}));
+ const result=await submit({originalReporterNumber:'source',originalReportReference:'ref'});
+ assert.equal(result.originalReport.enteredBy,'head');
+ assert.equal(result.originalReport.employeeNumber,'source');
+ assert.equal(result.reviewerUserId,'head');
+});
