@@ -3,7 +3,7 @@ const p=require('./simpleDisciplinaryPolicy');
 const roles=u=>(u?.userRoles||[]).map(x=>x.role.name);
 const stateOf=row=>(row.processEvents||[]).filter(e=>e.eventType==='SIMPLE_WORKFLOW'&&e.metadata?.workflow===p.VERSION).sort((a,b)=>b.metadata.version-a.metadata.version)[0]?.metadata||null;
 const eventsInclude={processEvents:{where:{eventType:'SIMPLE_WORKFLOW'},orderBy:{createdAt:'desc'}}};
-async function roster(db,org,details=false){return db.user.findMany({where:{organizationId:org,isActive:true},include:{...(details?{organization:{select:{slug:true}},employee:{select:{organizationId:true,employeeNumber:true,locationId:true,status:true,designation:{select:{name:true,isActive:true}}}}}:{}),userRoles:{include:{role:true}},userLocations:true}});}
+async function roster(db,org,details=false){return db.user.findMany({where:{organizationId:org,isActive:true},include:{...(details?{organization:{select:{slug:true}},employee:{select:{organizationId:true,firstName:true,lastName:true,employeeNumber:true,locationId:true,status:true,designation:{select:{name:true,isActive:true}}}}}:{}),userRoles:{include:{role:true}},userLocations:true}});}
 function branch(u,employee,auth){return (!auth.activeLocationId||auth.activeLocationId===employee.locationId)&&(u.locationScope!=='ASSIGNED_LOCATIONS'||u.userLocations?.some(x=>x.locationId===employee.locationId));}
 function hrScope(u,employee,auth){return p.hr(roles(u))&&branch(u,employee,auth)&&(p.head(roles(u))||u.locationScope==='ALL_LOCATIONS'||u.userLocations?.some(l=>l.locationId===employee.locationId));}
 async function context(db,auth,row){
@@ -12,7 +12,7 @@ async function context(db,auth,row){
  const s=stateOf(row),subject=u.employeeId===employee.id;
  const hr=hrScope(u,employee,auth)&&!subject;
  const head=p.head(roles(u))&&branch(u,employee,auth)&&!subject;
- const rights={userId:u.id,employee:subject,head,hr:hr&&(!s||s.hrOwnerId===u.id||head),reporter:row.createdByUserId===u.id,reviewer:s?.reviewerUserId===u.id&&!subject,decider:s?.decisionOwnerId===u.id&&!subject,appeal:s?.appealOwnerId===u.id&&!subject};
+ const rights={userId:u.id,employee:subject,head,hr:hr&&(!s||s.hrOwnerId===u.id||head),reporter:row.createdByUserId===u.id,reviewer:s?.reviewerUserId===u.id&&!subject,decider:s?.decisionOwnerId===u.id&&!subject&&!s.externalAuthority,appeal:s?.appealOwnerId===u.id&&!subject};
  rights.canRead=hr||rights.reporter||rights.reviewer||rights.decider||rights.appeal;
  if(auth.ess)rights.canRead=subject;
  if(!rights.canRead)throw p.fail('This case is outside your authority.',403);
@@ -34,32 +34,53 @@ function assignmentProfile(u){
  const e=u.employee;
  const linked=e&&e.organizationId===u.organizationId;
  const title=linked&&e.designation?.isActive?e.designation.name:'';
- const names=[title,...roles(u)].map(n=>n.toUpperCase().replace(/[^A-Z0-9]+/g,' ').replace(/\bAND\b/g,' ').replace(/ +/g,' ').trim());
- const active=!u.employeeId||(linked&&['ACTIVE','PROBATION','LEAVE'].includes(e.status));
- const audit=names.some(n=>/^(HEAD (OF )?(INTERNAL )?AUDIT( INTERNAL CONTROLS?)?|(INTERNAL )?AUDIT INTERNAL CONTROLS? HEAD)$/.test(n));
- const manager=names.some(n=>/^BRANCH (BUSINESS )?MANAGER( |$)/.test(n));
- const senior=names.some(n=>/^(GM|GENERAL MANAGER|HOD|DEPARTMENT(AL)? HEAD|HEAD OF DEPARTMENT|HEAD (OF )?(HR|HUMAN RESOURCES|ACCOUNTING|FINANCE|ACCOUNTS|STORES?|PROCUREMENT|MARKETING|OPERATIONS|IT|SALES|ADMINISTRATION|SECURITY|LOGISTICS|LEGAL|MAINTENANCE|BUSINESS DEVELOPMENT|FOOD BEVERAGE)( |$))/.test(n));
+ const active=!!(linked&&u.employeeId&&['ACTIVE','PROBATION','LEAVE'].includes(e.status));
+ const number=active?e.employeeNumber:null;
+ const manager=['ZLL000005','ZLL000029','ZLL000076'].includes(number)&&/branch (business |operations )?manager/i.test(title);
  return {title,employeeNumber:linked?e.employeeNumber:null,home:linked?e.locationId:null,
    scope:u.locationScope==='ASSIGNED_LOCATIONS'?(u.userLocations||[]).map(l=>l.locationId):null,
-   coordinator:!!(active&&linked&&p.hr(roles(u))&&names.some(n=>/^(BRANCH HR( ADMIN)?( OFFICER)?|HR (ADMIN )?OFFICER( BRANCH)?)$/.test(n))),
-   decision:active&&!audit&&(senior||manager),localDecision:manager&&!senior,
-   appeal:active&&audit};
+   coordinator:['ZLL000117','ZLL000064','ZLL000223'].includes(number)&&p.hr(roles(u))&&/^HR & Admin Officer/i.test(title),
+   investigator:number==='ZLL000043'&&p.head(roles(u)),
+   decision:manager||(number==='ZLL000001'&&title==='General Manager'),localDecision:manager,
+   appeal:number==='ZLL000119'&&title==='Head of Audit & Internal Control'};
+}
+async function assignmentRoster(db,org,all){
+ const tenant=all.find(u=>u.organizationId===org)?.organization;
+ if(tenant?.slug!=='zermatt-liquor-limited')return all;
+ const managers=await db.employee.findMany({where:{organizationId:org,status:'ACTIVE',employeeNumber:{in:['ZLL000005','ZLL000029','ZLL000076']}},
+   select:{id:true,organizationId:true,employeeNumber:true,locationId:true,status:true,firstName:true,lastName:true,designation:{select:{name:true,isActive:true}}}});
+ const pending=managers.filter(e=>!all.some(u=>u.employeeId===e.id)).map(employee=>({
+   id:'pending:'+employee.id,employeeId:employee.id,employee,organizationId:org,organization:tenant,
+   firstName:employee.firstName,lastName:employee.lastName,userRoles:[],pending:true,
+   locationScope:'ASSIGNED_LOCATIONS',userLocations:[{locationId:employee.locationId}]
+ }));
+ return [...all,...pending];
 }
 async function assignments(db,auth,employee,input,reporter){
- const all=await roster(db,auth.organizationId,true);const byId=new Map(all.map(u=>[u.id,u]));
+ const all=await assignmentRoster(db,auth.organizationId,await roster(db,auth.organizationId,true));const byId=new Map(all.map(u=>[u.id,u]));
  const pick=(key)=>{const u=byId.get(input[key]);if(!u||u.employeeId===employee.id||!branch(u,employee,{...auth,activeLocationId:null}))throw p.fail('Select an active, authorized owner in this organization and branch.',400);return u;};
  const coordinator=pick('hrOwnerId'),reviewer=pick('reviewerUserId'),decider=pick('decisionOwnerId'),appeal=pick('appealOwnerId');
  if(!hrScope(coordinator,employee,{...auth,activeLocationId:null}))throw p.fail('The coordinator must be an HR officer.');
  const hr=assignmentProfile(coordinator),decision=assignmentProfile(decider),independent=assignmentProfile(appeal);
+ if(hr&&!assignmentProfile(reviewer)?.investigator)throw p.fail("Select the designated Head of HR as investigator.");
  if(hr&&(!hr.coordinator||!employee.locationId||hr.home!==employee.locationId))throw p.fail('Select an HR & Admin Officer from the employee’s branch.');
- if(decision&&(!decision.decision||(decision.localDecision&&(!employee.locationId||decision.home!==employee.locationId))))throw p.fail('Select the branch manager, a departmental head or the GM.');
+ if(decision&&(!decision.decision||(decision.localDecision&&(!employee.locationId||decision.home!==employee.locationId))))throw p.fail('Select the designated branch manager or GM.');
  if(independent&&(!independent.appeal||appeal.id===coordinator.id||[coordinator,reviewer,decider,byId.get(reporter)].some(u=>u?.employeeId&&u.employeeId===appeal.employeeId)))throw p.fail('Select an independent Head of Audit & Internal Control.');
  if(!decision&&!p.head(roles(decider))&&!roles(decider).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The decision owner must be Head HR or the organization management approval authority.');
- if(new Set([reporter,reviewer.id,decider.id]).size!==3)throw p.fail('Reporter, investigator and decision owner must be different people.');
+ let originalReport=null;
+ if(hr&&input.onBehalf&&!input.originalReporterNumber)throw p.fail('Select the original reporter.');
+ if(hr&&input.originalReporterNumber){
+   const actor=byId.get(auth.userId);
+   if(!actor||!hrScope(actor,employee,auth))throw p.fail('Only authorised HR can document a report entered on behalf of another person.',403);
+   const source=await db.employee.findFirst({where:{organizationId:auth.organizationId,employeeNumber:input.originalReporterNumber},select:{id:true,locationId:true,employeeNumber:true,firstName:true,lastName:true}});
+   if(!source||!branch(actor,source,auth)||[employee.id,reviewer.employeeId,decider.employeeId,appeal.employeeId,byId.get(reporter)?.employeeId].includes(source.id))throw p.fail('Select the original reporter, separate from the subject, recorder, investigator, decision authority and appeal reviewer.');
+   originalReport={employeeNumber:source.employeeNumber,name:[source.firstName,source.lastName].join(' '),reference:p.required(input.originalReportReference,'Original report reference'),enteredBy:reporter||null,documentedBy:auth.userId};
+ }
+ if(new Set([originalReport?null:reporter,reviewer.id,decider.id]).size!==3)throw p.fail('Reporter, investigator and decision owner must be different people.');
  if([reporter,reviewer.id,decider.id].includes(appeal.id))throw p.fail('Select an appeal reviewer independent of the report, investigation and original decision.');
  if(!independent&&!p.head(roles(appeal))&&!roles(appeal).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The appeal reviewer must be Head HR or an independent management authority.');
- const employeeUser=all.find(u=>u.employeeId===employee.id);
- return {hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.id,appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
+ const employeeUser=all.find(u=>!u.pending&&u.employeeId===employee.id);
+ return {...(originalReport?{originalReport}:{}),hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decision?{externalAuthority:{employeeId:decider.employeeId,employeeNumber:decision.employeeNumber,name:[decider.employee.firstName,decider.employee.lastName].join(' ')}}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
 }
 async function append(tx,auth,row,s,action,notes){
  const e=await tx.disciplinaryProcessEvent.create({data:{organizationId:auth.organizationId,disciplinaryCaseId:row.id,eventType:'SIMPLE_WORKFLOW',occurredAt:new Date(),actorUserId:auth.userId,notes,metadata:{...s,lastAction:action}}});
@@ -96,4 +117,4 @@ async function action(db,auth,id,input){
   return {stage:next.stage,version:next.version};
  });
 }
-module.exports={assignmentProfile,list,get,create,action,configure,policy,roster,stateOf,context,roles,employeeView,adminView,eventsInclude};
+module.exports={assignments,assignmentRoster,assignmentProfile,list,get,create,action,configure,policy,roster,stateOf,context,roles,employeeView,adminView,eventsInclude};

@@ -78,18 +78,59 @@ test('task worker resolves a current tenant recipient and sends only a secure ca
  const old=process.env.CHRIS_SALES_DEMO_MODE;process.env.CHRIS_SALES_DEMO_MODE='ON';try{await tick(f.db,{configured:()=>true,send:async()=>assert.fail('Demo must not send')});}finally{if(old===undefined)delete process.env.CHRIS_SALES_DEMO_MODE;else process.env.CHRIS_SALES_DEMO_MODE=old;}
 });
 
-test('Zermatt separates branch coordination, management and audit assignments',()=>{
- const profile=(title,role='Employee',slug='zermatt-liquor-limited')=>service.assignmentProfile({
-   organization:{slug},organizationId:'org',employeeId:'staff',employee:{organizationId:'org',designation:{name:title,isActive:true},locationId:'branch',status:'ACTIVE'},
+test('Zermatt names and designations must match for disciplinary appointments',()=>{
+ const profile=(employeeNumber,title,role=title,slug='zermatt-liquor-limited')=>service.assignmentProfile({
+   organization:{slug},organizationId:'org',employeeId:'staff',employee:{employeeNumber,organizationId:'org',designation:{name:title,isActive:true},locationId:'branch',status:'ACTIVE'},
    userRoles:[{role:{name:role}}],userLocations:[]});
- assert.equal(profile('HR & Admin Officer - Branch','HR Officer').coordinator,true);
- assert.equal(profile('Head of HR','Head HR').coordinator,false);
- assert.equal(profile('Branch Business Manager').localDecision,true);
- assert.equal(profile('Head of Finance').decision,true);
- assert.equal(profile('General Manager').decision,true);
- assert.equal(profile('Assistant General Manager').decision,false);
- assert.equal(profile('Head of Audit & Internal Control').appeal,true);
- assert.equal(profile('Head of Audit & Internal Control').decision,false);
- assert.equal(profile('Audit Officer').appeal,false);
- assert.equal(profile('General Manager','General Manager','other'),null);
+ for(const id of ['ZLL000117','ZLL000064','ZLL000223'])assert.ok(profile(id,'HR & Admin Officer','HR & Admin Officer - Branch').coordinator);
+ for(const id of ['ZLL000005','ZLL000029','ZLL000076'])assert.ok(profile(id,'Beer Barn Branch Operations Manager').decision);
+ assert.ok(profile('ZLL000001','General Manager').decision);
+ assert.ok(profile('ZLL000043','Head of HR & Admin').investigator);
+ assert.ok(profile('ZLL000119','Head of Audit & Internal Control').appeal);
+ assert.equal(profile('ZLL000043','Head of HR & Admin').decision,false);
+ assert.equal(profile('other','Head of Audit & Internal Control').appeal,false);
+ assert.equal(profile('ZLL000076','Sales Officer').decision,false);
+ assert.equal(profile('ZLL000001','General Manager','General Manager','other'),null);
+});
+
+test('unlinked managers are nominations only and linked accounts take priority',async()=>{
+ const employee={id:'m',organizationId:'tenant',employeeNumber:'ZLL000076',status:'ACTIVE',locationId:'abj',designation:{name:'Beer Barn Branch Operations Manager',isActive:true}};
+ const db={employee:{findMany:async()=>[employee]}};
+ const actor={organizationId:'tenant',organization:{slug:'zermatt-liquor-limited'}};
+ const options=await service.assignmentRoster(db,'tenant',[actor]);
+ assert.equal(options[1].pending,true);
+ assert.ok(service.assignmentProfile(options[1]).decision);
+ assert.equal(service.assignmentProfile(options[1]).investigator,false);
+ assert.equal((await service.assignmentRoster(db,'tenant',[actor,{employeeId:'m'}])).length,2);
+ assert.equal((await service.assignmentRoster(db,'other',[actor])).length,1);
+});
+
+test('external decisions require HR, a date and evidence reference with separate attribution',()=>{
+ const start={...state(),stage:'REVIEW',externalAuthority:{employeeId:'manager'},decisionOwnerId:null};
+ const day='2026-12-18';
+ const pending=p.reduce(start,'SUBMIT_FINDINGS',{notes:'Report',hearingRecord:'Minutes'},{reviewer:true},day);
+ assert.equal(pending.ownerUserId,start.hrOwnerId);
+ const record={notes:'Minutes on file',publicText:'Outcome',outcome:'NO_CASE_ESTABLISHED',externalDecisionDate:'2026-12-17',externalDecisionReference:'MIN-24'};
+ const hr={hr:true,userId:'hr'};
+ assert.throws(()=>p.reduce(pending,'DECIDE',record,{decider:true},day));
+ assert.throws(()=>p.reduce(pending,'DECIDE',{...record,externalDecisionReference:''},hr,day));
+ assert.throws(()=>p.reduce(pending,'DECIDE',{...record,externalDecisionDate:'2026-12-19'},hr,day));
+ const done=p.reduce(pending,'DECIDE',record,hr,day);
+ assert.equal(done.recordedBy,'hr');assert.equal(done.externalAuthority.employeeId,'manager');
+ assert.equal(done.decisionAt,'2026-12-17');assert.equal(done.recordedAt,day);
+ assert.equal(done.decisionBy,null);
+});
+
+test('HR recorder may investigate only when a distinct source is documented',async()=>{
+ const make=(id,no,name)=>({id,employeeId:id,organizationId:'org',organization:{slug:'zermatt-liquor-limited'},locationScope:'ALL_LOCATIONS',employee:{id,organizationId:'org',employeeNumber:no,locationId:'abj',status:'ACTIVE',designation:{name,isActive:true},firstName:id},userRoles:[{role:{name}}]});
+ const users=[make('hr','ZLL000117','HR & Admin Officer'),make('head','ZLL000043','Head of HR & Admin'),make('audit','ZLL000119','Head of Audit & Internal Control'),make('gm','ZLL000001','General Manager')];
+ const db={user:{findMany:async()=>users},employee:{findMany:async()=>[],findFirst:async({where})=>({id:where.employeeNumber,employeeNumber:where.employeeNumber,locationId:'abj'})}};
+ const submit=input=>service.assignments(db,{organizationId:'org',userId:'head'},{id:'subject',locationId:'abj'},{hrOwnerId:'hr',reviewerUserId:'head',decisionOwnerId:'gm',appealOwnerId:'audit',...input},'head');
+ await assert.rejects(submit({}));
+ await assert.rejects(submit({originalReporterNumber:'source'}));
+ await assert.rejects(submit({originalReporterNumber:'head',originalReportReference:'ref'}));
+ const result=await submit({originalReporterNumber:'source',originalReportReference:'ref'});
+ assert.equal(result.originalReport.enteredBy,'head');
+ assert.equal(result.originalReport.employeeNumber,'source');
+ assert.equal(result.reviewerUserId,'head');
 });

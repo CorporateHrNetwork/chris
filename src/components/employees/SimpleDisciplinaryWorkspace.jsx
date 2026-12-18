@@ -15,6 +15,16 @@ function ownerChoices(owners) {
   }));
 }
 
+function NamedOwnerSelect({label,choices,value,onSelect}){
+ return <label>{label}
+   <select required value={value||''} onChange={event=>onSelect(event.target.value)}>
+    <option value="">Select {label.toLowerCase()}</option>
+    {choices.map(choice=><option key={choice.id} value={choice.id}>{choice.text}</option>)}
+   </select>
+   {!choices.length&&<small>No eligible selection. Check the case branch, reporter and account status.</small>}
+ </label>;
+}
+
 function OwnerSearch({label, choices, value, onSelect}) {
   const listId = useId();
   const [query, setQuery] = useState('');
@@ -47,7 +57,7 @@ function actions(row,ess){const w=row.workflow,r=row.rights||{},out=[];if(!w)ret
  if(r.reporter&&w.returnedForClarification)out.push('RESUBMIT');
  if(r.hr&&stage==='EMPLOYEE_RESPONSE')out.push('RESPOND','RECORD_NO_RESPONSE');
  if(r.reviewer&&stage==='REVIEW')out.push('SUBMIT_FINDINGS');
- if(r.decider&&stage==='DECISION')out.push('DECIDE');
+ if((w.externalAuthority?r.hr:r.decider)&&stage==='DECISION')out.push('DECIDE');
  if(r.appeal&&stage==='APPEAL')out.push('APPEAL_DECIDE');
  if(r.hr&&stage==='DECIDED')out.push('CLOSE',...w.appealResolved?[]:['EXTEND_APPEAL']);
  if(r.hr&&w.dueDate&&!['DECIDED','CLOSED'].includes(stage))out.push('EXTEND_DEADLINE');return out;
@@ -78,14 +88,25 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
      if(!a)return true;
      if((number&&a.employeeNumber===number)||(location&&a.scope&&!a.scope.includes(location)))return false;
      if(key==='hrOwnerId')return a.coordinator&&(!number||(location&&location===a.home));
-     if(id===reporter)return false;
+     if(value.originalReporterNumber&&a.employeeNumber===value.originalReporterNumber)return false;
+     if(id===reporter&&!(key==='reviewerUserId'&&value.originalReporterNumber))return false;
      if(key==='decisionOwnerId')return a.decision&&(!a.localDecision||!number||(location&&location===a.home));
      if(key==='appealOwnerId')return a.appeal;
-     return true;
+     return a.investigator;
    }));
  };
+ const Picker=owners.some(o=>o.assignment)?NamedOwnerSelect:OwnerSearch;
  const assignments=(value,change)=><div className="sd-grid">
-   {ownerFields.map(([key,label])=><OwnerSearch key={key+(value===report?report.employeeNumber:row?.id)} label={label}
+   {Picker===NamedOwnerSelect&&<div>
+     <label><input style={{width:'auto'}} type="checkbox" checked={!!value.onBehalf}
+       onChange={event=>change({...value,onBehalf:event.target.checked,originalReporterNumber:'',originalReportReference:'',reviewerUserId:''})}/> Entered on behalf of another employee</label>
+     {value.onBehalf&&<>
+       <EmployeeSearchSelect label="Original reporter" required options={employeeOptions} value={value.originalReporterNumber||''}
+         onChange={originalReporterNumber=>change({...value,originalReporterNumber,reviewerUserId:''})}/>
+       <label>Original report reference<input required value={value.originalReportReference||''} onChange={event=>change({...value,originalReportReference:event.target.value})}/></label>
+     </>}
+   </div>}
+   {ownerFields.map(([key,label])=><Picker key={key+(value===report?report.employeeNumber:row?.id)} label={label}
      choices={eligible(key,value)} value={value[key]} onSelect={id=>change({...value,[key]:id})} />)}
  </div>;
  const download=async()=>{try{const r=await request(`${base}/cases/${row.id}/evidence-pack`);const url=URL.createObjectURL(new Blob([JSON.stringify(r.data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=row.caseNumber+'_Evidence_Pack.json';a.click();URL.revokeObjectURL(url);}catch(e){setError(e.message);}};
@@ -97,20 +118,23 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
  {view==='report'&&!ess&&<form onSubmit={e=>{e.preventDefault();if(!employeeOptions.some(employee=>employee.employeeNumber===report.employeeNumber)){setError('Search for and select an employee before submitting.');return;}run(async()=>{const r=await request(base+'/cases',{method:'POST',body:report});setReport(blank);setView('track');setSelected(r.data.id);});}}><h3>Report an Issue</h3><div className="sd-grid"><EmployeeSearchSelect required value={report.employeeNumber} options={employeeOptions} disabled={busy} onChange={employeeNumber=>setReport(current=>({...current,employeeNumber,hrOwnerId:"",reviewerUserId:"",decisionOwnerId:"",appealOwnerId:""}))} /><label>Incident date<input type="date" required value={report.incidentDate} onChange={e=>setReport({...report,incidentDate:e.target.value})}/></label><label>Allegation category<input required placeholder="For example: conduct, attendance or performance" value={report.allegation} onChange={e=>setReport({...report,allegation:e.target.value})}/></label></div><label>What happened? Give factual details.<textarea required maxLength="10000" value={report.incidentSummary} onChange={e=>setReport({...report,incidentSummary:e.target.value})}/></label><details open><summary>Assign the people responsible for this case</summary><p>Choose an HR coordinator, a reviewer independent of the reporter, a separate decision authority and an independent appeal reviewer. The employee cannot act as an owner.</p>{assignments(report,setReport)}</details><button disabled={busy}>Submit report</button></form>}
  {['tasks','track'].includes(view)&&<div className="sd-register">{!shown.length&&<p>No {view==='tasks'?'pending tasks':'cases'} to display.</p>}{shown.map(r=><button className="sd-case" key={r.id} onClick={()=>{setSelected(r.id);setAction('');setForm({});}}><strong>{r.caseNumber} · {r.employeeNumber}</strong><span>{labels[r.workflow?.stage]||'Existing case · '+human(r.status)}</span>{!ess&&<span>Owner: {ownerName(r.workflow?.ownerUserId)}</span>}{r.workflow?.dueDate&&<span>Due: {r.workflow.dueDate}</span>}</button>)}</div>}
  {row&&<article className="sd-detail"><h3>{row.caseNumber} · {row.employeeNumber}</h3><ol className="sd-stages">{Object.entries(labels).map(([key,label])=><li key={key} aria-current={w?.stage===key?'step':undefined}>{label}</li>)}</ol>
+ {!ess&&w?.originalReport&&<p>Reported by {w.originalReport.name} · {w.originalReport.employeeNumber} · Reference {w.originalReport.reference} · Entered by {ownerName(w.originalReport.enteredBy)}</p>}
+ {!ess&&w?.externalAuthority&&<p>Decision authority — {w.externalAuthority.name} · {w.externalAuthority.employeeNumber}. {w.recordedBy?<>Recorded by {ownerName(w.recordedBy)} on {w.recordedAt} · Decision date {w.decisionAt} · Reference {w.externalDecisionReference}</>:'HR records the decision made outside CHRiS.'}</p>}
  {!ess&&<><p><strong>Reported issue:</strong> {row.incidentSummary}</p><p>Category: {row.allegation}</p><p>Current owner: {ownerName(w?.ownerUserId)} · Due: {w?.dueDate||'No task deadline'}</p></>}
  {w?.queryText&&<div className="sd-record"><h4>Query</h4><p>{w.queryText}</p>{ess&&w.stage==='EMPLOYEE_RESPONSE'&&!w.acknowledgedAt&&<button disabled={busy} onClick={()=>run(()=>request(`${base}/cases/${row.id}/actions`,{method:'POST',body:{action:'ACKNOWLEDGE',expectedVersion:w.version,notes:'Receipt acknowledged, not an admission.'}}))}>Acknowledge receipt</button>}{w.acknowledgedAt&&<small>Receipt acknowledged: {w.acknowledgedAt}</small>}</div>}
  {w?.responseText&&<div className="sd-record"><h4>Employee response</h4><p>{w.responseText}</p><small>{w.responseAt}</small></div>}
  {!ess&&w?.findings&&<div className="sd-record"><h4>Findings</h4><p>{w.findings}</p><p>{w.hearingRecord||w.hearingNotRequiredReason}</p></div>}
  {w?.decisionText&&<div className="sd-record"><h4>{w.originalOutcome?"Original decision":"Decision"} · {human(w.originalOutcome||w.outcome)}</h4><p>{w.decisionText}</p><p>Appeal deadline: {w.appealDueDate}</p>{w.warningExpiryDate&&<p>Warning review: {w.warningReviewDate} · Expiry: {w.warningExpiryDate}</p>}{w.correctiveAction&&<p>Corrective action: {w.correctiveAction}</p>}</div>}
  {w?.appealText&&<div className="sd-record"><h4>Appeal</h4><p>{w.appealText}</p>{w.appealDecision&&<p><strong>Appeal outcome: {human(w.outcome)}.</strong> {w.appealDecision}</p>}</div>}
- {available.length>0&&<form onSubmit={e=>{e.preventDefault();run(async()=>{await request(`${base}/cases/${row.id}/actions`,{method:'POST',body:{...form,action,expectedVersion:w?.version}});setAction('');setForm({});});}}><h4>Next action</h4><label>Action<select required value={action} onChange={e=>{setAction(e.target.value);setForm({});}}><option value="">Select action</option>{available.map(a=><option key={a} value={a}>{titles[a]}</option>)}</select></label>
+ {available.length>0&&<form onSubmit={e=>{e.preventDefault();run(async()=>{await request(`${base}/cases/${row.id}/actions`,{method:'POST',body:{...form,action,expectedVersion:w?.version}});setAction('');setForm({});});}}><h4>Next action</h4><label>Action<select required value={action} onChange={e=>{setAction(e.target.value);setForm({});}}><option value="">Select action</option>{available.map(a=><option key={a} value={a}>{a==='DECIDE'&&w?.externalAuthority?'Record external decision':titles[a]}</option>)}</select></label>
  {action==='ADOPT'&&assignments(form,setForm)}
+ {action==='DECIDE'&&w?.externalAuthority&&<div className="sd-grid">{field('externalDecisionDate','Date of external decision','date')}{field('externalDecisionReference','Decision document or meeting reference')}</div>}
  {['SCREEN_CLOSE','DECIDE','APPEAL_DECIDE'].includes(action)&&<label>Outcome<select required value={form.outcome||''} onChange={e=>setForm({...form,outcome:e.target.value})}><option value="">Select outcome</option>{(action==='SCREEN_CLOSE'?['NO_CASE_ESTABLISHED','COUNSELLING']:config.outcomes).map(o=><option key={o} value={o}>{human(o)}</option>)}</select></label>}
  {['ISSUE_QUERY','SCREEN_CLOSE','DECIDE','APPEAL_DECIDE'].includes(action)&&<label>{action==='ISSUE_QUERY'?'Query shared with employee':'Decision and reasons shared with employee'}<textarea required maxLength="10000" value={form.publicText||''} onChange={e=>setForm({...form,publicText:e.target.value})}/></label>}
  {action==='SUBMIT_FINDINGS'&&<><label>Hearing / meeting record (if held)<textarea value={form.hearingRecord||''} onChange={e=>setForm({...form,hearingRecord:e.target.value})}/></label><label>Reason a hearing is not required (if no hearing)<textarea required={!form.hearingRecord} value={form.hearingNotRequiredReason||''} onChange={e=>setForm({...form,hearingNotRequiredReason:e.target.value})}/></label></>}
  {['DECIDE','APPEAL_DECIDE'].includes(action)&&<>{['WRITTEN_WARNING','FINAL_WRITTEN_WARNING'].includes(form.outcome)&&<div className="sd-grid">{field('warningReviewDate','Warning review date','date')}{field('warningExpiryDate','Warning expiry date','date')}</div>}{field('policyReference','Approved policy clause','text',form.outcome==='POLICY_ACTION')}<label>Corrective action / follow-up<textarea value={form.correctiveAction||''} onChange={e=>setForm({...form,correctiveAction:e.target.value})}/></label></>}
  {['EXTEND_DEADLINE','EXTEND_APPEAL'].includes(action)&&field('dueDate','New deadline','date')}
- {action&&<><label>{action==='RESPOND'?'Your response / response received by HR':action==='APPEAL'?'Your grounds of appeal':'Reason / record'}<textarea required maxLength="10000" value={form.notes||''} onChange={e=>setForm({...form,notes:e.target.value})}/></label><button disabled={busy}>{busy?'Saving…':titles[action]}</button></>}
+ {action&&<><label>{action==='RESPOND'?'Your response / response received by HR':action==='APPEAL'?'Your grounds of appeal':'Reason / record'}<textarea required maxLength="10000" value={form.notes||''} onChange={e=>setForm({...form,notes:e.target.value})}/></label><button disabled={busy}>{busy?'Saving…':action==='DECIDE'&&w?.externalAuthority?'Record external decision':titles[action]}</button></>}
  </form>}
  {(!ess||w?.stage==='EMPLOYEE_RESPONSE')&&<details><summary>Add supporting evidence</summary><form onSubmit={e=>{e.preventDefault();run(async()=>{let attachment=null;if(evidence.file){if(evidence.file.size>5*1024*1024)throw Error('Maximum file size is 5 MB.');attachment=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve({fileName:evidence.file.name,mimeType:evidence.file.type,dataUrl:r.result});r.onerror=reject;r.readAsDataURL(evidence.file);});}await request(`${base}/cases/${row.id}/evidence`,{method:'POST',body:{title:evidence.title,text:evidence.text,attachment}});setEvidence({title:'',text:'',file:null});});}}><label>Evidence title<input required value={evidence.title} onChange={e=>setEvidence({...evidence,title:e.target.value})}/></label><label>Evidence notes<textarea value={evidence.text} onChange={e=>setEvidence({...evidence,text:e.target.value})}/></label><label>PDF, JPG or PNG · maximum 5 MB<input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>setEvidence({...evidence,file:e.target.files?.[0]||null})}/></label><button disabled={busy}>Add evidence</button></form></details>}
  {!ess&&<><button onClick={download}>Download Evidence Pack</button><details><summary>Case history and notification status</summary>{(row.history||[]).map(e=><div className="sd-record" key={e.id}><strong>{human(e.action)} · {new Date(e.at).toLocaleString('en-NG')}</strong><p>{e.notes}</p></div>)}<p>Notification attempts: {(row.delivery||[]).length}. Provider accepted: {(row.delivery||[]).filter(e=>e.status==='SENT').length}. Pending: {(row.delivery||[]).filter(e=>e.status==='QUEUED'&&e.attempts<5).length}. Failed after retries: {(row.delivery||[]).filter(e=>e.status==='QUEUED'&&e.attempts>=5).length}. Cancelled obsolete notices: {(row.delivery||[]).filter(e=>e.status==='CANCELLED').length}. Provider acceptance does not confirm inbox delivery.</p></details></>}
