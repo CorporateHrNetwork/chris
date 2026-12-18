@@ -9,7 +9,7 @@ function routerFor(ess=false){
  const auth=req=>({...ess?req.essAuth:req.auth,ess});
  const handle=fn=>async(req,res)=>{try{res.json({status:'success',data:await fn(req,auth(req))});}catch(e){res.status(e.statusCode||400).json({status:'error',message:e.message,code:e.code||'DISCIPLINARY_WORKFLOW_ERROR'});}};
  router.get('/cases',handle((req,a)=>s.list(prisma,a)));
- router.get('/cases/:id',handle(async(req,a)=>{const {row,s:state,rights}=await s.get(prisma,a,req.params.id);return ess?s.employeeView(row,state):s.adminView(row,state,rights);}));
+ router.get('/cases/:id',handle(async(req,a)=>{const {row,s:state,rights,employee}=await s.get(prisma,a,req.params.id);return ess?s.employeeView(row,state):s.adminView(row,state,rights,employee);}));
  router.post('/cases/:id/actions',handle((req,a)=>s.action(prisma,a,req.params.id,req.body||{})));
  router.post('/cases/:id/evidence',handle(async(req,a)=>{
   const c=await s.get(prisma,a,req.params.id);if(ess&&c.s?.stage!=='EMPLOYEE_RESPONSE')throw p.fail('Supporting response evidence can be added while your response is pending.');
@@ -32,7 +32,7 @@ function routerFor(ess=false){
    const manager=actor?.employeeId?await prisma.employeeLineManagerAssignment.findFirst({where:{organizationId:a.organizationId,managerEmployeeId:actor.employeeId,effectiveFrom:{lte:new Date()},OR:[{effectiveTo:null},{effectiveTo:{gte:new Date()}}]}}):null;
    const accessible=await s.list(prisma,a);const ids=new Set([a.userId,...accessible.flatMap(r=>[r.workflow?.hrOwnerId,r.workflow?.reviewerUserId,r.workflow?.decisionOwnerId,r.workflow?.appealOwnerId])]);
    const options=p.hr(s.roles(actor))||manager?await s.assignmentRoster(prisma,a.organizationId,all):all;
-   return options.filter(u=>p.hr(s.roles(actor))||manager||ids.has(u.id)).map(u=>({id:u.id,name:[u.employee?.firstName||u.firstName,u.employee?.lastName||u.lastName].filter(Boolean).join(' ')||u.email,roles:u.pending?['External decision']:s.roles(u),assignment:p.hr(s.roles(actor))||manager?s.assignmentProfile(u):null}));
+   return options.filter(u=>p.hr(s.roles(actor))||manager||ids.has(u.id)).map(u=>({id:u.id,name:[u.employee?.firstName||u.firstName,u.employee?.middleName,u.employee?.lastName||u.lastName].filter(Boolean).join(' ')||u.email,roles:u.pending?['External decision']:s.roles(u),assignment:p.hr(s.roles(actor))||manager?s.assignmentProfile(u):null}));
   }));
   router.post('/cases',handle((req,a)=>s.create(prisma,a,req.body||{})));
   router.get('/cases/:id/evidence-pack',handle(async(req,a)=>{await s.get(prisma,a,req.params.id);return buildEmploymentDecisionEvidencePack(prisma,a.organizationId,req.params.id);}));
