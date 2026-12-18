@@ -3,7 +3,7 @@ const p=require('./simpleDisciplinaryPolicy');
 const roles=u=>(u?.userRoles||[]).map(x=>x.role.name);
 const stateOf=row=>(row.processEvents||[]).filter(e=>e.eventType==='SIMPLE_WORKFLOW'&&e.metadata?.workflow===p.VERSION).sort((a,b)=>b.metadata.version-a.metadata.version)[0]?.metadata||null;
 const eventsInclude={processEvents:{where:{eventType:'SIMPLE_WORKFLOW'},orderBy:{createdAt:'desc'}}};
-async function roster(db,org,details=false){return db.user.findMany({where:{organizationId:org,isActive:true},include:{...(details?{organization:{select:{slug:true}},employee:{select:{organizationId:true,employeeNumber:true,locationId:true,status:true,designation:{select:{name:true,isActive:true}}}}}:{}),userRoles:{include:{role:true}},userLocations:true}});}
+async function roster(db,org,details=false){return db.user.findMany({where:{organizationId:org,isActive:true},include:{...(details?{organization:{select:{slug:true}},employee:{select:{organizationId:true,firstName:true,lastName:true,employeeNumber:true,locationId:true,status:true,designation:{select:{name:true,isActive:true}}}}}:{}),userRoles:{include:{role:true}},userLocations:true}});}
 function branch(u,employee,auth){return (!auth.activeLocationId||auth.activeLocationId===employee.locationId)&&(u.locationScope!=='ASSIGNED_LOCATIONS'||u.userLocations?.some(x=>x.locationId===employee.locationId));}
 function hrScope(u,employee,auth){return p.hr(roles(u))&&branch(u,employee,auth)&&(p.head(roles(u))||u.locationScope==='ALL_LOCATIONS'||u.userLocations?.some(l=>l.locationId===employee.locationId));}
 async function context(db,auth,row){
@@ -12,7 +12,7 @@ async function context(db,auth,row){
  const s=stateOf(row),subject=u.employeeId===employee.id;
  const hr=hrScope(u,employee,auth)&&!subject;
  const head=p.head(roles(u))&&branch(u,employee,auth)&&!subject;
- const rights={userId:u.id,employee:subject,head,hr:hr&&(!s||s.hrOwnerId===u.id||head),reporter:row.createdByUserId===u.id,reviewer:s?.reviewerUserId===u.id&&!subject,decider:s?.decisionOwnerId===u.id&&!subject,appeal:s?.appealOwnerId===u.id&&!subject};
+ const rights={userId:u.id,employee:subject,head,hr:hr&&(!s||s.hrOwnerId===u.id||head),reporter:row.createdByUserId===u.id,reviewer:s?.reviewerUserId===u.id&&!subject,decider:s?.decisionOwnerId===u.id&&!subject&&!s.externalAuthority,appeal:s?.appealOwnerId===u.id&&!subject};
  rights.canRead=hr||rights.reporter||rights.reviewer||rights.decider||rights.appeal;
  if(auth.ess)rights.canRead=subject;
  if(!rights.canRead)throw p.fail('This case is outside your authority.',403);
@@ -71,7 +71,7 @@ async function assignments(db,auth,employee,input,reporter){
  if([reporter,reviewer.id,decider.id].includes(appeal.id))throw p.fail('Select an appeal reviewer independent of the report, investigation and original decision.');
  if(!independent&&!p.head(roles(appeal))&&!roles(appeal).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The appeal reviewer must be Head HR or an independent management authority.');
  const employeeUser=all.find(u=>!u.pending&&u.employeeId===employee.id);
- return {hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decider.pending?{pendingManagerId:decider.employeeId,pendingManagerName:[decider.firstName,decider.lastName].join(" ")}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
+ return {hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decision?{externalAuthority:{employeeId:decider.employeeId,employeeNumber:decision.employeeNumber,name:[decider.employee.firstName,decider.employee.lastName].join(' ')}}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
 }
 async function append(tx,auth,row,s,action,notes){
  const e=await tx.disciplinaryProcessEvent.create({data:{organizationId:auth.organizationId,disciplinaryCaseId:row.id,eventType:'SIMPLE_WORKFLOW',occurredAt:new Date(),actorUserId:auth.userId,notes,metadata:{...s,lastAction:action}}});
@@ -97,13 +97,7 @@ async function action(db,auth,id,input){
   const {row,s,rights,employee}=await get(tx,auth,id);
   let next;
   if(!s){if(input.action!=='ADOPT'||!rights.hr||row.status==='CLOSED')throw p.fail('An HR officer must explicitly adopt this open legacy case before using the new workflow.');const owners=await assignments(tx,auth,employee,input,row.createdByUserId);next={workflow:p.VERSION,version:1,stage:'SCREENING',escalationOwnerIds:(await roster(tx,auth.organizationId)).filter(u=>p.head(roles(u))&&u.employeeId!==employee.id).map(u=>u.id),legacySnapshot:{status:row.status,outcome:row.outcome,decidedAt:row.decidedAt,policyReference:row.policyReference,policyVersion:row.policyVersion},...owners,reporterUserId:row.createdByUserId,ownerUserId:owners.hrOwnerId,targets:p.targets(await policy(tx,auth)),dueDate:p.workingDate(p.today(),p.targets(await policy(tx,auth)).screen)};}
-  else {if(Number(input.expectedVersion)!==s.version)throw p.fail('This case changed. Refresh before acting.');if(auth.ess&&!['ACKNOWLEDGE','RESPOND','APPEAL'].includes(input.action))throw p.fail('This action requires the HR workspace.',403);if(s.pendingManagerId&&input.action==='SUBMIT_FINDINGS'){
-    const linked=(await roster(tx,auth.organizationId,true)).find(u=>u.employeeId===s.pendingManagerId);
-    if(!linked)throw p.fail('The selected branch manager needs a linked active CHRiS account before findings can be submitted.');
-    Object.assign(s,await assignments(tx,auth,employee,{...s,decisionOwnerId:linked.id},s.reporterUserId));
-    delete s.pendingManagerId;delete s.pendingManagerName;
-   }
-   next=p.reduce(s,input.action,input,rights,p.today());next.version=s.version+1;}
+  else {if(Number(input.expectedVersion)!==s.version)throw p.fail('This case changed. Refresh before acting.');if(auth.ess&&!['ACKNOWLEDGE','RESPOND','APPEAL'].includes(input.action))throw p.fail('This action requires the HR workspace.',403);next=p.reduce(s,input.action,input,rights,p.today());next.version=s.version+1;}
   if(['DECIDE','APPEAL_DECIDE'].includes(input.action)&&input.outcome==='POLICY_ACTION'&&!String(input.policyReference||'').trim())throw p.fail('Record the approved policy clause for this action.');
   if(input.policyReference)next.policyReference=String(input.policyReference).slice(0,500);
   const status={SCREENING:'OPEN',EMPLOYEE_RESPONSE:'AWAITING_EMPLOYEE_RESPONSE',REVIEW:'FINDINGS_PENDING',DECISION:'DECISION_PENDING',DECIDED:'DECISION_PENDING',APPEAL:'DECISION_PENDING',CLOSED:'CLOSED'}[next.stage];
