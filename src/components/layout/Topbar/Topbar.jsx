@@ -8,8 +8,8 @@ import {
   FaBullhorn,
   FaHeadset,
 } from "react-icons/fa";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import avatar from "../../../assets/images/avatar.png";
 import BranchContextSelector from "../../BranchContextSelector";
@@ -119,6 +119,7 @@ const TOPBAR_ACTIONS = [
 
 function Topbar() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const user = getStoredUser();
   const organization = getStoredOrganization();
   const [searchQuery, setSearchQuery] = useState("");
@@ -127,6 +128,8 @@ function Topbar() {
   const [notificationItems, setNotificationItems] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const topbarRef = useRef(null);
+  const notificationRequest = useRef(0);
+  const zermatt = organization?.slug === "zermatt-liquor-limited";
 
   const searchResults = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
@@ -155,13 +158,19 @@ function Topbar() {
     navigate(path);
   };
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
+    const request = ++notificationRequest.current;
     setNotificationsLoading(true);
-    const [payrollResult, newsResult, leaveResult, disciplinaryResult] = await Promise.allSettled([
+    const [payrollResult, newsResult, leaveResult, disciplinaryResult, separationResult, returnResult, probationResult, notesResult, hireResult] = await Promise.allSettled([
       apiRequest("/api/payroll/approvals"),
       apiRequest("/api/news"),
       apiRequest("/api/leave/overview"),
       apiRequest("/api/disciplinary-workflow/tasks"),
+      apiRequest("/api/exits/separation-letters/pending"),
+      zermatt ? apiRequest("/api/leave/return-reminders") : null,
+      zermatt ? apiRequest("/api/zermatt/probation/notices") : null,
+      apiRequest("/api/chris-automation/payroll-notes"),
+      apiRequest("/api/employees/new-hire-reviews"),
     ]);
     const items = [];
 
@@ -187,9 +196,45 @@ function Topbar() {
       const count = Number(disciplinaryResult.value?.data?.count || 0);
       if (count > 0) items.push({label:"Disciplinary case tasks",description:`${count} assigned case task${count===1?"":"s"} require attention.`,path:"/disciplinary-procedures",icon:<FaBullhorn />,count});
     }
+    const data = (result) => result.status === "fulfilled" ? result.value?.data : null;
+    for (const row of data(separationResult)?.rows || []) {
+      const query = new URLSearchParams({ letter: row.id });
+      if (row.status !== "COMPLETED") query.set("employeeNumber", row.employeeNumber);
+      items.push({ label: "Separation letter pending approval", description: row.employeeName,
+        path: `/employees/exits?${query}`, icon: <FaClipboardCheck />, count: 1 });
+    }
+    const returns = data(returnResult)?.count || 0;
+    if (returns) items.push({ label: "Return to work", description: "Leave returns due for HR confirmation.",
+      path: "/leave/returns", icon: <FaCalendarAlt />, count: returns });
+    for (const notice of data(probationResult) || []) {
+      items.push({ id: notice.id, label: "Probation assessment", description: notice.message,
+        path: "/employees/probation-reviews", icon: <FaClipboardCheck />, count: 1 });
+    }
+    for (const note of data(notesResult)?.notes || []) {
+      if (!note.unread) continue;
+      items.push({ label: "Payroll note", description: `${note.employeeNumber} · ${note.branchName} · ${note.periodCode}`,
+        path: `/payroll/notes?note=${encodeURIComponent(note.id)}`, icon: <FaMoneyCheckAlt />, count: 1 });
+    }
+    const hires = data(hireResult);
+    if (hires?.visible && !hires.audit && hires.rows?.length) {
+      items.push({ label: "New hire confirmation", description: "Branch submissions pending Head HR review.",
+        path: "/#new-hire-review-title", icon: <FaClipboardCheck />, count: hires.rows.length });
+    }
+    if (request !== notificationRequest.current) return;
     setNotificationItems(items);
     setNotificationsLoading(false);
-  };
+  }, [zermatt]);
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 60000);
+    window.addEventListener("chris:leave-return-confirmed", loadNotifications);
+    return () => {
+      notificationRequest.current += 1;
+      window.clearInterval(timer);
+      window.removeEventListener("chris:leave-return-confirmed", loadNotifications);
+    };
+  }, [loadNotifications, pathname]);
 
   const today = new Date().toLocaleDateString("en-NG", {
     weekday: "long",
@@ -469,17 +514,17 @@ function Topbar() {
             {notificationItems.length > 0 && <span aria-label={`${notificationItems.reduce((sum,item)=>sum+(item.count||0),0)} notifications`} style={{position:"absolute",top:-5,right:-5,minWidth:17,height:17,padding:"0 4px",borderRadius:999,background:"#D4AF37",color:"#07110c",fontSize:9,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center",border:"2px solid #06110C"}}>{notificationItems.reduce((sum,item)=>sum+(item.count||0),0)}</span>}
           </button>
           {notificationsOpen && (
-            <div style={{ position:"absolute", top:46, right:0, width:330, background:"#06110C", border:"1px solid rgba(212,175,55,.35)", borderRadius:12, boxShadow:"0 18px 42px rgba(0,0,0,.52)", zIndex:80, overflow:"hidden" }}>
+            <div style={{ position:"absolute", top:46, right:0, width:"min(330px, 85vw)", background:"#06110C", border:"1px solid rgba(212,175,55,.35)", borderRadius:12, boxShadow:"0 18px 42px rgba(0,0,0,.52)", zIndex:80, overflow:"hidden" }}>
               <div style={{ padding:"12px 14px", borderBottom:"1px solid rgba(212,175,55,.18)" }}>
                 <strong style={{ display:"block", color:"#F7D66A", fontSize:13 }}>Notifications & Actions</strong>
-                <span style={{ display:"block", marginTop:4, color:"#8FA79A", fontSize:10, lineHeight:1.4 }}>Quick access to CHRiS items that commonly require attention.</span>
+                <span style={{ display:"block", marginTop:4, color:"#8FA79A", fontSize:10, lineHeight:1.4 }}>Incoming notices and items awaiting action.</span>
               </div>
-              <div style={{ padding:6 }}>
-                {notificationsLoading ? <div style={{padding:12,color:"#9DB8AA",fontSize:12}}>Checking current CHRiS activity…</div> : notificationItems.length ? (
+              <div style={{ padding:6, maxHeight:"min(65vh, 540px)", overflowY:"auto" }}>
+                {notificationsLoading && !notificationItems.length ? <div style={{padding:12,color:"#9DB8AA",fontSize:12}}>Checking current CHRiS activity…</div> : notificationItems.length ? (
                   <>
                     <div style={{padding:"7px 9px 5px",color:"#D4AF37",fontSize:10,fontWeight:900,letterSpacing:.8}}>NEEDS ATTENTION</div>
                     {notificationItems.map((item) => (
-                      <button key={`notice-${item.path}-${item.label}`} type="button" onClick={() => { setNotificationsOpen(false); navigate(item.path); }} style={{ width:"100%", display:"grid", gridTemplateColumns:"28px 1fr auto", gap:9, alignItems:"start", border:0, borderBottom:"1px solid rgba(255,255,255,.05)", background:"rgba(212,175,55,.04)", color:"#DCEBE3", padding:"10px 9px", textAlign:"left", cursor:"pointer" }}>
+                      <button key={`notice-${item.id || item.path}-${item.label}`} type="button" onClick={() => { setNotificationsOpen(false); navigate(item.path); }} style={{ width:"100%", display:"grid", gridTemplateColumns:"28px 1fr auto", gap:9, alignItems:"start", border:0, borderBottom:"1px solid rgba(255,255,255,.05)", background:"rgba(212,175,55,.04)", color:"#DCEBE3", padding:"10px 9px", textAlign:"left", cursor:"pointer" }}>
                         <span style={{ color:"#D4AF37", fontSize:14, paddingTop:2 }}>{item.icon}</span>
                         <span><strong style={{ display:"block", color:"#F7FAF8", fontSize:12 }}>{item.label}</strong><small style={{ display:"block", marginTop:3, color:"#8FA79A", lineHeight:1.35 }}>{item.description}</small></span>
                         <span style={{background:"#D4AF37",color:"#07110c",borderRadius:999,padding:"2px 6px",fontSize:9,fontWeight:900}}>{item.count}</span>

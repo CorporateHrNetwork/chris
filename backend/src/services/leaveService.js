@@ -1060,7 +1060,11 @@ async function returnFromLeave({
     if (zermatt) await lockLeaveReturnPayroll(tx, organizationId);
     await lockRequestEmployee(tx, organizationId, leaveRequestId);
     let request = await loadLifecycleRequest(tx, organizationId, leaveRequestId, locationIds);
-    if (zermatt && request?.status === "APPROVED") {
+    // A late confirmation for an older approved leave must preserve today's employee status.
+    const historical = zermatt && request?.status === "APPROVED" &&
+      startOfUtcDay(request.endDate) < utcDay(lagosToday()) &&
+      !["ACTIVE", "PROBATION"].includes(request.employee.status);
+    if (!historical && zermatt && request?.status === "APPROVED") {
       const commencementDate = startOfUtcDay(request.startDate);
       if (startOfUtcDay(actualReturnDate) < commencementDate) throw new Error("RETURN_BEFORE_COMMENCEMENT");
       await commenceLockedLeave(tx, { organizationId, request, actorUserId, commencementDate });
@@ -1068,23 +1072,25 @@ async function returnFromLeave({
     }
     if (!request) throw new Error("LEAVE_REQUEST_NOT_FOUND");
     if (request.status === "COMPLETED" || request.returnedAt) throw new Error("LEAVE_ALREADY_RETURNED");
-    if (request.status !== "ACTIVE" || !request.commencementDate) throw new Error("LEAVE_NOT_ACTIVE");
+    if (!historical && (request.status !== "ACTIVE" || !request.commencementDate)) throw new Error("LEAVE_NOT_ACTIVE");
+    const commencementDate = historical ? request.startDate : request.commencementDate;
     const lifecycleRules = request.leavePolicy?.lifecycleRules || {};
-    if (startOfUtcDay(actualReturnDate) < startOfUtcDay(request.commencementDate)) throw new Error("RETURN_BEFORE_COMMENCEMENT");
+    if (startOfUtcDay(actualReturnDate) < startOfUtcDay(commencementDate)) throw new Error("RETURN_BEFORE_COMMENCEMENT");
     if (startOfUtcDay(actualReturnDate) < startOfUtcDay(request.endDate) && lifecycleRules.allowEarlyReturn === false) throw new Error("EARLY_RETURN_NOT_ALLOWED");
     if (lifecycleRules.returnDocumentationRequired && !String(returnDocumentationUrl || "").trim()) throw new Error("RETURN_DOCUMENTATION_REQUIRED");
     if (lifecycleRules.fitnessCertificateRequired && !String(fitnessCertificateUrl || "").trim()) throw new Error("FITNESS_CERTIFICATE_REQUIRED");
-    if (!request.employee.employmentEpisodes.length) throw new Error("CURRENT_EMPLOYMENT_EPISODE_NOT_FOUND");
-    if (request.employee.status !== "LEAVE") throw new Error("EMPLOYEE_STATUS_CHANGED_DURING_LEAVE");
-    if (!["ACTIVE", "PROBATION"].includes(request.preLeaveStatus)) {
-      throw new Error("INVALID_PRE_LEAVE_STATUS");
+    if (!historical) {
+      if (!request.employee.employmentEpisodes.length) throw new Error("CURRENT_EMPLOYMENT_EPISODE_NOT_FOUND");
+      if (request.employee.status !== "LEAVE") throw new Error("EMPLOYEE_STATUS_CHANGED_DURING_LEAVE");
+      if (!["ACTIVE", "PROBATION"].includes(request.preLeaveStatus)) throw new Error("INVALID_PRE_LEAVE_STATUS");
     }
 
-    const restoredStatus = request.preLeaveStatus;
+    const restoredStatus = historical ? request.employee.status : request.preLeaveStatus;
     const completion = await tx.leaveRequest.updateMany({
-      where: { id: request.id, organizationId, status: "ACTIVE", returnedAt: null },
+      where: { id: request.id, organizationId, status: historical ? "APPROVED" : "ACTIVE", returnedAt: null },
       data: {
         status: "COMPLETED",
+        ...(historical ? { commencementDate, commencedAt: new Date(), commencedByUserId: actorUserId } : {}),
         returnedAt: new Date(),
         actualReturnDate,
         returnedByUserId: actorUserId,
@@ -1094,10 +1100,12 @@ async function returnFromLeave({
     });
     if (completion.count !== 1) throw new Error("LEAVE_ALREADY_RETURNED");
 
-    await tx.employee.update({
-      where: { id: request.employeeId },
-      data: { status: restoredStatus },
-    });
+    if (!historical) {
+      await tx.employee.update({
+        where: { id: request.employeeId },
+        data: { status: restoredStatus },
+      });
+    }
 
     const updated = await tx.leaveRequest.findUnique({
       where: { id: request.id },
@@ -1110,9 +1118,9 @@ async function returnFromLeave({
         employeeId: request.employeeId,
         eventType: "RETURNED_FROM_LEAVE",
         effectiveDate: actualReturnDate,
-        previousStatus: "LEAVE",
+        previousStatus: request.employee.status,
         newStatus: restoredStatus,
-        reason: "Employee returned from leave",
+        reason: historical ? "Historical leave return confirmed" : "Employee returned from leave",
         notes: "Leave request " + request.id + (notes ? ": " + notes : ""),
         performedByUserId: actorUserId,
       },
