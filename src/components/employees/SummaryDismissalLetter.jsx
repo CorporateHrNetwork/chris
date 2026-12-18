@@ -86,8 +86,9 @@ const printStyles = `
   body { color: #181818; margin: 0; font: 12pt/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
   header { border-bottom: 2px solid #17583b; padding-bottom: 12px; margin-bottom: 18px; }
   header img { width: 115px; max-height: 65px; object-fit: contain; display: block; margin-bottom: 5px; }
-  header strong { color: #17583b; }
-  h2 { font-size: 16pt; margin-top: 20px; break-after: avoid; }
+  header div { color: #17583b; font-weight: 700; }
+  .summary-dismissal-meta, footer { color: #4b5a50; }
+  h2 { color: #17583b; font-size: 16pt; margin-top: 20px; break-after: avoid; }
   p { margin: 12px 0; orphans: 3; widows: 3; }
   .summary-dismissal-findings { white-space: pre-wrap; }
   .summary-dismissal-signature { break-inside: avoid; margin-top: 24px; }
@@ -435,11 +436,10 @@ export default function SummaryDismissalLetter({
           </div>
           <article className="summary-dismissal-paper" ref={printSource}>
             <header>
-              <img src="/zrt-logo-transparent.png" alt="" />
-              <strong>{company}</strong>
+              <img src="/zrt-logo-transparent.png" alt={company} />
               {branchName && <div>{branchName}</div>}
             </header>
-            <p>Private and confidential<br />{formatDate(letter.issueDate)}{letter.reference && <><br />Reference {letter.reference}</>}</p>
+            <p className="summary-dismissal-meta">Private and confidential<br />{formatDate(letter.issueDate)}{letter.reference && <><br />Reference {letter.reference}</>}</p>
             <p><strong>{employeeName}</strong><br />Employee No. {employeeNumber}</p>
             <h2>{letter.heading}</h2>
             <p>Dear {employeeName},</p>
