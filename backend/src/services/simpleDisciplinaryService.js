@@ -3,7 +3,7 @@ const p=require('./simpleDisciplinaryPolicy');
 const roles=u=>(u?.userRoles||[]).map(x=>x.role.name);
 const stateOf=row=>(row.processEvents||[]).filter(e=>e.eventType==='SIMPLE_WORKFLOW'&&e.metadata?.workflow===p.VERSION).sort((a,b)=>b.metadata.version-a.metadata.version)[0]?.metadata||null;
 const eventsInclude={processEvents:{where:{eventType:'SIMPLE_WORKFLOW'},orderBy:{createdAt:'desc'}}};
-async function roster(db,org,details=false){return db.user.findMany({where:{organizationId:org,isActive:true},include:{...(details?{organization:{select:{slug:true}},employee:{select:{organizationId:true,firstName:true,lastName:true,employeeNumber:true,locationId:true,status:true,designation:{select:{name:true,isActive:true}}}}}:{}),userRoles:{include:{role:true}},userLocations:true}});}
+async function roster(db,org,details=false){return db.user.findMany({where:{organizationId:org,isActive:true},include:{...(details?{organization:{select:{slug:true}},employee:{select:{organizationId:true,firstName:true,middleName:true,lastName:true,employeeNumber:true,locationId:true,status:true,designation:{select:{name:true,isActive:true}}}}}:{}),userRoles:{include:{role:true}},userLocations:true}});}
 function branch(u,employee,auth){return (!auth.activeLocationId||auth.activeLocationId===employee.locationId)&&(u.locationScope!=='ASSIGNED_LOCATIONS'||u.userLocations?.some(x=>x.locationId===employee.locationId));}
 function hrScope(u,employee,auth){return p.hr(roles(u))&&branch(u,employee,auth)&&(p.head(roles(u))||u.locationScope==='ALL_LOCATIONS'||u.userLocations?.some(l=>l.locationId===employee.locationId));}
 async function context(db,auth,row){
@@ -19,11 +19,11 @@ async function context(db,auth,row){
  return {u,employee,s,rights};
 }
 function employeeView(row,s){return {id:row.id,caseNumber:row.caseNumber,employeeNumber:row.employeeNumber,workflow:s?{version:s.version,stage:s.stage,queryText:s.queryText||null,dueDate:s.stage==='EMPLOYEE_RESPONSE'?s.dueDate:null,acknowledgedAt:s.acknowledgedAt||null,responseText:s.responseText||null,responseAt:s.responseAt||null,decisionText:s.decisionText||null,decisionAt:s.decisionAt||null,outcome:s.outcome||null,originalOutcome:s.originalOutcome||null,appealDueDate:s.appealDueDate||null,appealText:s.appealText||null,appealDecision:s.appealDecision||null,appealResolved:!!s.appealResolved,warningReviewDate:s.warningReviewDate||null,warningExpiryDate:s.warningExpiryDate||null,correctiveAction:s.correctiveAction||null}:null};}
-function adminView(row,s,rights){const {processEvents,...rest}=row;return {...rest,workflow:s,rights,delivery:(processEvents||[]).filter(e=>e.eventType==='DISCIPLINARY_TASK_NOTICE').map(e=>({status:e.metadata?.status,attempts:e.metadata?.attempts||0,lastError:e.metadata?.lastError||null})),history:(processEvents||[]).filter(e=>e.eventType==='SIMPLE_WORKFLOW').map(e=>({id:e.id,action:e.metadata?.lastAction||"WORKFLOW",stage:e.metadata?.stage,notes:e.notes,at:e.occurredAt}))};}
+function adminView(row,s,rights,employee){const {processEvents,...rest}=row;return {...rest,caseLocationId:employee?.locationId,workflow:s,rights,delivery:(processEvents||[]).filter(e=>e.eventType==='DISCIPLINARY_TASK_NOTICE').map(e=>({status:e.metadata?.status,attempts:e.metadata?.attempts||0,lastError:e.metadata?.lastError||null})),history:(processEvents||[]).filter(e=>e.eventType==='SIMPLE_WORKFLOW').map(e=>({id:e.id,action:e.metadata?.lastAction||"WORKFLOW",stage:e.metadata?.stage,notes:e.notes,at:e.occurredAt}))};}
 async function list(db,auth){
  const where={organizationId:auth.organizationId,...(auth.ess?{employeeId:auth.employeeId}:{})};
  const rows=await db.disciplinaryCase.findMany({where,include:eventsInclude,orderBy:{createdAt:'desc'}});const result=[];
- for(const row of rows){try{const {s,rights,employee}=await context(db,auth,row);if(auth.ess){if(s?.queryText||s?.decisionText)result.push(employeeView(row,s));}else result.push({...adminView(row,s,rights),caseLocationId:employee.locationId});}catch(e){if(e.statusCode!==403)throw e;}}
+ for(const row of rows){try{const {s,rights,employee}=await context(db,auth,row);if(auth.ess){if(s?.queryText||s?.decisionText)result.push(employeeView(row,s));}else result.push(adminView(row,s,rights,employee));}catch(e){if(e.statusCode!==403)throw e;}}
  return result;
 }
 async function get(db,auth,id){const row=await db.disciplinaryCase.findFirst({where:{id,organizationId:auth.organizationId},include:{processEvents:{orderBy:{createdAt:'desc'}}}});if(!row)throw p.fail('Case not found.',404);const c=await context(db,auth,row);return {row,...c};}
@@ -48,7 +48,7 @@ async function assignmentRoster(db,org,all){
  const tenant=all.find(u=>u.organizationId===org)?.organization;
  if(tenant?.slug!=='zermatt-liquor-limited')return all;
  const managers=await db.employee.findMany({where:{organizationId:org,status:'ACTIVE',employeeNumber:{in:['ZLL000005','ZLL000029','ZLL000076']}},
-   select:{id:true,organizationId:true,employeeNumber:true,locationId:true,status:true,firstName:true,lastName:true,designation:{select:{name:true,isActive:true}}}});
+   select:{id:true,organizationId:true,employeeNumber:true,locationId:true,status:true,firstName:true,middleName:true,lastName:true,designation:{select:{name:true,isActive:true}}}});
  const pending=managers.filter(e=>!all.some(u=>u.employeeId===e.id)).map(employee=>({
    id:'pending:'+employee.id,employeeId:employee.id,employee,organizationId:org,organization:tenant,
    firstName:employee.firstName,lastName:employee.lastName,userRoles:[],pending:true,
@@ -72,7 +72,7 @@ async function assignments(db,auth,employee,input,reporter){
  if(hr&&input.originalReporterNumber){
    const actor=byId.get(auth.userId);
    if(!actor||!hrScope(actor,employee,auth))throw p.fail('Only authorised HR can document a report entered on behalf of another person.',403);
-   const source=await db.employee.findFirst({where:{organizationId:auth.organizationId,employeeNumber:input.originalReporterNumber},select:{id:true,locationId:true,employeeNumber:true,firstName:true,lastName:true}});
+   const source=await db.employee.findFirst({where:{organizationId:auth.organizationId,employeeNumber:input.originalReporterNumber},select:{id:true,locationId:true,employeeNumber:true,firstName:true,middleName:true,lastName:true}});
    if(!source||!branch(actor,source,auth)||[employee.id,reviewer.employeeId,decider.employeeId,appeal.employeeId,byId.get(reporter)?.employeeId].includes(source.id))throw p.fail('Select the original reporter, separate from the subject, recorder, investigator, decision authority and appeal reviewer.');
    originalReport={employeeNumber:source.employeeNumber,name:[source.firstName,source.lastName].join(' '),reference:p.required(input.originalReportReference,'Original report reference'),enteredBy:reporter||null,documentedBy:auth.userId};
  }
@@ -80,7 +80,7 @@ async function assignments(db,auth,employee,input,reporter){
  if([reporter,reviewer.id,decider.id].includes(appeal.id))throw p.fail('Select an appeal reviewer independent of the report, investigation and original decision.');
  if(!independent&&!p.head(roles(appeal))&&!roles(appeal).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The appeal reviewer must be Head HR or an independent management authority.');
  const employeeUser=all.find(u=>!u.pending&&u.employeeId===employee.id);
- return {...(originalReport?{originalReport}:{}),hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decision?{externalAuthority:{employeeId:decider.employeeId,employeeNumber:decision.employeeNumber,name:[decider.employee.firstName,decider.employee.lastName].join(' ')}}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
+ return {...(originalReport?{originalReport}:{}),hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decision?{externalAuthority:{employeeId:decider.employeeId,employeeNumber:decision.employeeNumber,name:[decider.employee.firstName,decider.employee.middleName,decider.employee.lastName].filter(Boolean).join(' ')}}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
 }
 async function append(tx,auth,row,s,action,notes){
  const e=await tx.disciplinaryProcessEvent.create({data:{organizationId:auth.organizationId,disciplinaryCaseId:row.id,eventType:'SIMPLE_WORKFLOW',occurredAt:new Date(),actorUserId:auth.userId,notes,metadata:{...s,lastAction:action}}});
