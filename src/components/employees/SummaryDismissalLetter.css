@@ -19,3 +19,4 @@
 .summary-dismissal-paper .summary-dismissal-findings { white-space: pre-wrap; }
 .summary-dismissal-signature strong { display: block; margin-top: 18px; }
 .summary-dismissal-paper footer { margin-top: 18px; border-top: 1px solid #ddd; padding-top: 6px; font-size: 9pt; }
+.summary-dismissal-output-actions { display: flex; flex-wrap: wrap; gap: 8px; }
