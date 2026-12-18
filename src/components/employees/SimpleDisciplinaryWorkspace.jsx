@@ -1,9 +1,42 @@
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useId,useCallback,useEffect,useMemo,useState} from 'react';
 import EmployeeSearchSelect from '../EmployeeSearchSelect';
 import {apiRequest} from '../../services/api';
 import './simple-disciplinary.css';
 const human=v=>String(v||'').replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 const labels={SCREENING:'HR screening',EMPLOYEE_RESPONSE:'Employee response',REVIEW:'Review & findings',DECISION:'Decision approval',DECIDED:'Decision & appeal period',APPEAL:'Independent appeal',CLOSED:'Closed'};
+function ownerChoices(owners) {
+  const labels = owners.map(owner =>
+    [owner.name, owner.employeeNumber, owner.roles.join(', ')].filter(Boolean).join(' · ')
+  );
+  return owners.map((owner, index) => ({
+    id: owner.id,
+    text: labels.indexOf(labels[index]) === labels.lastIndexOf(labels[index])
+      ? labels[index] : labels[index] + ' · ' + owner.id
+  }));
+}
+
+function OwnerSearch({label, choices, value, onSelect}) {
+  const listId = useId();
+  const [query, setQuery] = useState('');
+  const selected = choices.find(choice => choice.id === value);
+  return <div>
+    <label htmlFor={listId + '-input'}>{label}</label>
+    <input id={listId + '-input'} list={listId} required autoComplete="off"
+      placeholder="Search by name or role" value={selected?.text ?? query}
+      onFocus={event => event.target.select()}
+      onChange={event => {
+        const input = event.target;
+        const match = choices.find(choice => choice.text === input.value);
+        input.setCustomValidity(input.value && !match ? 'Select an eligible owner from the list.' : '');
+        setQuery(match ? '' : input.value);
+        onSelect(match?.id ?? '');
+      }} />
+    <datalist id={listId}>{choices.map(choice =>
+      <option key={choice.id} value={choice.text} />
+    )}</datalist>
+  </div>;
+}
+
 const ownerFields=[['hrOwnerId','HR coordinator'],['reviewerUserId','Investigator / reviewer'],['decisionOwnerId','Decision authority'],['appealOwnerId','Independent appeal reviewer']];
 const blank={employeeNumber:'',incidentDate:'',allegation:'',incidentSummary:'',hrOwnerId:'',reviewerUserId:'',decisionOwnerId:'',appealOwnerId:''};
 const titles={RETURN_REPORT:'Return for clarification',RESUBMIT:'Resubmit report',SCREEN_CLOSE:'Close after screening',ISSUE_QUERY:'Issue query',ACKNOWLEDGE:'Acknowledge receipt',RESPOND:'Submit response',RECORD_NO_RESPONSE:'Record no response',SUBMIT_FINDINGS:'Submit findings',DECIDE:'Issue decision',APPEAL:'Submit appeal',APPEAL_DECIDE:'Issue appeal decision',CLOSE:'Close case',EXTEND_DEADLINE:'Extend task deadline',EXTEND_APPEAL:'Extend appeal deadline',ADOPT:'Move into new workflow'};
@@ -35,7 +68,11 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
  const shown=view==='tasks'?mine:rows;
  const ownerName=id=>owners.find(o=>o.id===id)?.name||'Not assigned';
  const field=(key,label,type='text',required=true)=><label>{label}<input type={type} required={required} value={form[key]||''} onChange={e=>setForm({...form,[key]:e.target.value})}/></label>;
- const assignments=(value,change)=><div className="sd-grid">{ownerFields.map(([key,label])=><label key={key}>{label}<select required value={value[key]||''} onChange={e=>change({...value,[key]:e.target.value})}><option value="">Select owner</option>{owners.map(o=><option key={o.id} value={o.id}>{o.name} · {o.roles.join(', ')}</option>)}</select></label>)}</div>;
+ const choices = ownerChoices(owners);
+ const assignments=(value,change)=><div className="sd-grid">
+   {ownerFields.map(([key,label])=><OwnerSearch key={key} label={label}
+     choices={choices} value={value[key]} onSelect={id=>change({...value,[key]:id})} />)}
+ </div>;
  const download=async()=>{try{const r=await request(`${base}/cases/${row.id}/evidence-pack`);const url=URL.createObjectURL(new Blob([JSON.stringify(r.data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=row.caseNumber+'_Evidence_Pack.json';a.click();URL.revokeObjectURL(url);}catch(e){setError(e.message);}};
  return <section className="sd-workspace"><header><p className="sd-eyebrow">CHRiS · EMPLOYEE RELATIONS</p><h2>Disciplinary Procedures</h2><p>One case. A clear next action. A fair opportunity to respond.</p></header>
  <div className="sd-notice">Acknowledgement confirms receipt, not admission. People make decisions. This workspace does not change salary, employment status or payroll.</div>
