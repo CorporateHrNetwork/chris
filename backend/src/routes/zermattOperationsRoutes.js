@@ -6,6 +6,7 @@ const { getEmployeeLeaveProfile } = require("../services/employeeLeaveProfileSer
 const { createManualPayrollInput } = require("../services/attendancePayrollService");
 const { markDraftRunsRecalculationRequired } = require("../services/payrollDraftFreshnessService");
 const { getZermattEmploymentResourceLibrary } = require("../services/zermattEmploymentResourceService");
+const { hasHeadHrRole, isBranchHr } = require("../services/zermattHrFinancialAccessService");
 const {
   previewAnnualCarryover,
   applyAnnualCarryover,
@@ -75,11 +76,50 @@ async function assertEmployeeInActiveBranch(req, employeeNumber) {
   return employee;
 }
 
-router.get("/employment-resources", requireAnyPermission("employees.view", "settings.view", "recruitment.view"), (req, res) => {
+function canReadInternalHandbook(req) {
+  return hasHeadHrRole(req) || isBranchHr(req);
+}
+
+router.get("/employment-resources", requireAnyPermission("employees.view", "settings.view", "recruitment.view"), async (req, res) => {
   if (req.auth?.organization?.slug !== "zermatt-liquor-limited") {
     return res.status(404).json({ status: "error", code: "ZERMATT_RESOURCE_LIBRARY_TENANT_ONLY", message: "This employment resource library is configured for Zermatt Liquor Limited." });
   }
-  return res.json({ status: "success", data: getZermattEmploymentResourceLibrary() });
+  try {
+    const handbook = canReadInternalHandbook(req) ? await prisma.$queryRawUnsafe(
+      'SELECT "fileName" FROM public.zermatt_internal_handbooks WHERE "organizationId" = $1',
+      req.auth.organizationId
+    ) : [];
+    return res.json({
+      status: "success",
+      data: { ...getZermattEmploymentResourceLibrary(), internalHandbook: handbook[0] || null },
+    });
+  } catch (error) {
+    console.error("Load Zermatt employment resources:", error);
+    return res.status(500).json({ status: "error", message: "Unable to load Zermatt employment resources." });
+  }
+});
+
+router.get("/employment-resources/internal-handbook", (req, res, next) => {
+  if (!canReadInternalHandbook(req)) {
+    return res.status(403).json({ status: "error", message: "The internal handbook is restricted to authorized Zermatt HR users." });
+  }
+  return next();
+}, async (req, res) => {
+  try {
+    const [document] = await prisma.$queryRawUnsafe(
+      'SELECT "fileName", content FROM public.zermatt_internal_handbooks WHERE "organizationId" = $1',
+      req.auth.organizationId
+    );
+    if (!document) return res.status(404).json({ status: "error", message: "No internal handbook has been uploaded." });
+    res.set("Cache-Control", "private, no-store");
+    res.set("X-Content-Type-Options", "nosniff");
+    return res.attachment(document.fileName)
+      .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+      .send(Buffer.from(document.content));
+  } catch (error) {
+    console.error("Download internal handbook:", error);
+    return res.status(500).json({ status: "error", message: "Unable to download the internal handbook." });
+  }
 });
 
 router.get("/employee-options", requireAnyPermission("leave.view", "attendance.view", "attendance.manage", "payroll.view"), async (req, res) => {

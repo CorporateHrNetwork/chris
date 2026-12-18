@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { apiRequest } from "../../services/api";
+import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api";
 import ZermattOfferLetterComposer from "./ZermattOfferLetterComposer";
 
 const TABS = [
@@ -15,6 +15,20 @@ const TABS = [
 export default function ZermattEmploymentResources() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const [handbookError, setHandbookError] = useState("");
+  const [handbookDownloading, setHandbookDownloading] = useState(false);
+
+  async function downloadHandbook() {
+    setHandbookError("");
+    setHandbookDownloading(true);
+    try {
+      saveDownloadedBlob(await apiDownload("/api/zermatt/employment-resources/internal-handbook"));
+    } catch (requestError) {
+      setHandbookError(requestError.message || "Unable to download the handbook.");
+    } finally {
+      setHandbookDownloading(false);
+    }
+  }
   const [tab, setTab] = useState("legal");
   const [search, setSearch] = useState("");
   const [sopSearch, setSopSearch] = useState("");
@@ -89,6 +103,16 @@ export default function ZermattEmploymentResources() {
     <div style={tabs}>{TABS.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} style={{ ...tabButton, ...(tab === key ? activeTab : {}) }}>{label}</button>)}</div>
 
     {tab === "legal" && <Grid>{(data.legalResources || []).map((item) => <ResourceCard key={item.id} item={item} />)}</Grid>}
+    {tab === "policy" && data.internalHandbook && (
+      <section style={panel}>
+        <h2 style={h2}>Internal HR Handbook</h2>
+        <p style={muted}>Restricted to authorised HR users.</p>
+        <button type="button" disabled={handbookDownloading} onClick={downloadHandbook}>
+          {handbookDownloading ? "Downloading…" : "Download " + data.internalHandbook.fileName}
+        </button>
+        {handbookError && <p role="alert">{handbookError}</p>}
+      </section>
+    )}
     {tab === "policy" && <Document title={data.employmentPolicy?.title} subtitle={`Version: ${data.employmentPolicy?.version}`}>{(data.employmentPolicy?.sections || []).map(([heading, text]) => <Section key={heading} heading={heading} text={text} />)}</Document>}
     {tab === "offer" && <>
       <ZermattOfferLetterComposer />
