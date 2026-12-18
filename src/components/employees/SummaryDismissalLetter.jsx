@@ -81,46 +81,6 @@ function formatDate(value) {
   }).format(date);
 }
 
-const printStyles = `
-  @page { size: A4 portrait; margin: 20mm; }
-  body { color: #181818; margin: 0; font: 12pt/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
-  header { border-bottom: 2px solid #17583b; padding-bottom: 12px; margin-bottom: 18px; }
-  header img { width: 115px; max-height: 65px; object-fit: contain; display: block; margin-bottom: 5px; }
-  header div { color: #17583b; font-weight: 700; }
-  .summary-dismissal-meta, footer { color: #4b5a50; }
-  h2 { color: #17583b; font-size: 16pt; margin-top: 20px; break-after: avoid; }
-  p { margin: 12px 0; orphans: 3; widows: 3; }
-  .summary-dismissal-findings { white-space: pre-wrap; }
-  .summary-dismissal-signature { break-inside: avoid; margin-top: 24px; }
-  .summary-dismissal-signature strong { display: block; margin-top: 20px; }
-  footer { margin-top: 18px; border-top: 1px solid #ddd; padding-top: 6px; font-size: 9pt; }
-`;
-
-async function printLetter(source, title) {
-  const frame = document.createElement("iframe");
-  frame.title = title + " print preview";
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0";
-  document.body.appendChild(frame);
-  try {
-    const doc = frame.contentDocument;
-    const win = frame.contentWindow;
-    if (!doc || !win) throw new Error("Print preview could not be opened.");
-    doc.title = title;
-    const style = doc.createElement("style");
-    style.textContent = printStyles;
-    doc.head.appendChild(style);
-    doc.body.appendChild(doc.importNode(source, true));
-    await Promise.all(Array.from(doc.images, image => image.decode().catch(() => {})));
-    win.addEventListener("afterprint", () => frame.remove(), { once: true });
-    win.focus();
-    win.print();
-  } catch (error) {
-    frame.remove();
-    throw error;
-  }
-}
-
 export default function SummaryDismissalLetter({
   employeeName, employeeNumber, branchName, effectiveDate, onClose, exitId, exitType, recordedCause, terminationReasonClass,
 }) {
@@ -260,21 +220,53 @@ export default function SummaryDismissalLetter({
     }
   }
 
-  async function print() {
+  async function outputPdf(mode) {
     if (!printSource.current || printing) return;
     setError("");
     setPrinting(true);
+    const source = printSource.current;
+    let preview = null;
+    // Open synchronously from the click so browsers do not block the PDF viewer
+    // after the approval recheck and PDF generation. No confidential data is sent
+    // to the new tab unless the existing approval is confirmed.
+    if (mode === "print") {
+      try {
+        preview = window.open("about:blank", "_blank");
+        if (preview) preview.opener = null;
+      } catch {
+        preview = null;
+      }
+    }
     try {
       const result = await apiRequest(endpoint);
       if (result.data?.status !== "APPROVED" || result.data.revision !== workflow?.revision) {
+        preview?.close();
         setWorkflow(result.data);
         setLetter(null);
-        setError("Only the current approved letter can be printed for issuance.");
+        setError("Only the current approved letter can be printed or downloaded for issuance.");
         return;
       }
-      await printLetter(printSource.current, letter.heading);
-    } catch {
-      setError("Unable to open print preview. Try Print / Save PDF again.");
+      const { buildSeparationLetterPdf, downloadSeparationLetterPdf } = await import("../../utils/separationLetterPdf.js");
+      const blob = await buildSeparationLetterPdf(source, letter.heading);
+      if (preview && !preview.closed) {
+        const url = URL.createObjectURL(blob);
+        try {
+          preview.location.replace(url);
+          // Keep the PDF available until the browser viewer has loaded it.
+          window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+        } catch {
+          URL.revokeObjectURL(url);
+          preview.close();
+          downloadSeparationLetterPdf(blob, employeeNumber);
+          setError("The PDF viewer could not be opened. The letter was downloaded instead; open the PDF and print it.");
+        }
+      } else {
+        downloadSeparationLetterPdf(blob, employeeNumber);
+        if (mode === "print") setError("The PDF viewer was blocked. The letter was downloaded instead; open the PDF and print it.");
+      }
+    } catch (requestError) {
+      preview?.close();
+      setError(requestError?.message || "Unable to prepare the approved letter PDF. Refresh and try again.");
     } finally {
       setPrinting(false);
     }
@@ -431,7 +423,10 @@ export default function SummaryDismissalLetter({
               <button type="button" disabled={saving} onClick={() => submit("approve")}>Approve submitted letter for issuance</button>
             )}
             {workflow?.status === "APPROVED" && (
-              <button type="button" onClick={print} disabled={printing}>Print / Save PDF</button>
+              <div className="summary-dismissal-output-actions">
+                <button type="button" onClick={() => outputPdf("print")} disabled={printing}>Open printable PDF</button>
+                <button type="button" onClick={() => outputPdf("download")} disabled={printing}>Download PDF</button>
+              </div>
             )}
           </div>
           <article className="summary-dismissal-paper" ref={printSource}>

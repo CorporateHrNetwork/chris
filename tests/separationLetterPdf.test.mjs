@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { buildSeparationLetterPdf, wrapLetterText } from "../src/utils/separationLetterPdf.js";
+
+function text(value) {
+  return { nodeType: 3, textContent: value };
+}
+function element(tagName, children = [], className = "") {
+  const node = { nodeType: 1, tagName, nodeName: tagName, childNodes: children,
+    classList: { contains: name => name === className } };
+  children.forEach(child => { child.parentNode = node; });
+  return node;
+}
+
+function fixture({ long = false, missingLogo = false } = {}) {
+  const logo = missingLogo ? null : { naturalWidth: 160, naturalHeight: 80, decode: async () => {} };
+  const header = element("HEADER", [element("DIV", [text("TEST BRANCH")])]);
+  const source = {
+    children: [
+      header,
+      element("P", [text("Private and confidential"), element("BR"), text("18 December 2026")], "summary-dismissal-meta"),
+      element("P", [element("STRONG", [text("Test Employee")]), element("BR"), text("Employee No. TEST001")]),
+      element("H2", [text("Termination With Cause")]),
+      element("P", [text("Approved decision text.")]),
+      element("P", [text(long ? "test ".repeat(4200) : "Approved findings.")]),
+      element("DIV", [text("For Test Company"), element("STRONG", [text("Authorized Signatory")]), text("Head HR")], "summary-dismissal-signature"),
+      element("FOOTER", [text("Powered by CHRiS")]),
+    ],
+    querySelector: selector => selector === "header img" ? logo : header,
+  };
+  const drawn = [];
+  const context = {
+    scale() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    drawImage() {}, measureText: value => ({ width: value.length * 8 }),
+    fillText: (value, x, y) => drawn.push({ value, x, y }),
+  };
+  const documentRef = { createElement: () => ({ getContext: () => context, toDataURL: () => "data:image/png;base64,test" }) };
+  let pages = 1, images = 0;
+  const pdf = {
+    setProperties() {},
+    addPage: () => { pages++; },
+    addImage: () => { images++; },
+    output: () => new Blob(["%PDF-test"], { type: "application/pdf" }),
+  };
+  return { source, documentRef, createPdf: async () => pdf, drawn, pages: () => pages, images: () => images };
+}
+
+test("letter wraps long references without losing characters or clipping", () => {
+  const result = wrapLetterText("ABCD123456789\nSecond line", value => value.length, 6);
+  assert.deepEqual(result, ["ABCD12", "345678", "9", "Second", "line"]);
+});
+
+test("the PDF renderer preserves approved letter contents and uses only the letter article", async () => {
+  const f = fixture();
+  const result = await buildSeparationLetterPdf(f.source, "Test letter", f);
+  assert.equal(result.type, "application/pdf");
+  const contents = f.drawn.map(item => item.value).join("\n");
+  for (const value of ["TEST BRANCH", "Test Employee", "TEST001", "Termination With Cause", "Approved decision text.", "Approved findings.", "Authorized Signatory", "Head HR", "Powered by CHRiS"]) {
+    assert.ok(contents.includes(value), value);
+  }
+  assert.equal(f.images(), 1);
+});
+
+test("long approved letters paginate instead of clipping or losing findings", async () => {
+  const f = fixture({ long: true });
+  await buildSeparationLetterPdf(f.source, "Long test letter", f);
+  assert.ok(f.pages() > 1);
+  assert.equal(f.images(), f.pages());
+  assert.equal(f.drawn.map(item => item.value).join(" ").match(/\btest\b/g).length, 4200);
+  assert.ok(f.drawn.every(item => item.y < 1123));
+});
+
+test("a missing letterhead fails safely rather than issuing an incomplete PDF", async () => {
+  const f = fixture({ missingLogo: true });
+  await assert.rejects(buildSeparationLetterPdf(f.source, "Test letter", f), /letterhead/i);
+  assert.equal(f.images(), 0);
+});
+
+test("both output actions are approval-gated and do not rely on iframe printing", () => {
+  const component = readFileSync(new URL("../src/components/employees/SummaryDismissalLetter.jsx", import.meta.url), "utf8");
+  const handler = component.slice(component.indexOf("async function outputPdf(mode)"), component.indexOf("  return (", component.indexOf("async function outputPdf(mode)")));
+  assert.ok(handler.includes('result.data?.status !== "APPROVED"'));
+  assert.ok(handler.includes("result.data.revision !== workflow?.revision"));
+  assert.ok(handler.indexOf("await apiRequest(endpoint)") < handler.indexOf("await buildSeparationLetterPdf"));
+  assert.ok(component.includes('outputPdf("print")'));
+  assert.ok(component.includes('outputPdf("download")'));
+  assert.ok(!component.includes('createElement("iframe")'));
+});
