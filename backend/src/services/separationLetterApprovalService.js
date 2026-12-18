@@ -30,7 +30,12 @@ async function readExit(db, req, id, lock = false) {
   }
   const exit = await db.employeeExitProcess.findFirst({
     where: { organizationId, id, status: { in: validStatuses }, exitType: { in: exitTypes } },
-    select: { id: true, status: true, exitType: true, terminationReasonClass: true, lastWorkingDay: true, employee: { select: { employeeNumber: true } } },
+    select: {
+      id: true, status: true, exitType: true, terminationReasonClass: true, lastWorkingDay: true,
+      employeeId: true, terminationAuthorityUserId: true,
+      disciplinaryCase: { select: { id: true, caseNumber: true, policyReference: true, status: true, outcome: true, decidedAt: true } },
+      employee: { select: { employeeNumber: true } },
+    },
   });
   if (!exit) fail("Eligible separation record not found.", 404);
   if (role(req) !== "HEAD_HR") {
@@ -62,9 +67,9 @@ function snapshot(exit, event, userRole) {
 function normalizeLetter(input) {
   const limits = {
     heading: 200, issueDate: 10, reference: 100, cause: 2500, policyReference: 200,
-    offerReference: 200, decision: 2500, terms: 2500, closing: 2500, signatory: 100, title: 100,
+    offerReference: 200, relatedOfferReference: 100, decision: 2500, terms: 2500, closing: 2500, signatory: 100, title: 100,
   };
-  const optional = new Set(["reference", "terms", "closing"]);
+  const optional = new Set(["reference", "relatedOfferReference", "terms", "closing"]);
   const letter = Object.fromEntries(Object.entries(limits).map(([key, limit]) => {
     const value = typeof input?.[key] === "string" ? input[key].trim() : "";
     if (value.length > limit || (!value && !optional.has(key))) fail("Complete the required letter fields using the permitted lengths.", 400);
@@ -136,6 +141,59 @@ async function getSeparationLetterEvidence(db, req, id, revision) {
   return evidence;
 }
 
+async function getLetterPrefill(db, req, exit) {
+  const organizationId = req.auth.organizationId;
+  const disciplinaryCase = exit.disciplinaryCase;
+  const recordedDecision = disciplinaryCase?.status === "CLOSED" && disciplinaryCase.decidedAt &&
+    ["POLICY_ACTION", "REFER_EMPLOYMENT_ACTION", "TERMINATION", "SUMMARY_DISMISSAL", "DISMISSAL"].includes(disciplinaryCase.outcome);
+  const [offers, users, decision] = await Promise.all([
+    db.$queryRawUnsafe(
+      `SELECT reference, "letterDate" FROM zermatt_offer_references
+        WHERE "organizationId" = $1 AND "employeeId" = $2 AND "letterDate" <= $3::date
+        ORDER BY "letterDate" DESC, "createdAt" DESC LIMIT 1`,
+      organizationId, exit.employeeId, new Date(exit.lastWorkingDay).toISOString().slice(0, 10)
+    ),
+    db.user.findMany({
+      where: { organizationId, isActive: true, accessSuspendedAt: null },
+      select: {
+        id: true, firstName: true, lastName: true,
+        employee: { select: { designation: { select: { name: true } } } },
+        userRoles: { select: { role: { select: { name: true } } } },
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    }),
+    recordedDecision ? db.disciplinaryEvidenceVersion.findFirst({
+      where: {
+        organizationId, disciplinaryCaseId: disciplinaryCase.id, category: "DECISION_LETTER", finalizedAt: { not: null },
+      },
+      orderBy: [{ finalizedAt: "desc" }, { createdAt: "desc" }],
+      select: { content: true },
+    }) : null,
+  ]);
+
+  const signatories = users.flatMap(user => {
+    const roles = user.userRoles.map(record => record.role.name);
+    const headHr = hasHeadHrRole({ auth: { ...req.auth, roles } });
+    const recordedAuthority = user.id === exit.terminationAuthorityUserId;
+    if (!headHr && !recordedAuthority) return [];
+    const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
+    if (!name) return [];
+    const title = user.employee?.designation?.name || (headHr ? "Head of Human Resources" : "");
+    return [{ id: user.id, name, title, headHr }];
+  });
+  const heads = signatories.filter(user => user.headHr);
+  const defaultSignatory = heads.find(user => user.id === req.auth.userId) || (heads.length === 1 ? heads[0] : null);
+  return {
+    caseReference: disciplinaryCase?.caseNumber || "",
+    caseStatus: disciplinaryCase?.status || null,
+    policyReference: recordedDecision ? disciplinaryCase.policyReference || "" : "",
+    approvedFindings: typeof decision?.content?.text === "string" ? decision.content.text.trim().slice(0, 2500) : "",
+    offerReference: offers[0]?.reference || "",
+    defaultSignatory,
+    signatories,
+  };
+}
+
 async function getSeparationLetter(db, req, id) {
   const userRole = role(req);
   if (!userRole) fail("Only authorized HR officers can access separation letters.", 403);
@@ -144,7 +202,8 @@ async function getSeparationLetter(db, req, id) {
   const current = snapshot(exit, event, userRole);
   const evidence = await readEvidence(db, req.auth.organizationId, id, event?.newValue?.evidenceId);
   if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !evidence) current.status = "OUTDATED";
-  return { ...current, evidence };
+  const prefill = ["DRAFT", "OUTDATED"].includes(current.status) ? await getLetterPrefill(db, req, exit) : null;
+  return { ...current, evidence, prefill };
 }
 
 async function changeSeparationLetter(db, req, id, input, approveExisting = false, file = null) {
