@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./SummaryDismissalLetter.css";
+import SearchableRegistrySelect from "../common/SearchableRegistrySelect";
 import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api";
 
 const company = "Zermatt Liquor Limited";
@@ -124,7 +125,7 @@ export default function SummaryDismissalLetter({
 }) {
   const [reason, setReason] = useState(recordedCause || "");
   const [causeType, setCauseType] = useState(exitType === "JOB_ABANDONMENT" ? "JOB_ABANDONMENT"
-    : terminationReasonClass === "PERFORMANCE" ? "PERFORMANCE" : "");
+    : terminationReasonClass === "PERFORMANCE" ? "PERFORMANCE" : terminationReasonClass === "MISCONDUCT" ? "MISCONDUCT" : "");
   const [summaryDismissal, setSummaryDismissal] = useState(false);
   const misconductExit = terminationReasonClass === "MISCONDUCT";
   const causeOptions = exitType === "JOB_ABANDONMENT" ? ["JOB_ABANDONMENT"]
@@ -139,6 +140,9 @@ export default function SummaryDismissalLetter({
   const [draftEvidence, setDraftEvidence] = useState(null);
   const [needsEvidence, setNeedsEvidence] = useState(false);
   const [workflow, setWorkflow] = useState(null);
+  const [signatorySearch, setSignatorySearch] = useState("");
+  const [signatoryName, setSignatoryName] = useState("");
+  const [signatoryTitle, setSignatoryTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [printing, setPrinting] = useState(false);
@@ -146,11 +150,23 @@ export default function SummaryDismissalLetter({
   const endpoint = `/api/exits/${encodeURIComponent(exitId)}/separation-letter`;
   const letter = ["APPROVED", "PENDING"].includes(workflow?.status) ? workflow.letter : reviewedLetter;
   const editable = ["DRAFT", "OUTDATED"].includes(workflow?.status);
+  const prefill = workflow?.prefill;
+  const issueDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos", dateStyle: "short" }).format(new Date());
+  const signatoryOptions = (prefill?.signatories || []).map(person => ({
+    value: person.id, label: [person.name, person.title].filter(Boolean).join(" · "), person,
+  }));
 
   useEffect(() => {
     let active = true;
     apiRequest(endpoint).then(result => {
-      if (active) setWorkflow(result.data);
+      if (!active) return;
+      setWorkflow(result.data);
+      const defaults = result.data?.prefill;
+      if (defaults?.approvedFindings) setReason(defaults.approvedFindings);
+      if (defaults?.defaultSignatory) {
+        setSignatoryName(defaults.defaultSignatory.name);
+        setSignatoryTitle(defaults.defaultSignatory.title);
+      }
     }).catch(requestError => {
       if (active) setError(requestError.message || "Unable to load the separation letter.");
     });
@@ -181,7 +197,7 @@ export default function SummaryDismissalLetter({
     if (!draft) return;
     const form = new FormData(event.currentTarget);
     const fields = Object.fromEntries(
-      ["issueDate", "reference", "cause", "policyReference", "offerReference", "decision", "terms", "closing", "signatory", "title", "heading"]
+      ["issueDate", "reference", "cause", "policyReference", "offerReference", "relatedOfferReference", "decision", "terms", "closing", "signatory", "title", "heading"]
         .map(key => [key, String(form.get(key) || "").trim()])
     );
     const summary = draft.type === "SUMMARY_DISMISSAL" || /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(fields.heading + " " + fields.decision);
@@ -308,6 +324,7 @@ export default function SummaryDismissalLetter({
       </form>}
       {editable && draft && <>
         <h3>Review generated letter</h3>
+        {prefill?.caseStatus && !prefill.approvedFindings && <p>CHRiS has no approved findings text to copy from the linked case. Use the confirmed findings before approval.</p>}
         <p>CHRiS selected <strong>{draft.title}</strong>. Confirm the prefilled references against the employee’s signed offer and applicable handbook before approval.</p>
         <form onSubmit={generate} onChange={event => {
           const fields = event.currentTarget.elements;
@@ -317,17 +334,20 @@ export default function SummaryDismissalLetter({
           setError("");
         }}>
           <div className="summary-dismissal-fields">
-            <label>Issue date<input name="issueDate" type="date" required /></label>
-            <label>Letter or case reference<input name="reference" maxLength={100} /></label>
+            <label>Issue date<input name="issueDate" type="date" defaultValue={issueDay} required /></label>
+            <label>Letter or case reference<input name="reference" defaultValue={prefill?.caseReference || ""} maxLength={100} /></label>
             <label>Letter heading
               <input name="heading" defaultValue={draft.title} maxLength={200} required />
             </label>
             <label>HR policy clause reference
-              <input name="policyReference" defaultValue={draft.policy} maxLength={200} required />
+              <input name="policyReference" defaultValue={prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy} maxLength={200} required />
             </label>
             <label>Signed offer letter clause reference
               <input name="offerReference" defaultValue={draft.offer || ""} maxLength={200} required />
             </label>
+            {prefill?.offerReference && <label>CHRiS offer reference
+              <input name="relatedOfferReference" defaultValue={prefill.offerReference} maxLength={100} />
+            </label>}
             <label className="summary-dismissal-wide">Cause and established findings
               <textarea name="cause" defaultValue={draft.cause} rows={5} maxLength={2500} required />
             </label>
@@ -352,8 +372,28 @@ export default function SummaryDismissalLetter({
             <label className="summary-dismissal-wide">Handover and appeal wording
               <textarea name="closing" defaultValue={draft.closing || handover} rows={4} maxLength={2500} />
             </label>
-            <label>Authorized signatory<input name="signatory" maxLength={100} required /></label>
-            <label>Signatory title<input name="title" maxLength={100} required /></label>
+            <label className="summary-dismissal-wide">Find an authorized signatory
+              <SearchableRegistrySelect
+                value={signatorySearch}
+                options={signatoryOptions}
+                ariaLabel="Search authorized signatory by name or title"
+                placeholder="Search by name or title"
+                onChange={(query, option) => {
+                  setSignatorySearch(query);
+                  if (option) {
+                    setSignatoryName(option.person.name);
+                    setSignatoryTitle(option.person.title);
+                    setLetter(null);
+                  }
+                }}
+              />
+            </label>
+            <label>Authorized signatory
+              <input name="signatory" value={signatoryName} onChange={event => setSignatoryName(event.target.value)} maxLength={100} required />
+            </label>
+            <label>Signatory title
+              <input name="title" value={signatoryTitle} onChange={event => setSignatoryTitle(event.target.value)} maxLength={100} required />
+            </label>
           </div>
           <label className="summary-dismissal-confirmation">
             <input type="checkbox" name="confirmed" required />
@@ -406,7 +446,9 @@ export default function SummaryDismissalLetter({
             <p className="summary-dismissal-findings">{letter.decision}</p>
             <p><strong>Effective date</strong> {effective}</p>
             <p className="summary-dismissal-findings">{letter.cause}</p>
-            <p><strong>HR policy</strong> {letter.policyReference}<br /><strong>Offer letter</strong> {letter.offerReference}</p>
+            <p><strong>HR policy</strong> {letter.policyReference}<br /><strong>Offer letter</strong> {letter.offerReference}
+              {letter.relatedOfferReference && <><br /><strong>CHRiS offer reference</strong> {letter.relatedOfferReference}</>}
+            </p>
             {letter.terms && <p className="summary-dismissal-findings">{letter.terms}</p>}
             <p className="summary-dismissal-findings">{letter.closing ?? handover}</p>
             <div className="summary-dismissal-signature">
