@@ -23,15 +23,15 @@ function routerFor(ess=false){
    const dateScope={effectiveFrom:{lte:new Date()},OR:[{effectiveTo:null},{effectiveTo:{gte:new Date()}}]};
    const actor=await prisma.user.findFirst({where:{id:a.userId,organizationId:a.organizationId,isActive:true},include:{userLocations:true}});
    const scope=p.hr(a.roles)&&!p.head(a.roles)?{locationId:{in:(actor?.userLocations||[]).map(l=>l.locationId).filter(id=>!a.activeLocationId||id===a.activeLocationId)}}:p.hr(a.roles)?{...(a.activeLocationId?{locationId:a.activeLocationId}:a.locationScope==='ASSIGNED_LOCATIONS'?{locationId:{in:(a.availableLocations||[]).map(l=>l.id)}}:{})}:{lineManagerAssignments:{some:{managerEmployeeId:a.employeeId||'NO_MANAGER',...dateScope}}};
-   return prisma.employee.findMany({where:{organizationId:a.organizationId,...scope},select:{employeeNumber:true,firstName:true,middleName:true,lastName:true},orderBy:{firstName:'asc'}});
+   return prisma.employee.findMany({where:{organizationId:a.organizationId,...scope},select:{locationId:true,employeeNumber:true,firstName:true,middleName:true,lastName:true},orderBy:{firstName:'asc'}});
   }));
   router.get('/configuration',handle(async(req,a)=>({targets:await s.policy(prisma,a),outcomes:p.OUTCOMES,canConfigure:p.head(a.roles),userId:a.userId})));
   router.put('/configuration',handle((req,a)=>s.configure(prisma,a,req.body?.targets)));
   router.get('/owners',handle(async(req,a)=>{
-   const all=await s.roster(prisma,a.organizationId);const actor=all.find(u=>u.id===a.userId);
+   const all=await s.roster(prisma,a.organizationId,true);const actor=all.find(u=>u.id===a.userId);
    const manager=actor?.employeeId?await prisma.employeeLineManagerAssignment.findFirst({where:{organizationId:a.organizationId,managerEmployeeId:actor.employeeId,effectiveFrom:{lte:new Date()},OR:[{effectiveTo:null},{effectiveTo:{gte:new Date()}}]}}):null;
    const accessible=await s.list(prisma,a);const ids=new Set([a.userId,...accessible.flatMap(r=>[r.workflow?.hrOwnerId,r.workflow?.reviewerUserId,r.workflow?.decisionOwnerId,r.workflow?.appealOwnerId])]);
-   return all.filter(u=>p.hr(s.roles(actor))||manager||ids.has(u.id)).map(u=>({id:u.id,name:[u.firstName,u.lastName].filter(Boolean).join(' ')||u.email,roles:s.roles(u)}));
+   return all.filter(u=>p.hr(s.roles(actor))||manager||ids.has(u.id)).map(u=>({id:u.id,name:[u.firstName,u.lastName].filter(Boolean).join(' ')||u.email,roles:s.roles(u),assignment:p.hr(s.roles(actor))||manager?s.assignmentProfile(u):null}));
   }));
   router.post('/cases',handle((req,a)=>s.create(prisma,a,req.body||{})));
   router.get('/cases/:id/evidence-pack',handle(async(req,a)=>{await s.get(prisma,a,req.params.id);return buildEmploymentDecisionEvidencePack(prisma,a.organizationId,req.params.id);}));
