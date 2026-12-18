@@ -104,3 +104,19 @@ test('unlinked managers are nominations only and linked accounts take priority',
  assert.equal((await service.assignmentRoster(db,'tenant',[actor,{employeeId:'m'}])).length,2);
  assert.equal((await service.assignmentRoster(db,'other',[actor])).length,1);
 });
+
+test('external decisions require HR, a date and evidence reference with separate attribution',()=>{
+ const start={...state(),stage:'REVIEW',externalAuthority:{employeeId:'manager'},decisionOwnerId:null};
+ const day='2026-12-18';
+ const pending=p.reduce(start,'SUBMIT_FINDINGS',{notes:'Report',hearingRecord:'Minutes'},{reviewer:true},day);
+ assert.equal(pending.ownerUserId,start.hrOwnerId);
+ const record={notes:'Minutes on file',publicText:'Outcome',outcome:'NO_CASE_ESTABLISHED',externalDecisionDate:'2026-12-17',externalDecisionReference:'MIN-24'};
+ const hr={hr:true,userId:'hr'};
+ assert.throws(()=>p.reduce(pending,'DECIDE',record,{decider:true},day));
+ assert.throws(()=>p.reduce(pending,'DECIDE',{...record,externalDecisionReference:''},hr,day));
+ assert.throws(()=>p.reduce(pending,'DECIDE',{...record,externalDecisionDate:'2026-12-19'},hr,day));
+ const done=p.reduce(pending,'DECIDE',record,hr,day);
+ assert.equal(done.recordedBy,'hr');assert.equal(done.externalAuthority.employeeId,'manager');
+ assert.equal(done.decisionAt,'2026-12-17');assert.equal(done.recordedAt,day);
+ assert.equal(done.decisionBy,null);
+});
