@@ -183,7 +183,9 @@ clear the branch header for the consolidated organization view.
 router.get(
   "/",
   requirePermission("employees.view"),
-  async (req, res) => {
+  async (req, res, next) => {
+    // Archive requests are handled by the status-scoped employee route.
+    if (req.query.archive !== undefined) return next();
     try {
       const employees = await prisma.employee.findMany({
         where: {

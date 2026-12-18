@@ -369,11 +369,17 @@ router.get(
         : organization?.slug === "zermatt-liquor-limited" ? ["ACTIVE", "PROBATION", "LEAVE", "SUSPENDED"]
         : null;
 
+      const { activeLocationId, locationScope, availableLocations = [] } = req.auth;
+      const locationFilter = activeLocationId ? { locationId: activeLocationId }
+        : archive && locationScope !== "ALL_LOCATIONS"
+          ? { locationId: { in: availableLocations.map(location => location.id) } }
+          : {};
+
       const employees =
         await prisma.employee.findMany({
           where: {
             organizationId,
-            ...(req.auth.activeLocationId && { locationId: req.auth.activeLocationId }),
+            ...locationFilter,
             ...(statuses && { status: { in: statuses } }),
           },
 
