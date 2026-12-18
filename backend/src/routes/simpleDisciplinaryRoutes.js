@@ -32,7 +32,7 @@ function routerFor(ess=false){
    const manager=actor?.employeeId?await prisma.employeeLineManagerAssignment.findFirst({where:{organizationId:a.organizationId,managerEmployeeId:actor.employeeId,effectiveFrom:{lte:new Date()},OR:[{effectiveTo:null},{effectiveTo:{gte:new Date()}}]}}):null;
    const accessible=await s.list(prisma,a);const ids=new Set([a.userId,...accessible.flatMap(r=>[r.workflow?.hrOwnerId,r.workflow?.reviewerUserId,r.workflow?.decisionOwnerId,r.workflow?.appealOwnerId])]);
    const options=p.hr(s.roles(actor))||manager?await s.assignmentRoster(prisma,a.organizationId,all):all;
-   return options.filter(u=>p.hr(s.roles(actor))||manager||ids.has(u.id)).map(u=>({id:u.id,name:[u.firstName,u.lastName].filter(Boolean).join(' ')||u.email,roles:u.pending?['Account required before findings']:s.roles(u),assignment:p.hr(s.roles(actor))||manager?s.assignmentProfile(u):null}));
+   return options.filter(u=>p.hr(s.roles(actor))||manager||ids.has(u.id)).map(u=>({id:u.id,name:[u.employee?.firstName||u.firstName,u.employee?.lastName||u.lastName].filter(Boolean).join(' ')||u.email,roles:u.pending?['External decision']:s.roles(u),assignment:p.hr(s.roles(actor))||manager?s.assignmentProfile(u):null}));
   }));
   router.post('/cases',handle((req,a)=>s.create(prisma,a,req.body||{})));
   router.get('/cases/:id/evidence-pack',handle(async(req,a)=>{await s.get(prisma,a,req.params.id);return buildEmploymentDecisionEvidencePack(prisma,a.organizationId,req.params.id);}));
