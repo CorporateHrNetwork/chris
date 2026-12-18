@@ -77,3 +77,19 @@ test('task worker resolves a current tenant recipient and sends only a secure ca
  assert.equal(sent.length,1);assert.equal(sent[0].to,'hr@example.invalid');assert.match(sent[0].textBody,/login\?organization=synthetic-company/);assert.match(sent[0].textBody,new RegExp(r.caseNumber));assert.equal(sent[0].textBody.includes('Synthetic incident only'),false);assert.equal(notice.metadata.status,'SENT');
  const old=process.env.CHRIS_SALES_DEMO_MODE;process.env.CHRIS_SALES_DEMO_MODE='ON';try{await tick(f.db,{configured:()=>true,send:async()=>assert.fail('Demo must not send')});}finally{if(old===undefined)delete process.env.CHRIS_SALES_DEMO_MODE;else process.env.CHRIS_SALES_DEMO_MODE=old;}
 });
+
+test('Zermatt separates branch coordination, management and audit assignments',()=>{
+ const profile=(title,role='Employee',slug='zermatt-liquor-limited')=>service.assignmentProfile({
+   organization:{slug},organizationId:'org',employeeId:'staff',employee:{organizationId:'org',designation:{name:title,isActive:true},locationId:'branch',status:'ACTIVE'},
+   userRoles:[{role:{name:role}}],userLocations:[]});
+ assert.equal(profile('HR & Admin Officer - Branch','HR Officer').coordinator,true);
+ assert.equal(profile('Head of HR','Head HR').coordinator,false);
+ assert.equal(profile('Branch Business Manager').localDecision,true);
+ assert.equal(profile('Head of Finance').decision,true);
+ assert.equal(profile('General Manager').decision,true);
+ assert.equal(profile('Assistant General Manager').decision,false);
+ assert.equal(profile('Head of Audit & Internal Control').appeal,true);
+ assert.equal(profile('Head of Audit & Internal Control').decision,false);
+ assert.equal(profile('Audit Officer').appeal,false);
+ assert.equal(profile('General Manager','General Manager','other'),null);
+});
