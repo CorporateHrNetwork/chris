@@ -88,7 +88,8 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
      if(!a)return true;
      if((number&&a.employeeNumber===number)||(location&&a.scope&&!a.scope.includes(location)))return false;
      if(key==='hrOwnerId')return a.coordinator&&(!number||(location&&location===a.home));
-     if(id===reporter)return false;
+     if(value.originalReporterNumber&&a.employeeNumber===value.originalReporterNumber)return false;
+     if(id===reporter&&!(key==='reviewerUserId'&&value.originalReporterNumber))return false;
      if(key==='decisionOwnerId')return a.decision&&(!a.localDecision||!number||(location&&location===a.home));
      if(key==='appealOwnerId')return a.appeal;
      return a.investigator;
@@ -96,6 +97,15 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
  };
  const Picker=owners.some(o=>o.assignment)?NamedOwnerSelect:OwnerSearch;
  const assignments=(value,change)=><div className="sd-grid">
+   {Picker===NamedOwnerSelect&&<div>
+     <label><input style={{width:'auto'}} type="checkbox" checked={!!value.onBehalf}
+       onChange={event=>change({...value,onBehalf:event.target.checked,originalReporterNumber:'',originalReportReference:'',reviewerUserId:''})}/> Entered on behalf of another employee</label>
+     {value.onBehalf&&<>
+       <EmployeeSearchSelect label="Original reporter" required options={employeeOptions} value={value.originalReporterNumber||''}
+         onChange={originalReporterNumber=>change({...value,originalReporterNumber,reviewerUserId:''})}/>
+       <label>Original report reference<input required value={value.originalReportReference||''} onChange={event=>change({...value,originalReportReference:event.target.value})}/></label>
+     </>}
+   </div>}
    {ownerFields.map(([key,label])=><Picker key={key+(value===report?report.employeeNumber:row?.id)} label={label}
      choices={eligible(key,value)} value={value[key]} onSelect={id=>change({...value,[key]:id})} />)}
  </div>;
@@ -108,6 +118,7 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
  {view==='report'&&!ess&&<form onSubmit={e=>{e.preventDefault();if(!employeeOptions.some(employee=>employee.employeeNumber===report.employeeNumber)){setError('Search for and select an employee before submitting.');return;}run(async()=>{const r=await request(base+'/cases',{method:'POST',body:report});setReport(blank);setView('track');setSelected(r.data.id);});}}><h3>Report an Issue</h3><div className="sd-grid"><EmployeeSearchSelect required value={report.employeeNumber} options={employeeOptions} disabled={busy} onChange={employeeNumber=>setReport(current=>({...current,employeeNumber,hrOwnerId:"",reviewerUserId:"",decisionOwnerId:"",appealOwnerId:""}))} /><label>Incident date<input type="date" required value={report.incidentDate} onChange={e=>setReport({...report,incidentDate:e.target.value})}/></label><label>Allegation category<input required placeholder="For example: conduct, attendance or performance" value={report.allegation} onChange={e=>setReport({...report,allegation:e.target.value})}/></label></div><label>What happened? Give factual details.<textarea required maxLength="10000" value={report.incidentSummary} onChange={e=>setReport({...report,incidentSummary:e.target.value})}/></label><details open><summary>Assign the people responsible for this case</summary><p>Choose an HR coordinator, a reviewer independent of the reporter, a separate decision authority and an independent appeal reviewer. The employee cannot act as an owner.</p>{assignments(report,setReport)}</details><button disabled={busy}>Submit report</button></form>}
  {['tasks','track'].includes(view)&&<div className="sd-register">{!shown.length&&<p>No {view==='tasks'?'pending tasks':'cases'} to display.</p>}{shown.map(r=><button className="sd-case" key={r.id} onClick={()=>{setSelected(r.id);setAction('');setForm({});}}><strong>{r.caseNumber} · {r.employeeNumber}</strong><span>{labels[r.workflow?.stage]||'Existing case · '+human(r.status)}</span>{!ess&&<span>Owner: {ownerName(r.workflow?.ownerUserId)}</span>}{r.workflow?.dueDate&&<span>Due: {r.workflow.dueDate}</span>}</button>)}</div>}
  {row&&<article className="sd-detail"><h3>{row.caseNumber} · {row.employeeNumber}</h3><ol className="sd-stages">{Object.entries(labels).map(([key,label])=><li key={key} aria-current={w?.stage===key?'step':undefined}>{label}</li>)}</ol>
+ {!ess&&w?.originalReport&&<p>Reported by {w.originalReport.name} · {w.originalReport.employeeNumber} · Reference {w.originalReport.reference} · Entered by {ownerName(w.originalReport.enteredBy)}</p>}
  {!ess&&w?.externalAuthority&&<p>Decision authority — {w.externalAuthority.name} · {w.externalAuthority.employeeNumber}. {w.recordedBy?<>Recorded by {ownerName(w.recordedBy)} on {w.recordedAt} · Decision date {w.decisionAt} · Reference {w.externalDecisionReference}</>:'HR records the decision made outside CHRiS.'}</p>}
  {!ess&&<><p><strong>Reported issue:</strong> {row.incidentSummary}</p><p>Category: {row.allegation}</p><p>Current owner: {ownerName(w?.ownerUserId)} · Due: {w?.dueDate||'No task deadline'}</p></>}
  {w?.queryText&&<div className="sd-record"><h4>Query</h4><p>{w.queryText}</p>{ess&&w.stage==='EMPLOYEE_RESPONSE'&&!w.acknowledgedAt&&<button disabled={busy} onClick={()=>run(()=>request(`${base}/cases/${row.id}/actions`,{method:'POST',body:{action:'ACKNOWLEDGE',expectedVersion:w.version,notes:'Receipt acknowledged, not an admission.'}}))}>Acknowledge receipt</button>}{w.acknowledgedAt&&<small>Receipt acknowledged: {w.acknowledgedAt}</small>}</div>}
