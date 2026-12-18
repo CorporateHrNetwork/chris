@@ -34,32 +34,44 @@ function assignmentProfile(u){
  const e=u.employee;
  const linked=e&&e.organizationId===u.organizationId;
  const title=linked&&e.designation?.isActive?e.designation.name:'';
- const names=[title,...roles(u)].map(n=>n.toUpperCase().replace(/[^A-Z0-9]+/g,' ').replace(/\bAND\b/g,' ').replace(/ +/g,' ').trim());
- const active=!u.employeeId||(linked&&['ACTIVE','PROBATION','LEAVE'].includes(e.status));
- const audit=names.some(n=>/^(HEAD (OF )?(INTERNAL )?AUDIT( INTERNAL CONTROLS?)?|(INTERNAL )?AUDIT INTERNAL CONTROLS? HEAD)$/.test(n));
- const manager=names.some(n=>/^BRANCH (BUSINESS )?MANAGER( |$)/.test(n));
- const senior=names.some(n=>/^(GM|GENERAL MANAGER|HOD|DEPARTMENT(AL)? HEAD|HEAD OF DEPARTMENT|HEAD (OF )?(HR|HUMAN RESOURCES|ACCOUNTING|FINANCE|ACCOUNTS|STORES?|PROCUREMENT|MARKETING|OPERATIONS|IT|SALES|ADMINISTRATION|SECURITY|LOGISTICS|LEGAL|MAINTENANCE|BUSINESS DEVELOPMENT|FOOD BEVERAGE)( |$))/.test(n));
+ const active=!!(linked&&u.employeeId&&['ACTIVE','PROBATION','LEAVE'].includes(e.status));
+ const number=active?e.employeeNumber:null;
+ const manager=['ZLL000005','ZLL000029','ZLL000076'].includes(number)&&/branch (business |operations )?manager/i.test(title);
  return {title,employeeNumber:linked?e.employeeNumber:null,home:linked?e.locationId:null,
    scope:u.locationScope==='ASSIGNED_LOCATIONS'?(u.userLocations||[]).map(l=>l.locationId):null,
-   coordinator:!!(active&&linked&&p.hr(roles(u))&&names.some(n=>/^(BRANCH HR( ADMIN)?( OFFICER)?|HR (ADMIN )?OFFICER( BRANCH)?)$/.test(n))),
-   decision:active&&!audit&&(senior||manager),localDecision:manager&&!senior,
-   appeal:active&&audit};
+   coordinator:['ZLL000117','ZLL000064','ZLL000223'].includes(number)&&p.hr(roles(u))&&/^HR & Admin Officer/i.test(title),
+   investigator:number==='ZLL000043'&&p.head(roles(u)),
+   decision:manager||(number==='ZLL000001'&&title==='General Manager'),localDecision:manager,
+   appeal:number==='ZLL000119'&&title==='Head of Audit & Internal Control'};
+}
+async function assignmentRoster(db,org,all){
+ const tenant=all.find(u=>u.organizationId===org)?.organization;
+ if(tenant?.slug!=='zermatt-liquor-limited')return all;
+ const managers=await db.employee.findMany({where:{organizationId:org,status:'ACTIVE',employeeNumber:{in:['ZLL000005','ZLL000029','ZLL000076']}},
+   select:{id:true,organizationId:true,employeeNumber:true,locationId:true,status:true,firstName:true,lastName:true,designation:{select:{name:true,isActive:true}}}});
+ const pending=managers.filter(e=>!all.some(u=>u.employeeId===e.id)).map(employee=>({
+   id:'pending:'+employee.id,employeeId:employee.id,employee,organizationId:org,organization:tenant,
+   firstName:employee.firstName,lastName:employee.lastName,userRoles:[],pending:true,
+   locationScope:'ASSIGNED_LOCATIONS',userLocations:[{locationId:employee.locationId}]
+ }));
+ return [...all,...pending];
 }
 async function assignments(db,auth,employee,input,reporter){
- const all=await roster(db,auth.organizationId,true);const byId=new Map(all.map(u=>[u.id,u]));
+ const all=await assignmentRoster(db,auth.organizationId,await roster(db,auth.organizationId,true));const byId=new Map(all.map(u=>[u.id,u]));
  const pick=(key)=>{const u=byId.get(input[key]);if(!u||u.employeeId===employee.id||!branch(u,employee,{...auth,activeLocationId:null}))throw p.fail('Select an active, authorized owner in this organization and branch.',400);return u;};
  const coordinator=pick('hrOwnerId'),reviewer=pick('reviewerUserId'),decider=pick('decisionOwnerId'),appeal=pick('appealOwnerId');
  if(!hrScope(coordinator,employee,{...auth,activeLocationId:null}))throw p.fail('The coordinator must be an HR officer.');
  const hr=assignmentProfile(coordinator),decision=assignmentProfile(decider),independent=assignmentProfile(appeal);
+ if(hr&&!assignmentProfile(reviewer)?.investigator)throw p.fail("Select the designated Head of HR as investigator.");
  if(hr&&(!hr.coordinator||!employee.locationId||hr.home!==employee.locationId))throw p.fail('Select an HR & Admin Officer from the employee’s branch.');
- if(decision&&(!decision.decision||(decision.localDecision&&(!employee.locationId||decision.home!==employee.locationId))))throw p.fail('Select the branch manager, a departmental head or the GM.');
+ if(decision&&(!decision.decision||(decision.localDecision&&(!employee.locationId||decision.home!==employee.locationId))))throw p.fail('Select the designated branch manager or GM.');
  if(independent&&(!independent.appeal||appeal.id===coordinator.id||[coordinator,reviewer,decider,byId.get(reporter)].some(u=>u?.employeeId&&u.employeeId===appeal.employeeId)))throw p.fail('Select an independent Head of Audit & Internal Control.');
  if(!decision&&!p.head(roles(decider))&&!roles(decider).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The decision owner must be Head HR or the organization management approval authority.');
  if(new Set([reporter,reviewer.id,decider.id]).size!==3)throw p.fail('Reporter, investigator and decision owner must be different people.');
  if([reporter,reviewer.id,decider.id].includes(appeal.id))throw p.fail('Select an appeal reviewer independent of the report, investigation and original decision.');
  if(!independent&&!p.head(roles(appeal))&&!roles(appeal).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The appeal reviewer must be Head HR or an independent management authority.');
- const employeeUser=all.find(u=>u.employeeId===employee.id);
- return {hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.id,appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
+ const employeeUser=all.find(u=>!u.pending&&u.employeeId===employee.id);
+ return {hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decider.pending?{pendingManagerId:decider.employeeId,pendingManagerName:[decider.firstName,decider.lastName].join(" ")}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
 }
 async function append(tx,auth,row,s,action,notes){
  const e=await tx.disciplinaryProcessEvent.create({data:{organizationId:auth.organizationId,disciplinaryCaseId:row.id,eventType:'SIMPLE_WORKFLOW',occurredAt:new Date(),actorUserId:auth.userId,notes,metadata:{...s,lastAction:action}}});
@@ -85,7 +97,13 @@ async function action(db,auth,id,input){
   const {row,s,rights,employee}=await get(tx,auth,id);
   let next;
   if(!s){if(input.action!=='ADOPT'||!rights.hr||row.status==='CLOSED')throw p.fail('An HR officer must explicitly adopt this open legacy case before using the new workflow.');const owners=await assignments(tx,auth,employee,input,row.createdByUserId);next={workflow:p.VERSION,version:1,stage:'SCREENING',escalationOwnerIds:(await roster(tx,auth.organizationId)).filter(u=>p.head(roles(u))&&u.employeeId!==employee.id).map(u=>u.id),legacySnapshot:{status:row.status,outcome:row.outcome,decidedAt:row.decidedAt,policyReference:row.policyReference,policyVersion:row.policyVersion},...owners,reporterUserId:row.createdByUserId,ownerUserId:owners.hrOwnerId,targets:p.targets(await policy(tx,auth)),dueDate:p.workingDate(p.today(),p.targets(await policy(tx,auth)).screen)};}
-  else {if(Number(input.expectedVersion)!==s.version)throw p.fail('This case changed. Refresh before acting.');if(auth.ess&&!['ACKNOWLEDGE','RESPOND','APPEAL'].includes(input.action))throw p.fail('This action requires the HR workspace.',403);next=p.reduce(s,input.action,input,rights,p.today());next.version=s.version+1;}
+  else {if(Number(input.expectedVersion)!==s.version)throw p.fail('This case changed. Refresh before acting.');if(auth.ess&&!['ACKNOWLEDGE','RESPOND','APPEAL'].includes(input.action))throw p.fail('This action requires the HR workspace.',403);if(s.pendingManagerId&&input.action==='SUBMIT_FINDINGS'){
+    const linked=(await roster(tx,auth.organizationId,true)).find(u=>u.employeeId===s.pendingManagerId);
+    if(!linked)throw p.fail('The selected branch manager needs a linked active CHRiS account before findings can be submitted.');
+    Object.assign(s,await assignments(tx,auth,employee,{...s,decisionOwnerId:linked.id},s.reporterUserId));
+    delete s.pendingManagerId;delete s.pendingManagerName;
+   }
+   next=p.reduce(s,input.action,input,rights,p.today());next.version=s.version+1;}
   if(['DECIDE','APPEAL_DECIDE'].includes(input.action)&&input.outcome==='POLICY_ACTION'&&!String(input.policyReference||'').trim())throw p.fail('Record the approved policy clause for this action.');
   if(input.policyReference)next.policyReference=String(input.policyReference).slice(0,500);
   const status={SCREENING:'OPEN',EMPLOYEE_RESPONSE:'AWAITING_EMPLOYEE_RESPONSE',REVIEW:'FINDINGS_PENDING',DECISION:'DECISION_PENDING',DECIDED:'DECISION_PENDING',APPEAL:'DECISION_PENDING',CLOSED:'CLOSED'}[next.stage];
@@ -96,4 +114,4 @@ async function action(db,auth,id,input){
   return {stage:next.stage,version:next.version};
  });
 }
-module.exports={assignmentProfile,list,get,create,action,configure,policy,roster,stateOf,context,roles,employeeView,adminView,eventsInclude};
+module.exports={assignmentRoster,assignmentProfile,list,get,create,action,configure,policy,roster,stateOf,context,roles,employeeView,adminView,eventsInclude};
