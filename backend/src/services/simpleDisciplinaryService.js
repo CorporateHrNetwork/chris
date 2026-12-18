@@ -67,11 +67,20 @@ async function assignments(db,auth,employee,input,reporter){
  if(decision&&(!decision.decision||(decision.localDecision&&(!employee.locationId||decision.home!==employee.locationId))))throw p.fail('Select the designated branch manager or GM.');
  if(independent&&(!independent.appeal||appeal.id===coordinator.id||[coordinator,reviewer,decider,byId.get(reporter)].some(u=>u?.employeeId&&u.employeeId===appeal.employeeId)))throw p.fail('Select an independent Head of Audit & Internal Control.');
  if(!decision&&!p.head(roles(decider))&&!roles(decider).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The decision owner must be Head HR or the organization management approval authority.');
- if(new Set([reporter,reviewer.id,decider.id]).size!==3)throw p.fail('Reporter, investigator and decision owner must be different people.');
+ let originalReport=null;
+ if(hr&&input.onBehalf&&!input.originalReporterNumber)throw p.fail('Select the original reporter.');
+ if(hr&&input.originalReporterNumber){
+   const actor=byId.get(auth.userId);
+   if(!actor||!hrScope(actor,employee,auth))throw p.fail('Only authorised HR can document a report entered on behalf of another person.',403);
+   const source=await db.employee.findFirst({where:{organizationId:auth.organizationId,employeeNumber:input.originalReporterNumber},select:{id:true,locationId:true,employeeNumber:true,firstName:true,lastName:true}});
+   if(!source||!branch(actor,source,auth)||[employee.id,reviewer.employeeId,decider.employeeId,appeal.employeeId,byId.get(reporter)?.employeeId].includes(source.id))throw p.fail('Select the original reporter, separate from the subject, recorder, investigator, decision authority and appeal reviewer.');
+   originalReport={employeeNumber:source.employeeNumber,name:[source.firstName,source.lastName].join(' '),reference:p.required(input.originalReportReference,'Original report reference'),enteredBy:reporter||null,documentedBy:auth.userId};
+ }
+ if(new Set([originalReport?null:reporter,reviewer.id,decider.id]).size!==3)throw p.fail('Reporter, investigator and decision owner must be different people.');
  if([reporter,reviewer.id,decider.id].includes(appeal.id))throw p.fail('Select an appeal reviewer independent of the report, investigation and original decision.');
  if(!independent&&!p.head(roles(appeal))&&!roles(appeal).some(r=>/^(GENERAL MANAGER|MANAGING DIRECTOR|CHIEF EXECUTIVE OFFICER|CEO)$/i.test(r)))throw p.fail('The appeal reviewer must be Head HR or an independent management authority.');
  const employeeUser=all.find(u=>!u.pending&&u.employeeId===employee.id);
- return {hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decision?{externalAuthority:{employeeId:decider.employeeId,employeeNumber:decision.employeeNumber,name:[decider.employee.firstName,decider.employee.lastName].join(' ')}}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
+ return {...(originalReport?{originalReport}:{}),hrOwnerId:coordinator.id,reviewerUserId:reviewer.id,decisionOwnerId:decider.pending?null:decider.id,...(decision?{externalAuthority:{employeeId:decider.employeeId,employeeNumber:decision.employeeNumber,name:[decider.employee.firstName,decider.employee.lastName].join(' ')}}:{}),appealOwnerId:appeal.id,employeeUserId:employeeUser?.id||null};
 }
 async function append(tx,auth,row,s,action,notes){
  const e=await tx.disciplinaryProcessEvent.create({data:{organizationId:auth.organizationId,disciplinaryCaseId:row.id,eventType:'SIMPLE_WORKFLOW',occurredAt:new Date(),actorUserId:auth.userId,notes,metadata:{...s,lastAction:action}}});
@@ -108,4 +117,4 @@ async function action(db,auth,id,input){
   return {stage:next.stage,version:next.version};
  });
 }
-module.exports={assignmentRoster,assignmentProfile,list,get,create,action,configure,policy,roster,stateOf,context,roles,employeeView,adminView,eventsInclude};
+module.exports={assignments,assignmentRoster,assignmentProfile,list,get,create,action,configure,policy,roster,stateOf,context,roles,employeeView,adminView,eventsInclude};
