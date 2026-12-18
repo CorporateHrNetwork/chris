@@ -1,38 +1,56 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "../services/api";
 import EmployeeStatusBadge from "../components/common/StatusBadge";
 
 const nameOf = (employee) => [employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(" ");
 const valueOf = (value) => value?.name || "Not assigned";
+const archiveStatuses = {
+  deactivated: new Set(["INACTIVE"]),
+  exited: new Set(["TERMINATED", "RESIGNED", "RETIRED"]),
+};
 
 export default function DeactivatedEmployees() {
   const [params] = useSearchParams();
   const exited = params.get("archive") === "exited";
   const archive = exited ? "exited" : "deactivated";
   const title = exited ? "Exited Employees Archive" : "Deactivated Employees Archive";
-  const [employees, setEmployees] = useState([]);
+  const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setRows([]);
     try {
       setLoading(true);
       setError("");
       const result = await apiRequest(`/api/employees?archive=${archive}`);
-      setEmployees(result.data || []);
+      if (id !== requestId.current) return;
+      setRows(Array.isArray(result.data) ? result.data : []);
     } catch (requestError) {
-      setError(requestError.message || "Unable to load the employee archive.");
+      if (id === requestId.current) setError(requestError.message || "Unable to load the employee archive.");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [archive]);
   useEffect(() => {
     load();
     window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
+    const reloadLocation = () => {
+      setBranch("");
+      load();
+    };
+    window.addEventListener("chris:location-context-changed", reloadLocation);
+    return () => {
+      requestId.current += 1;
+      window.removeEventListener("focus", load);
+      window.removeEventListener("chris:location-context-changed", reloadLocation);
+    };
   }, [load]);
+  const employees = useMemo(() => rows.filter(employee => archiveStatuses[archive].has(employee.status)), [archive, rows]);
   const branches = useMemo(() => [...new Set(employees.map((employee) => valueOf(employee.location)))].sort(), [employees]);
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
