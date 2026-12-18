@@ -6,7 +6,7 @@ const human=v=>String(v||'').replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c
 const labels={SCREENING:'HR screening',EMPLOYEE_RESPONSE:'Employee response',REVIEW:'Review & findings',DECISION:'Decision approval',DECIDED:'Decision & appeal period',APPEAL:'Independent appeal',CLOSED:'Closed'};
 function ownerChoices(owners) {
   const labels = owners.map(owner =>
-    [owner.name, owner.assignment?.employeeNumber, owner.assignment?.title, owner.roles.join(', ')].filter(Boolean).join(' · ')
+    [owner.name, owner.assignment?.employeeNumber, owner.assignment?.title, owner.roles.filter(role=>role!==owner.assignment?.title).join(', ')].filter(Boolean).join(' · ')
   );
   return owners.map((owner, index) => ({
     id: owner.id,
@@ -82,7 +82,7 @@ export default function SimpleDisciplinaryWorkspace({essRequest}){
  const eligible=(key,value)=>{
    const reporting=value===report;
    const number=reporting?report.employeeNumber:row?.employeeNumber;
-   const location=reporting?employees.find(e=>e.employeeNumber===number)?.locationId:row?.caseLocationId;
+   const location=reporting?employees.find(e=>e.employeeNumber===number)?.locationId:(row?.caseLocationId??listRow?.caseLocationId);
    const reporter=reporting?config.userId:row?.createdByUserId;
    return ownerChoices(owners.filter(({id,assignment:a})=>{
      if(!a)return true;
