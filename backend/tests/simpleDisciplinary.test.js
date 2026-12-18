@@ -134,3 +134,9 @@ test('HR recorder may investigate only when a distinct source is documented',asy
  assert.equal(result.originalReport.employeeNumber,'source');
  assert.equal(result.reviewerUserId,'head');
 });
+
+test('legacy detail includes assignment branch only in administrative view',()=>{
+ const row={id:'legacy',employeeNumber:'test',processEvents:[]};
+ assert.equal(service.adminView(row,null,{hr:true},{locationId:'phc'}).caseLocationId,'phc');
+ assert.equal('caseLocationId' in service.employeeView(row,null),false);
+});
