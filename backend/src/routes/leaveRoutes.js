@@ -353,7 +353,7 @@ router.get("/return-reminders", async (req, res) => {
     const count = await prisma.leaveRequest.count({
       where: {
         organizationId: auth.organizationId,
-        status: "ACTIVE", returnedAt: null, cancelledAt: null,
+        status: { in: ["ACTIVE", "APPROVED"] }, returnedAt: null, cancelledAt: null,
         endDate: { lt: utcDay(lagosToday()) },
         ...(locationIds !== undefined ? { employee: { locationId: { in: locationIds } } } : {}),
       },

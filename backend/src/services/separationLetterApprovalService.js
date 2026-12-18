@@ -221,7 +221,8 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
       fail("The separation letter has changed. Refresh it before continuing.", 409);
     }
 
-    const letter = approveExisting ? current.letter : normalizeLetter(input.letter);
+    const letter = approveExisting && input.letter === undefined ? current.letter : normalizeLetter(input.letter);
+    if (approveExisting && input.letter !== undefined) letter.type = current.letter.type;
     if (!approveExisting) letter.type = ["TERMINATION", "JOB_ABANDONMENT", "SUMMARY_DISMISSAL"].includes(input.letter?.type) ? input.letter.type : null;
     const summary = isSummaryDismissal(letter);
     if (summary && (exit.exitType !== "TERMINATION" || exit.terminationReasonClass !== "MISCONDUCT")) {

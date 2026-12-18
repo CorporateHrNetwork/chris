@@ -94,6 +94,7 @@ export default function SummaryDismissalLetter({
     : terminationReasonClass === "PERFORMANCE" ? ["PERFORMANCE", "PROBATION"]
     : ["PERFORMANCE", "PROBATION", "OTHER"];
   const canChooseSummary = misconductExit && Boolean(separationCauses[causeType]?.summary);
+  const [editingSubmitted, setEditingSubmitted] = useState(false);
   const [draft, setDraft] = useState(null);
   const formSection = useRef(null);
   const printSource = useRef(null);
@@ -109,7 +110,9 @@ export default function SummaryDismissalLetter({
   const [printing, setPrinting] = useState(false);
   const effective = formatDate(effectiveDate);
   const endpoint = `/api/exits/${encodeURIComponent(exitId)}/separation-letter`;
-  const letter = ["APPROVED", "PENDING"].includes(workflow?.status) ? workflow.letter : reviewedLetter;
+  const submittedLetter = editingSubmitted ? workflow?.letter : null;
+  const letter = editingSubmitted ? reviewedLetter
+    : ["APPROVED", "PENDING"].includes(workflow?.status) ? workflow.letter : reviewedLetter;
   const editable = ["DRAFT", "OUTDATED"].includes(workflow?.status);
   const prefill = workflow?.prefill;
   const issueDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos", dateStyle: "short" }).format(new Date());
@@ -165,7 +168,7 @@ export default function SummaryDismissalLetter({
     const evidenceNote = String(form.get("evidenceNote") || "").trim();
     const file = form.get("evidenceFile");
     const evidenceFile = file?.size ? file : null;
-    if (summary && !evidenceNote && !evidenceFile) {
+    if (summary && !evidenceNote && !evidenceFile && !(editingSubmitted && workflow.evidence)) {
       setError("Enter a description of the evidence or upload an evidence file before proceeding.");
       return;
     }
@@ -190,7 +193,7 @@ export default function SummaryDismissalLetter({
     setSaving(true);
     try {
       let body = action === "approve"
-        ? { revision: workflow.revision, confirmed: true }
+        ? { revision: workflow.revision, confirmed: true, ...(editingSubmitted ? { letter: reviewedLetter } : {}) }
         : { letter: reviewedLetter, evidenceNote: draftEvidence?.note, confirmed: true };
       if (action === "submit" && draftEvidence?.file) {
         const multipart = new FormData();
@@ -200,6 +203,7 @@ export default function SummaryDismissalLetter({
       }
       const result = await apiRequest(endpoint + "/" + action, { method: "POST", body });
       setWorkflow(result.data);
+      setEditingSubmitted(false);
       setDraft(null);
       setDraftEvidence(null);
       setLetter(null);
@@ -315,8 +319,8 @@ export default function SummaryDismissalLetter({
         </div>
         <button type="submit" disabled={!effective || !reason.trim() || !causeType || Boolean(draft)}>Generate draft from reason</button>
       </form>}
-      {editable && draft && <>
-        <h3>Review generated letter</h3>
+      {(editable || editingSubmitted) && draft && <>
+        <h3>{editingSubmitted ? "Edit submitted separation letter" : "Review generated letter"}</h3>
         {prefill?.caseStatus && !prefill.approvedFindings && <p>CHRiS has no approved findings text to copy from the linked case. Use the confirmed findings before approval.</p>}
         <p>CHRiS selected <strong>{draft.title}</strong>. Confirm the prefilled references against the employee’s signed offer and applicable handbook before approval.</p>
         <form onSubmit={generate} onChange={event => {
@@ -327,19 +331,19 @@ export default function SummaryDismissalLetter({
           setError("");
         }}>
           <div className="summary-dismissal-fields">
-            <label>Issue date<input name="issueDate" type="date" defaultValue={issueDay} required /></label>
-            <label>Letter or case reference<input name="reference" defaultValue={prefill?.caseReference || ""} maxLength={100} /></label>
+            <label>Issue date<input name="issueDate" type="date" defaultValue={submittedLetter?.issueDate ?? issueDay} required /></label>
+            <label>Letter or case reference<input name="reference" defaultValue={submittedLetter?.reference ?? prefill?.caseReference ?? ""} maxLength={100} /></label>
             <label>Letter heading
-              <input name="heading" defaultValue={draft.title} maxLength={200} required />
+              <input name="heading" defaultValue={submittedLetter?.heading ?? draft.title} maxLength={200} required />
             </label>
             <label>HR policy clause reference
-              <input name="policyReference" defaultValue={prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy} maxLength={200} required />
+              <input name="policyReference" defaultValue={submittedLetter?.policyReference ?? (prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy)} maxLength={200} required />
             </label>
             <label>Signed offer letter clause reference
-              <input name="offerReference" defaultValue={draft.offer || ""} maxLength={200} required />
+              <input name="offerReference" defaultValue={submittedLetter?.offerReference ?? draft.offer ?? ""} maxLength={200} required />
             </label>
-            {prefill?.offerReference && <label>CHRiS offer reference
-              <input name="relatedOfferReference" defaultValue={prefill.offerReference} maxLength={100} />
+            {(prefill?.offerReference || submittedLetter?.relatedOfferReference) && <label>CHRiS offer reference
+              <input name="relatedOfferReference" defaultValue={submittedLetter?.relatedOfferReference ?? prefill?.offerReference} maxLength={100} />
             </label>}
             <label className="summary-dismissal-wide">Cause and established findings
               <textarea name="cause" defaultValue={draft.cause} rows={5} maxLength={2500} required />
@@ -350,7 +354,7 @@ export default function SummaryDismissalLetter({
             <label className="summary-dismissal-wide">Notice and final settlement wording
               <textarea name="terms" defaultValue={draft.terms} rows={4} maxLength={2500} />
             </label>
-            {needsEvidence && (
+            {needsEvidence && !editingSubmitted && (
               <fieldset className="summary-dismissal-wide">
                 <legend>Supporting evidence for Head HR review</legend>
                 <p>Provide a description, an attachment, or both. Supporting evidence stays with the approval record.</p>
@@ -363,7 +367,7 @@ export default function SummaryDismissalLetter({
               </fieldset>
             )}
             <label className="summary-dismissal-wide">Handover and appeal wording
-              <textarea name="closing" defaultValue={draft.closing || handover} rows={4} maxLength={2500} />
+              <textarea name="closing" defaultValue={submittedLetter ? draft.closing : draft.closing || handover} rows={4} maxLength={2500} />
             </label>
             <label className="summary-dismissal-wide">Find an authorized signatory
               <SearchableRegistrySelect
@@ -396,6 +400,22 @@ export default function SummaryDismissalLetter({
         </form>
       </>}
       {workflow?.status === "PENDING" && <p role="status">Pending Head HR approval for issuance.</p>}
+      {workflow?.status === "PENDING" && workflow.canApprove && (
+        <button type="button" disabled={saving} onClick={() => {
+          setEditingSubmitted(!editingSubmitted);
+          setLetter(null);
+          setError("");
+          if (editingSubmitted) {
+            setDraft(null);
+            return;
+          }
+          const submitted = workflow.letter;
+          setDraft({ ...submitted, title: submitted.heading });
+          setSignatoryName(submitted.signatory);
+          setSignatoryTitle(submitted.title);
+          setSignatorySearch("");
+        }}>{editingSubmitted ? "Cancel edits" : "Edit submitted letter"}</button>
+      )}
       {workflow?.status === "APPROVED" && <p role="status">Approved by Head HR for issuance.</p>}
       {(workflow?.evidence || (editable && reviewedLetter && draftEvidence)) && (
         <section aria-label="Supporting evidence">
@@ -420,7 +440,7 @@ export default function SummaryDismissalLetter({
               </button>
             )}
             {workflow?.status === "PENDING" && workflow.canApprove && (
-              <button type="button" disabled={saving} onClick={() => submit("approve")}>Approve submitted letter for issuance</button>
+              <button type="button" disabled={saving} onClick={() => submit("approve")}>{editingSubmitted ? "Approve edited letter for issuance" : "Approve submitted letter for issuance"}</button>
             )}
             {workflow?.status === "APPROVED" && (
               <div className="summary-dismissal-output-actions">
