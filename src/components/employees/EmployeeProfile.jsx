@@ -14,6 +14,7 @@ import {
 
 import {
   apiRequest,
+  getStoredOrganization,
 } from "../../services/api";
 
 import EmploymentServiceSummary from "./EmploymentServiceSummary";
@@ -2134,6 +2135,10 @@ useEffect(() => {
 
   const openConfirmationForm =
     () => {
+      if (getStoredOrganization()?.slug === "zermatt-liquor-limited") {
+        navigate(`/employees/probation-reviews?employee=${encodeURIComponent(employeeNumber)}`);
+        return;
+      }
       setActiveQuickAction("confirm");
       clearRouteProfileAction();
       setError("");
@@ -3945,7 +3950,7 @@ useEffect(() => {
                   aria-pressed={activeQuickAction === "confirm" || confirmationOpen}
                   style={getQuickActionButtonStyle(activeQuickAction === "confirm" || confirmationOpen)}
                 >
-                  Confirm Employment
+                  {getStoredOrganization()?.slug === "zermatt-liquor-limited" ? "Review for Confirmation" : "Confirm Employment"}
                 </button>
               )}
               {![
