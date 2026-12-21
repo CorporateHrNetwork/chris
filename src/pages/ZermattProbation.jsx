@@ -6,7 +6,9 @@ const label=v=>outcomes.find(x=>x[0]===v)?.[1]||v;
 export default function ZermattProbation({essRequest=null}){
   const request=essRequest||apiRequest;
   const base=essRequest?'/api/ess/probation':'/api/zermatt/probation';
-  const [rows,setRows]=useState([]),[notices,setNotices]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState({}),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[query,setQuery]=useState('');
+  const target=essRequest ? '' : new URLSearchParams(window.location.search).get('employee')?.trim() || '';
+  const opened=useRef(false);
+  const [rows,setRows]=useState([]),[notices,setNotices]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState({}),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[query,setQuery]=useState(target);
   const reviewRef=useRef(null);
   const errorRef=useRef(null);
   useLayoutEffect(()=>{
@@ -22,6 +24,14 @@ export default function ZermattProbation({essRequest=null}){
   const load=useCallback(async()=>{const [r,n]=await Promise.all([request(base),request(base+'/notices')]);setRows(r.data||[]);setNotices(n.data||[]);},[base,request]);
   useEffect(()=>{load().catch(e=>setError(e.message));},[load]);
   const choose=r=>{setSelected(r);setForm({recommendation:r.assessment?.recommendation||'CONFIRM_EMPLOYMENT',performance:r.assessment?.performance||'',conduct:r.assessment?.conduct||'',attendance:r.assessment?.attendance||'',evidence:r.assessment?.evidence||'',reason:'',outcome:r.assessment?.recommendation||'CONFIRM_EMPLOYMENT',effectiveDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())});setError('');setMessage('');};
+  useEffect(()=>{
+    if(!target || opened.current)return;
+    const pending=rows.filter(r=>r.employeeNumber===target && r.status!=='DECIDED');
+    if(pending.length===1){
+      opened.current=true;
+      choose(pending[0]);
+    }
+  },[rows,target]);
   async function act(action){
     if(!selected)return;
     if(action==='decide'&&!window.confirm(`Record ${label(form.outcome)} for ${selected.employeeName}, effective ${form.effectiveDate}? This changes the employment record. Termination also closes the service episode and disables linked access.`))return;
@@ -50,6 +60,9 @@ export default function ZermattProbation({essRequest=null}){
       {error&&<p ref={errorRef} role="alert">{error}</p>}
       <p>{selected.role} · {selected.startDate} to {selected.endDate}</p>
       {!essRequest&&<Link to={`/employees/${selected.employeeNumber}`}>Employee profile and employment history</Link>}
+      {selected.status!=='DECIDED' && <p>Review status: {selected.status}</p>}
+      {['AWAITING_ASSESSMENT','RETURNED'].includes(selected.status)&&!selected.canAssess&&<p>The assigned Line Manager must submit an assessment before Head HR can decide.</p>}
+      {selected.routingIssues?.map(issue=><p key={issue} style={{color:'#E7C86C'}}>{issue}</p>)}
       {selected.assessment&&<article><h3>Manager assessment</h3>{selected.assessment.improvementGoals&&<p>Extension goals: {selected.assessment.improvementGoals}</p>}{['performance','conduct','attendance','evidence','reason'].map(k=><p key={k}><strong>{k}: </strong>{selected.assessment[k]}</p>)}<p>Recommendation: {label(selected.assessment.recommendation)}</p>{selected.assessment.branchVerification&&<p>Branch HR verified: {selected.assessment.branchVerification.reason}</p>}{selected.assessment.returnReason&&<p>Clarification requested: {selected.assessment.returnReason}</p>}</article>}
       {selected.decision&&<article><h3>Head HR decision</h3><p>{label(selected.decision.outcome)} · {selected.decision.effectiveDate}</p><p>{selected.decision.reason}</p>{selected.decision.newEndDate&&<p>Extended to {selected.decision.newEndDate}: {selected.decision.improvementGoals}</p>}</article>}
       {selected.canAssess&&['AWAITING_ASSESSMENT','RETURNED'].includes(selected.status)&&<fieldset disabled={busy}><legend>Line Manager assessment</legend>{input('performance','Performance against agreed role goals')}{input('conduct','Conduct')}{input('attendance','Attendance')}{input('evidence','Evidence references and employee comments')}{input('reason','Recommendation reason')}<label>Recommendation <select value={form.recommendation} onChange={e=>setForm({...form,recommendation:e.target.value})}>{outcomes.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><button onClick={()=>act('submit')}>Submit to Head HR</button></fieldset>}
