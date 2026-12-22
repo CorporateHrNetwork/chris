@@ -120,8 +120,9 @@ export default function ZermattEmploymentResources() {
       {selectedSop && <SopDocument sop={selectedSop} onClose={() => setSelectedSop(null)} />}
     </>}
     {tab === "jobs" && <>
-      <section style={panel}><div style={row}><div><h2 style={h2}>Job Descriptions</h2><p style={muted}>Generated from the authoritative Zermatt designation catalogue so every configured role has a controlled JD baseline.</p></div><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, code, function or level" style={input} /></div></section>
-      <Grid>{jobs.map((job) => <button type="button" key={job.id} style={{ ...card, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedJob(job)}><div style={tag}>{job.designationCode}</div><h3 style={h3}>{job.jobTitle}</h3><div style={muted}>{job.function}</div><div style={{ ...muted, marginTop: 5 }}>{job.employmentLevel}</div><div style={openText}>OPEN JOB DESCRIPTION →</div></button>)}</Grid>
+      <section style={panel}><div style={row}><div><h2 style={h2}>Job Descriptions</h2><p style={muted}>Search active roles across Head Office and branches. Review draft descriptions before issue.</p></div><input value={search} onChange={(e) => {setSearch(e.target.value); setSelectedJob(null);}} placeholder="Search title, code, function or level" style={input} /></div></section>
+      {!selectedJob && !jobs.length && <p>No matching job description.</p>}
+      {!selectedJob && <Grid>{jobs.map((job) => <button type="button" key={job.id} style={{ ...card, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedJob(job)}><div style={tag}>{job.designationCode}</div><h3 style={h3}>{job.jobTitle}</h3><div style={muted}>{job.function}</div><div style={{ ...muted, marginTop: 5 }}>{job.employmentLevel}</div><div style={openText}>OPEN JOB DESCRIPTION →</div></button>)}</Grid>}
       {selectedJob && <JobDescription job={selectedJob} onClose={() => setSelectedJob(null)} />}
     </>}
     {tab === "onboarding" && <OnboardingReader items={data.onboardingMaterials || []} />}
@@ -143,14 +144,20 @@ function Section({ heading, text }) { return <div style={{ marginTop: 13 }}><str
 function Metric({ label, value }) { return <div style={panel}><div style={muted}>{label}</div><div style={{ fontSize: 28, fontWeight: 900, marginTop: 7 }}>{value ?? "—"}</div></div>; }
 function Grid({ children }) { return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 14, marginTop: 18 }}>{children}</div>; }
 function JobDescription({ job, onClose }) {
-  return <section style={{ ...panel, marginTop: 18 }}>
+  return <section className="active-jd" style={{ ...panel, marginTop: 18 }}>
+    <style>{`@media print {
+      body:has(.active-jd) *:not(:has(.active-jd)):not(.active-jd):not(.active-jd *) {display:none!important}
+      html:has(.active-jd),body:has(.active-jd),body *:has(.active-jd),.active-jd {display:block!important;overflow:visible!important;height:auto!important;max-height:none!important;width:auto!important;margin:0!important;padding:0!important;background:white!important;border:0!important;box-shadow:none!important}
+      .active-jd button {display:none!important}
+      .active-jd * {color:#111!important}
+    }`}</style>
     <div style={row}><div><div style={tag}>{job.designationCode}</div><h2 style={h2}>{job.jobTitle}</h2><p style={muted}>{job.function} · {job.employmentLevel}</p></div><button type="button" style={closeButton} onClick={onClose}>Close</button></div>
     <Section heading="Role Purpose" text={job.rolePurpose} />
     <Section heading="Reports To" text={job.reportsTo} />
     <Section heading="Location Scope" text={job.locationScope} />
     <List title="Key Responsibilities" items={job.responsibilities} />
-    <List title="Key Performance Indicators" items={job.kpis} />
-    <Section heading="Qualifications / Experience" text={job.qualifications} />
+    {!!job.kpis.length && <List title="Key Performance Indicators" items={job.kpis} />}
+    {job.qualifications && <Section heading="Qualifications / Experience" text={job.qualifications} />}
     <List title="Core Competencies" items={job.competencies} />
     <List title="Compliance & Internal Controls" items={job.compliance} />
     <div style={review}>{job.documentStatus}</div>
