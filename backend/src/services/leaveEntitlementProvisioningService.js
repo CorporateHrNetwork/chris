@@ -182,12 +182,19 @@ async function buildProvisioningPreview({
     counts.set(policy.leaveTypeId, (counts.get(policy.leaveTypeId) || 0) + 1);
     return counts;
   }, new Map());
+  const asOf = new Date(Math.min(end.getTime()-1, Math.max(start.getTime(), Date.now())));
+  const v3 = policies.some(policy => policy.entitlementRules?.hierarchyVersion === "V3");
   const employees = await tx.employee.findMany({
     where: {
       organizationId, status: { in: CURRENT_EMPLOYEE_STATUSES },
       ...(selectedEmployees.length ? { employeeNumber: { in: selectedEmployees } } : {}),
     },
-    include: { department: true, designation: { include: { employmentLevel: true } } },
+    include: { department: true, designation: { include: { employmentLevel: true } },
+      ...(v3 ? { employmentLevelAssignments: {
+        where: { organizationId, effectiveFrom: { lte: asOf }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: asOf } }] },
+        orderBy: { effectiveFrom: "desc" }, take: 1, select: { employmentLevel: true }
+      } } : {}),
+    },
     orderBy: { employeeNumber: "asc" },
   });
   const [balances, pendingRequests, existingAllocations] = await Promise.all([
@@ -227,7 +234,7 @@ async function buildProvisioningPreview({
   const ruleMap = new Map(rules.map((rule) => [`${rule.levelNumber}:${rule.leavePolicyId}`, rule]));
   const rows = [];
   for (const employee of employees) {
-    const level = employee.designation?.employmentLevel;
+    const level = employee.employmentLevelAssignments?.[0]?.employmentLevel ?? employee.designation?.employmentLevel;
     if (!employee.designation || !level || !level.isActive) {
       rows.push({
         employeeId: employee.id, employeeNumber: employee.employeeNumber,
@@ -241,6 +248,18 @@ async function buildProvisioningPreview({
     for (const policy of policies) {
       const configuredRule = ruleMap.get(`${level.levelNumber}:${policy.id}`);
       const baselineKey = typeKey(policy);
+      if (baselineKey === "ANNUAL" && policy.entitlementRules?.hierarchyVersion === "V3") {
+        const allowed = policy.eligibilityRules?.employmentTypes;
+        const normalize = value => String(value || "").replace(/[ _-]/g, "").toLowerCase();
+        if (Array.isArray(allowed) && allowed.length && !allowed.some(type => normalize(type) === normalize(employee.employmentType))) {
+          rows.push({ employeeId: employee.id, employeeNumber: employee.employeeNumber,
+            employeeName: [employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(" "),
+            employmentLevel: level, policyId: policy.id, policyName: policy.name, leaveType: policy.leaveType,
+            leaveTypeId: policy.leaveTypeId, leaveYear: year, status: "INELIGIBLE", exceptionCodes: [],
+            message: "Employment type outside this annual policy." });
+          continue;
+        }
+      }
       const recommendedDefault = baselineKey === "ANNUAL" && policy.entitlementRules?.hierarchyVersion === "V3"
         ? (/^expatriate$/i.test(employee.employmentType) ? 45 : null)
         : baselineKey === "ANNUAL"
@@ -355,7 +374,7 @@ async function buildProvisioningPreview({
       deficits: rows.filter((row) => row.status === "ENTITLEMENT_DEFICIT_REVIEW_REQUIRED" || row.exceptionCodes?.includes("ENTITLEMENT_DEFICIT_REVIEW_REQUIRED")).length,
       matrixRequired: rows.filter((row) => row.status === "ENTITLEMENT_MATRIX_REQUIRED").length,
       optionalNotConfigured: rows.filter((row) => row.status === "NOT_CONFIGURED_FOR_EMPLOYEE_LEVEL").length,
-      ineligible: 0,
+      ineligible: rows.filter(row => row.status === "INELIGIBLE").length,
     },
   };
 }

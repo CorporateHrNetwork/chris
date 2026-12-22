@@ -22,8 +22,12 @@ async function resolveZermattOfferTerms({ organizationId, employeeNumber, asOf =
       isActive: true, effectiveFrom: { lte: asOf },
       OR: [{ effectiveTo: null }, { effectiveTo: { gte: asOf } }],
     },
+    include: { leavePolicy: { select: { eligibilityRules: true } } },
     orderBy: { effectiveFrom: "desc" },
   });
+  const allowed = matrix?.leavePolicy?.eligibilityRules?.employmentTypes;
+  const normalize = value => String(value || "").replace(/[ _-]/g, "").toLowerCase();
+  const excluded = Array.isArray(allowed) && allowed.length > 0 && !allowed.some(type => normalize(type) === normalize(employee.employmentType));
   const expatriate = isExpatriate(employee.employmentType);
   const useAllocation = allocation && (allocation.method !== "AUTOMATIC_NEW_HIRE" || Number(allocation.baseEntitlement) === Number(matrix?.defaultEntitlement));
   const leaveDays = expatriate ? 45 : useAllocation ? Number(allocation.baseEntitlement) : matrix ? Number(matrix.defaultEntitlement) : null;
@@ -37,9 +41,9 @@ async function resolveZermattOfferTerms({ organizationId, employeeNumber, asOf =
     designation: employee.designation?.name || "",
     branch: employee.location?.name || "",
     employmentLevel: effective.employmentLevel?.code || "",
-    annualLeaveDays: leaveDays,
+    annualLeaveDays: excluded ? null : leaveDays,
     annualLeaveUnit: leaveUnit,
-    annualLeaveSource: expatriate ? "EXPATRIATE_POLICY_EXCEPTION" : useAllocation ? "EMPLOYEE_APPROVED_ENTITLEMENT" : "EFFECTIVE_LEVEL_POLICY_MATRIX",
+    annualLeaveSource: excluded ? "OUTSIDE_POLICY" : expatriate ? "EXPATRIATE_POLICY_EXCEPTION" : useAllocation ? "EMPLOYEE_APPROVED_ENTITLEMENT" : "EFFECTIVE_LEVEL_POLICY_MATRIX",
     yearEndBonusEligible: !expatriate,
     yearEndBonusClause: expatriate
       ? "Expatriates are not eligible for the Zermatt Year-End Bonus."

@@ -131,7 +131,7 @@ export default function ZermattOfferLetterComposer() {
     annual_leave_day_unit: String(terms?.annualLeaveUnit || "").replaceAll("_", " ").toLowerCase(),
     year_end_bonus_clause: terms?.yearEndBonusClause || "[CHRiS bonus eligibility required]",
   }), [values, terms]);
-  const sections = useMemo(() => clauses.map(([heading, text], i) => [heading, overrides[i] ?? fill(text, resolved)]), [overrides, resolved]);
+  const sections = useMemo(() => clauses.map(([heading, text], i) => [heading, overrides[i] ?? fill(terms?.annualLeaveSource === "OUTSIDE_POLICY" ? text.replace(/\{\{annual_leave_days\}\}[^;]+;/, "annual leave in accordance with applicable law and individual employment terms;") : text, resolved)]), [overrides, resolved, terms]);
   const missing = required.filter(key => !String(values[key] || "").trim());
   useEffect(() => {
     const name = employeeNameSearch.trim();
@@ -238,7 +238,7 @@ export default function ZermattOfferLetterComposer() {
     </div>
     {error && <p role="alert" style={{ color: "#d85a44" }}>{error}</p>}
     {terms && <>
-      <p><strong>{terms.employeeName}</strong> · {terms.designation} · {terms.branch} · {terms.employmentLevel} · <strong>{terms.annualLeaveDays} {terms.annualLeaveUnit.replaceAll("_", " ").toLowerCase()} annual leave</strong> · {terms.yearEndBonusEligible ? "Year-End Bonus subject to management approval" : "Expatriate — bonus excluded"}</p>
+      <p><strong>{terms.employeeName}</strong> · {terms.designation} · {terms.branch} · {terms.employmentLevel} · <strong>{terms.annualLeaveSource === "OUTSIDE_POLICY" ? "Outside standard annual leave policy" : terms.annualLeaveDays + " " + terms.annualLeaveUnit.replaceAll("_", " ").toLowerCase() + " annual leave"}</strong> · {terms.yearEndBonusEligible ? "Year-End Bonus subject to management approval" : "Expatriate — bonus excluded"}</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
         {fields.map(([key,label]) => <label key={key} style={{ display: "grid", gap: 4 }}>{label}{required.includes(key) ? " *" : ""}
           <input aria-label={label} disabled={key === "gross_monthly_salary" && Boolean(terms.endMonthGross)} readOnly={key === "offer_reference_number" || key === "salary_amount_in_words"}
