@@ -221,6 +221,40 @@ function createService(prisma, { benefitsOnly = false } = {}) {
    return {runId,updated:updated+addedLines.length,added:addedLines.length};
   });
  }
+ async function lateHireReviews(c,org,run) {
+  if(!benefitsOnly||!['DRAFT','REJECTED'].includes(run.status))return [];
+  const rows=await q(c,`SELECT l.id AS "lineId",e."employeeNumber",e."hireDate",e."employmentType",
+    p."fullMonthlyGross",p."employmentTypeSnapshot",r."periodMonth",l.snapshot->>'location' AS location,
+    l.snapshot->>'employeeName' AS name
+   FROM public.zermatt_midmonth_lines l
+   JOIN public.employees e ON e.id=l."employeeId" AND e."organizationId"=l."organizationId"
+   JOIN public.zermatt_midmonth_runs r ON r."organizationId"=l."organizationId"
+    AND r."periodMonth"=($3::date - interval '1 month')::date AND r.status IN ('APPROVED','PAID')
+   JOIN public.zermatt_salary_split_preparations p ON p."organizationId"=r."organizationId"
+    AND p."employeeId"=e.id AND p."effectiveFrom"=r."periodMonth"
+   WHERE l."organizationId"=$1 AND l."runId"=$2
+    AND e."hireDate"::date BETWEEN r."periodMonth" AND r."periodMonth"+14
+    AND e."hireDate"::date=p."hireDateSnapshot"::date
+    AND e."employmentType"=p."employmentTypeSnapshot"
+    AND EXISTS (SELECT 1 FROM public.zermatt_midmonth_events ev WHERE ev."runId"=r.id
+      AND ev."organizationId"=r."organizationId" AND ev.action IN ('HEAD_HR_APPROVE','GM_APPROVE')
+      AND ev."createdAt" < (e."createdAt" AT TIME ZONE 'UTC'))
+    AND NOT EXISTS (SELECT 1 FROM public.zermatt_midmonth_lines prev WHERE prev."runId"=r.id AND prev."employeeId"=e.id)
+    AND NOT EXISTS (SELECT 1 FROM public.zermatt_midmonth_balances b WHERE b."employeeId"=e.id
+      AND b."organizationId"=r."organizationId" AND b."dueMonth"=$3::date AND b.kind='UNPAID')
+    AND l."actualPaid" IS NULL AND l."paymentReference" IS NULL
+    AND l.snapshot#>>'{benefitInputs,previousShortPayment}' IS NULL
+    AND COALESCE((l.snapshot#>>'{benefitInputs,previousMonthOutstanding}')::numeric,0)=0
+    AND COALESCE((l.snapshot->>'previousUnpaid')::numeric,0)=0
+   ORDER BY e."employeeNumber"`,org,run.id,dateOnly(run.periodMonth));
+  return rows.flatMap(row=>{
+   const period=ym(row.periodMonth);
+   const allocation=splitSalary({fullMonthlyGross:row.fullMonthlyGross,employmentType:row.employmentTypeSnapshot,
+    hireDate:dateOnly(row.hireDate),periodMonth:period});
+   return allocation.midMonthPayable>0?[{lineId:row.lineId,employeeNumber:row.employeeNumber,name:row.name,location:row.location,
+    period,days:allocation.eligibleDays,amount:allocation.midMonthPayable}]:[];
+  });
+ }
  async function detail(org,user,runId,{useCurrentBankDetails=false,reviewExport=false}={}) {
   const responsibilities=await roles(prisma,org,user);if(!responsibilities.length)domain.invalid('Payroll assignment required.',403);
   const run=(await q(prisma,'SELECT * FROM public.zermatt_midmonth_runs WHERE "organizationId"=$1 AND id=$2',org,runId))[0];if(!run)domain.invalid('Payroll run not found.',404);
@@ -244,7 +278,8 @@ function createService(prisma, { benefitsOnly = false } = {}) {
   }
   if(benefitsOnly)lines.sort((a,b)=>require('./payrollRegisterExport').compareBranches(a.snapshot.location,b.snapshot.location)||String(a.snapshot.employeeNumber).localeCompare(String(b.snapshot.employeeNumber),undefined,{numeric:true}));
   const events=await q(prisma,'SELECT action,notes,"actorUserId","createdAt" FROM public.zermatt_midmonth_events WHERE "organizationId"=$1 AND "runId"=$2 ORDER BY "createdAt"',org,runId);
-  return {run,lines,events,responsibilities,...(benefitsOnly?{register:benefit.buildRegister(lines),workflow:"HEAD_HR_EXTERNAL"}:{})};
+  const lateHires=responsibilities.includes('HEAD_HR')?await lateHireReviews(prisma,org,run):[];
+  return {run,lines,events,responsibilities,lateHires,...(benefitsOnly?{register:benefit.buildRegister(lines),workflow:"HEAD_HR_EXTERNAL"}:{})};
  }
  async function ineligibleReport(org,data) {
   const periodMonth=ym(data.run.periodMonth);
@@ -320,6 +355,15 @@ function createService(prisma, { benefitsOnly = false } = {}) {
    if(current.sourceHash!==run.sourceHash)domain.invalid('Source records changed. Regenerate the draft before editing benefit inputs.');
    const line=(await q(c,'SELECT * FROM public.zermatt_midmonth_lines WHERE "organizationId"=$1 AND "runId"=$2 AND id=$3 FOR UPDATE',org,runId,lineId))[0];
    if(!line)domain.invalid('Benefit line not found.',404);
+   if(input.lateHireDecision){
+    const candidate=(await lateHireReviews(c,org,run)).find(row=>row.lineId===lineId);
+    if(!candidate||!['UNPAID','PAID'].includes(input.lateHireDecision)||
+        input.period!==candidate.period||input.amount!==candidate.amount)
+     domain.invalid('Late hire review changed or was already handled. Refresh the register.',409);
+    const unpaid=input.lateHireDecision==='UNPAID';
+    notes=`Head HR confirmed ${candidate.period} TSP ${unpaid?'unpaid':'paid separately'} for ${candidate.employeeNumber} (${candidate.days} days, NGN ${candidate.amount}).`;
+    input={...line.snapshot.benefitInputs,previousShortPayment:unpaid?candidate.amount:0};
+   }
    const previousNotes=current.lines.find(item=>item.employeeId===line.employeeId)?.impactNotes;
    const nextInput={lastPayableDate:line.snapshot.benefitInputs?.lastPayableDate,payableDays:line.snapshot.benefitInputs?.payableDays,...input};
    const payableLine=benefit.applyLastPayableDate(line.snapshot,nextInput.lastPayableDate,ym(run.periodMonth));
