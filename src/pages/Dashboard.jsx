@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import {
   lazy,
   Suspense,
@@ -226,6 +227,13 @@ function Dashboard() {
         </p>
       )}
 
+      {profile?.organization?.slug === "zermatt-liquor-limited" && !authorizationLoading &&
+        (hasPermission("employees.view") || hasPermission("recruitment.view")) && (
+        <nav aria-label="HR documents" style={{display:"flex",gap:12,flexWrap:"wrap",margin:"12px 0 18px"}}>
+          <Link style={documentShortcut} to="/documents/employment-resources?tab=jobs">Job Descriptions</Link>
+          <Link style={documentShortcut} to="/documents/employment-resources?tab=offer">Offer Letter &amp; JD</Link>
+        </nav>
+      )}
       <WorkforceKpis />
 
       <div
@@ -440,3 +448,5 @@ function MiniStat({ title, value }) {
 
 export default Dashboard;
 
+
+const documentShortcut = { background:"var(--chris-green, #087A43)",color:"#fff",fontWeight:700,borderRadius:8,padding:"10px 16px",textDecoration:"none" };
