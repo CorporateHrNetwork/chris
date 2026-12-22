@@ -19,6 +19,15 @@ const workspaces=[
 ];
 const filterKey=value=>String(value??'').trim().replace(/\s+/g,' ').toLowerCase();
 const moneyColumns=new Set(['Gross Salary','End of the Month','Mid-Month','Bonus','Overtime Pay','Public Holiday Pay','Previous Month Short Payment','Previous Month Outstanding','Previous Month Overpayment','Net']);
+function nextTransportPeriod(runs) {
+ const latest=[...(runs||[])].sort((a,b)=>String(b.periodMonth).localeCompare(String(a.periodMonth)))[0];
+ if(!latest || !['APPROVED','PAID'].includes(latest.status))return null;
+ const month=String(latest.periodMonth).slice(0,7);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return null;
+ const [year,index]=month.split('-').map(Number);
+ const date=new Date(Date.UTC(year,index,1));
+ return {value:date.toISOString().slice(0,7),label:date.toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'})};
+}
 export default function TransportSupportPayroll() {
  const navigate=useNavigate();
  const {hash}=useLocation();
@@ -104,6 +113,19 @@ export default function TransportSupportPayroll() {
  const registerRows=detail?.register.rows||[];
  const registerHeaders=detail?.register.headers||state?.registerHeaders||[];
  const locationColumn=registerHeaders.indexOf('Location');
+ const nextPeriod=head?nextTransportPeriod(state?.runs):null;
+ function prepareNextPeriod(){
+  setMonth(nextPeriod.value);
+  showWorkspace('transport-run');
+  requestAnimationFrame(()=>{
+   const panel=document.getElementById('tsp-prepare-period');
+   if(panel){
+    panel.open=true;
+    panel.scrollIntoView({block:'center'});
+    panel.querySelector('input[type="month"]')?.focus({preventScroll:true});
+   }
+  });
+ }
  const activeBranch=state?.activeBranch;
  const scopedRows=activeBranch?registerRows.filter(row=>filterKey(row[locationColumn])===filterKey(activeBranch)):registerRows;
  const filterColumns=[[locationColumn,'Branch'],[registerHeaders.indexOf('Department'),'Department'],[registerHeaders.indexOf('Position'),'Designation']]
@@ -194,6 +216,11 @@ export default function TransportSupportPayroll() {
   <h1>Transport Support Pay</h1>
   {detail&&<div className="tsp-kpis"><div>Payroll period<strong>{String(detail.run.periodMonth).slice(0,7)}</strong></div><div>Status<strong>{detail.run.status.replaceAll('_',' ')}</strong></div><div>Register employees<strong>{registerRows.length}</strong></div><div>Net payable<strong>{money(detail.run.netTotal??detail.lines.reduce((sum,line)=>sum+Number(line.netPay||0),0))}</strong></div></div>}
   {state?.runs?.length>0&&<label>Payroll run <select value={detail?.run.id||''} disabled={busy||!!editor} onChange={e=>act(()=>open(e.target.value))}><option value="" disabled>Select run</option>{state.runs.map(r=><option key={r.id} value={r.id}>{String(r.periodMonth).slice(0,7)} · {r.status.replaceAll('_',' ')}</option>)}</select></label>}
+  {nextPeriod&&<div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',marginBlock:12}}>
+   <strong>Next TSP period · {nextPeriod.label}</strong>
+   <span>Draft not created</span>
+   <button type="button" className="transport-primary" disabled={busy||!!editor} onClick={prepareNextPeriod}>Set up {nextPeriod.label}</button>
+  </div>}
   <nav aria-label="Transport Support workspace sections" style={{display:'flex',flexWrap:'wrap',gap:16,marginBlock:12}}>
    <button type="button" onClick={()=>showWorkspace('transport-register')} aria-pressed={workspace==='transport-register'}>TSP Register</button>
    {head&&<button type="button" disabled={!!editor} onClick={()=>showWorkspace('transport-export')} aria-pressed={workspace==='transport-export'}>Export Excel</button>}
@@ -209,7 +236,7 @@ export default function TransportSupportPayroll() {
   {!ready&&<p>Benefit processing is locked pending verified deployment. Existing records remain available for review.</p>}
   {canPay&&<button type="button" className="transport-primary" onClick={()=>{showWorkspace('transport-run');document.getElementById('transport-payment-confirmation')?.scrollIntoView({behavior:'smooth',block:'start'});}}>Mark TSP as Paid · Record Actual Payments</button>}
   <section id="transport-run" aria-label="Monthly Run" hidden={workspace!=='transport-run'}>
-  <details><summary>Prepare a monthly run</summary>
+  <details id="tsp-prepare-period"><summary>Prepare a monthly run</summary>
   <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center'}}>
    {head&&<button onClick={()=>navigate('/benefits/transport-support/preparation')}>Salary Basis Setup / Bulk Upload</button>}
    <button disabled={busy} onClick={()=>act(async()=>{await load();await loadReadiness();})}>Refresh</button>
