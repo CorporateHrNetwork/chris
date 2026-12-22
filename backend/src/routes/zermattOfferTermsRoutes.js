@@ -148,6 +148,26 @@ router.get("/:employeeNumber", async (req, res) => {
       return res.status(403).json({ status: "error", message: "Select the employee's authorized branch." });
     }
     const data = await resolveZermattOfferTerms({ organizationId: req.auth.organizationId, employeeNumber, asOf: new Date() });
+    if (req.auth.permissions?.includes("payroll.view")) {
+      try {
+        const [rate] = await prisma.$queryRawUnsafe(
+          `SELECT "amount","fullMonthlyGross","currency"
+             FROM "payroll_salary_rates"
+            WHERE "organizationId"=$1 AND "employeeId"=$2
+              AND "status"='ACTIVE' AND "frequency"='MONTHLY'
+              AND "effectiveFrom" <= GREATEST((now() AT TIME ZONE 'Africa/Lagos')::date,$3::date)
+              AND ("effectiveTo" IS NULL OR "effectiveTo" >= GREATEST((now() AT TIME ZONE 'Africa/Lagos')::date,$3::date))
+            ORDER BY "effectiveFrom" DESC,"createdAt" DESC LIMIT 1`,
+          req.auth.organizationId, employee.id, data.hireDate || null
+        );
+        if (rate?.currency === "NGN" && Number(rate.fullMonthlyGross) > 0 &&
+            Number(rate.amount) > 0 && Number(rate.amount) <= Number(rate.fullMonthlyGross)) {
+          data.endMonthGross = Number(rate.amount);
+        }
+      } catch {
+        return res.status(503).json({ status: "error", message: "Unable to verify the recorded month-end salary. Please retry." });
+      }
+    }
     return res.json({ status: "success", data });
   } catch (error) {
     console.error("Offer entitlement preview:", error);
