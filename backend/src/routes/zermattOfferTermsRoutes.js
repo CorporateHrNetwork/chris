@@ -153,7 +153,7 @@ router.get("/:employeeNumber", async (req, res) => {
     const employeeNumber = String(req.params.employeeNumber || "").trim().toUpperCase();
     const employee = await prisma.employee.findFirst({
       where: { organizationId: req.auth.organizationId, employeeNumber },
-      select: { id: true, locationId: true },
+      select: { id: true, locationId: true, designation: { select: { id:true,code:true,name:true,description:true,isActive:true } } },
     });
     if (!employee) return res.status(404).json({ status: "error", message: "Employee not found." });
     const assigned = (req.auth.availableLocations || []).map(x => x.id);
@@ -164,6 +164,10 @@ router.get("/:employeeNumber", async (req, res) => {
       return res.status(403).json({ status: "error", message: "Select the employee's authorized branch." });
     }
     const data = await resolveZermattOfferTerms({ organizationId: req.auth.organizationId, employeeNumber, asOf: new Date() });
+    if (employee.designation?.isActive) {
+      const { liveJob } = require("../services/zermattLiveJobDescription");
+      data.jobDescription = liveJob(employee.designation);
+    }
     if (req.auth.permissions?.includes("payroll.view")) {
       try {
         const [rate] = await prisma.$queryRawUnsafe(
