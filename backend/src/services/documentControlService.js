@@ -168,8 +168,10 @@ async function updateRequestStatus(prisma, { organizationId, actorUserId, reques
   return { ...current, ...patch };
 }
 
-async function getOverview(prisma, organizationId) {
-  const [records, requests] = await Promise.all([listRecords(prisma, organizationId), listRequests(prisma, organizationId)]);
+async function getOverview(prisma, organizationId, visible = () => true, files = []) {
+  const [allRecords, allRequests] = await Promise.all([listRecords(prisma, organizationId), listRequests(prisma, organizationId)]);
+  const records = [...files, ...allRecords.filter(visible)];
+  const requests = allRequests.filter(visible);
   const categories = new Set(DEFAULT_CATEGORIES);
   records.filter((row) => row.kind === "CATEGORY").forEach((row) => categories.add(row.title));
   records.forEach((row) => { if (row.category) categories.add(row.category); });

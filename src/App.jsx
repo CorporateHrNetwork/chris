@@ -16,6 +16,7 @@ const TransportSupportPreparation = lazy(() => import("./pages/benefits/Transpor
 const TransportSupportPayroll = lazy(() => import("./pages/benefits/TransportSupportPayroll"));
 const YearEndBonus = lazy(() => import("./pages/benefits/YearEndBonus"));
 const ModuleDashboard = lazy(() => import("./components/dashboard/ModuleDashboard"));
+const DocumentsWorkspace = lazy(() => import("./pages/documents/DocumentsWorkspace"));
 const ZermattEmploymentResources = lazy(() => import("./pages/documents/ZermattEmploymentResources"));
 const RecruitmentReports = lazy(() => import("./pages/RecruitmentReports"));
 import ProtectedRoute from "./components/auth/ProtectedRoute";
@@ -264,13 +265,13 @@ function App() {
         <Route path="/assets/returns" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
         <Route path="/assets/maintenance" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
         <Route path="/assets/reports" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/employee" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/hr" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/policies" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/templates" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/categories" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/expiry-tracking" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
-        <Route path="/documents/requests" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/employee" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/hr" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/policies" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/templates" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/categories" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/expiry-tracking" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
+        <Route path="/documents/requests" element={<ProtectedLayout><DocumentsWorkspace /></ProtectedLayout>} />
         <Route path="/reports/workforce-analytics" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
         <Route path="/reports/employees" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
         <Route path="/reports/headcount" element={<ProtectedLayout><PlannedWorkspace /></ProtectedLayout>} />
