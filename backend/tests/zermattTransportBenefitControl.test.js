@@ -70,13 +70,13 @@ test('worked days use end-month gross and round each amount before adding to net
  assert.deepEqual(c.buildRegister([{snapshot:result,netPay:result.netPay}]).rows[0].slice(14,16),[17307.69,11538.46]);
 });
 
-test('TSP applies the onboarding percentage and counts hire and exit dates inclusively',()=>{
+test('TSP ignores legacy onboarding overrides and counts hire and exit dates inclusively',()=>{
  const periodMonth='2026-11';
  const salary={fullMonthlyGross:150000,tspPercentage:10};
  const leaver={...employee,hireDate:'2026-11-07',exitDate:'2026-11-09',status:'TERMINATED'};
  const line=d.buildLine({employee:leaver,salary,periodMonth});
  c.applyPeriodProration(line,leaver,salary,periodMonth);
- assert.equal(line.currentEntitlement,3000);
+ assert.equal(line.currentEntitlement,7500);
  const row=c.buildRegister([{snapshot:line}]).rows[0];
  assert.equal(row[c.HEADERS.indexOf("Payable Days")],3);
  assert.match(row[21],/Mid-Month prorated: 3\/15 eligible days/);
@@ -128,4 +128,18 @@ test('manual payable days recalculate net, support zero, and restore automatic d
  assert.throws(()=>c.applyInputs(cutoff,{payableDays:11}),/cannot exceed the 10 eligible days/);
  assert.throws(()=>c.applyInputs(automatic,{payableDays:16}),/cannot exceed 15/);
  assert.throws(()=>c.applyInputs({...automatic,allocation:null},{payableDays:1}),/cannot exceed the 0 eligible days/);
+});
+
+test('January draft must balance before approval, regardless of legacy input',()=>{
+ const salary={fullMonthlyGross:200000,tspPercentage:0.07};
+ const periodMonth='2027-01';
+ const line=d.buildLine({employee,salary,periodMonth});
+ c.applyPeriodProration(line,employee,salary,periodMonth);
+ assert.equal(line.currentEntitlement,50000);
+ assert.equal(line.allocation.endMonthGross,150000);
+ const saved={employeeId:employee.id,snapshot:structuredClone(line),netPay:'50000.00'};
+ c.assertDraftAllocations([saved],[line]);
+ saved.snapshot.allocation.normalMidMonth=140;
+ assert.throws(()=>c.assertDraftAllocations([saved],[line]),/Refresh/);
+ assert.throws(()=>c.assertDraftAllocations([],[line]),/coverage/);
 });
