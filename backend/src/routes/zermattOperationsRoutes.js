@@ -85,13 +85,22 @@ router.get("/employment-resources", requireAnyPermission("employees.view", "sett
     return res.status(404).json({ status: "error", code: "ZERMATT_RESOURCE_LIBRARY_TENANT_ONLY", message: "This employment resource library is configured for Zermatt Liquor Limited." });
   }
   try {
+    const { liveJob, roleSelect } = require("../services/zermattLiveJobDescription");
+    const library = getZermattEmploymentResourceLibrary();
+    const baselines = new Map(library.jobDescriptions.map(job => [job.designationCode, job]));
+    const roles = await prisma.designation.findMany({
+      where: { organizationId: req.auth.organizationId, isActive: true },
+      select: roleSelect, orderBy: { name: "asc" }
+    });
+    library.jobDescriptions = roles.map(role => liveJob(role, baselines.get(role.code)));
+    library.summary.jobDescriptions = roles.length;
     const handbook = canReadInternalHandbook(req) ? await prisma.$queryRawUnsafe(
       'SELECT "fileName" FROM public.zermatt_internal_handbooks WHERE "organizationId" = $1',
       req.auth.organizationId
     ) : [];
     return res.json({
       status: "success",
-      data: { ...getZermattEmploymentResourceLibrary(), internalHandbook: handbook[0] || null },
+      data: { ...library, internalHandbook: handbook[0] || null },
     });
   } catch (error) {
     console.error("Load Zermatt employment resources:", error);
