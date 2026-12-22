@@ -50,7 +50,10 @@ export default function DeactivatedEmployees() {
       window.removeEventListener("chris:location-context-changed", reloadLocation);
     };
   }, [load]);
-  const employees = useMemo(() => rows.filter(employee => archiveStatuses[archive].has(employee.status)), [archive, rows]);
+  const employees = useMemo(() => rows.filter(employee =>
+    archiveStatuses[archive].has(employee.status) ||
+    (archive === "exited" && employee.status === "INACTIVE" && Boolean(employee.exitDate))
+  ), [archive, rows]);
   const branches = useMemo(() => [...new Set(employees.map((employee) => valueOf(employee.location)))].sort(), [employees]);
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();

@@ -369,6 +369,14 @@ router.get(
         : organization?.slug === "zermatt-liquor-limited" ? ["ACTIVE", "PROBATION", "LEAVE", "SUSPENDED"]
         : null;
 
+      const isZermatt = (organization || req.auth.organization)?.slug === "zermatt-liquor-limited";
+      // Legacy completed exits may retain INACTIVE. Keep them out of the
+      // deactivation list without changing their recorded separation reason.
+      const employeeScope = !statuses ? {} : !isZermatt ? { status: { in: statuses } }
+        : archive === "exited" ? { OR: [
+          { status: { in: statuses } },
+          { status: "INACTIVE", exitDate: { not: null } },
+        ] } : { status: { in: statuses }, exitDate: null };
       const { activeLocationId, locationScope, availableLocations = [] } = req.auth;
       const locationFilter = activeLocationId ? { locationId: activeLocationId }
         : archive && locationScope !== "ALL_LOCATIONS"
@@ -380,7 +388,7 @@ router.get(
           where: {
             organizationId,
             ...locationFilter,
-            ...(statuses && { status: { in: statuses } }),
+            ...employeeScope,
           },
 
           include: {
