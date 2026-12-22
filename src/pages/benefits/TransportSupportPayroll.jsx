@@ -101,6 +101,17 @@ export default function TransportSupportPayroll() {
   await apiRequest(`${api}/runs/${detail.run.id}/action`,{method:'POST',body:{action:actionName,notes,payments:actionName==='CONFIRM_PAYMENT'?detail.lines.map(l=>({lineId:l.id,...receipts[l.id]})):undefined}});
   await load();await open(detail.run.id);setMessage(actionName==='HEAD_HR_APPROVE'?'Head HR approval recorded. Export the register for external Auditor, GM and Chief Accountant processing.':'Benefit action recorded.');
  }
+ function reconcileLateHire(row,decision){
+  const unpaid=decision==='UNPAID';
+  const question=unpaid?'Confirm no separate payment was made and add '+money(row.amount)+' to Previous Month Short Payment?':'Confirm payment was made separately and record zero arrears?';
+  if(!window.confirm(row.name+' · '+row.period+' — '+question))return;
+  act(async()=>{
+   await apiRequest(`${api}/runs/${detail.run.id}/lines/${row.lineId}/benefit-inputs`,{method:'PATCH',
+    body:{inputs:{lateHireDecision:decision,period:row.period,amount:row.amount},notes:'Late hire reconciliation'}});
+   await load();await open(detail.run.id);
+   setMessage(unpaid?'Previous month short payment added.':'Separate payment recorded. No arrears added.');
+  });
+ }
  function editLine(lineId){
   const line=detail.lines.find(l=>l.id===lineId);const input=line?.snapshot.benefitInputs||{};
   setAdjustmentReason('');
@@ -127,6 +138,7 @@ export default function TransportSupportPayroll() {
   });
  }
  const activeBranch=state?.activeBranch;
+ const lateHires=(detail?.lateHires||[]).filter(row=>!activeBranch||filterKey(row.location)===filterKey(activeBranch));
  const scopedRows=activeBranch?registerRows.filter(row=>filterKey(row[locationColumn])===filterKey(activeBranch)):registerRows;
  const filterColumns=[[locationColumn,'Branch'],[registerHeaders.indexOf('Department'),'Department'],[registerHeaders.indexOf('Position'),'Designation']]
   .filter(([index,label])=>index>=0&&!(label==='Branch'&&activeBranch));
@@ -221,6 +233,15 @@ export default function TransportSupportPayroll() {
    <span>Draft not created</span>
    <button type="button" className="transport-primary" disabled={busy||!!editor} onClick={prepareNextPeriod}>Set up {nextPeriod.label}</button>
   </div>}
+  {head&&editable&&lateHires.length>0&&<section style={workflowPanel} aria-label="Late hire payment review">
+   <strong>Late hires missing from the previous TSP register ({lateHires.length})</strong>
+   <p>Check separate payments with Accounts. These amounts are excluded until you confirm they are unpaid.</p>
+   {lateHires.map(row=><div key={row.lineId} style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBlock:10}}>
+    <span>{row.name} · {row.employeeNumber} · {row.period} · {row.days} {row.days===1?'day':'days'} · {money(row.amount)}</span>
+    <button disabled={busy||!!editor||!ready||recoveryRequired} onClick={()=>reconcileLateHire(row,'UNPAID')}>Confirm unpaid and add</button>
+    <button disabled={busy||!!editor||!ready||recoveryRequired} onClick={()=>reconcileLateHire(row,'PAID')}>Already paid separately</button>
+   </div>)}
+  </section>}
   <nav aria-label="Transport Support workspace sections" style={{display:'flex',flexWrap:'wrap',gap:16,marginBlock:12}}>
    <button type="button" onClick={()=>showWorkspace('transport-register')} aria-pressed={workspace==='transport-register'}>TSP Register</button>
    {head&&<button type="button" disabled={!!editor} onClick={()=>showWorkspace('transport-export')} aria-pressed={workspace==='transport-export'}>Export Excel</button>}
