@@ -87,6 +87,7 @@ function createPrintDocument({ values, sections, brandingLogo, signatureDataUrl,
     const attachment = el("article", "", doc.body, mode === "pack" ? "offer-job-description-attachment" : "");
     if (mode === "pack") attachment.append(img.cloneNode());
     el("h1", "JOB DESCRIPTION", attachment);
+    if (jobDescription.status?.startsWith("Working draft")) el("p",jobDescription.status,attachment);
     const meta = el("div", "", attachment, "meta");
     el("p", `Position: ${values.job_title}`, meta);
     el("p", `Employee: ${values.employee_full_name}`, meta);
@@ -181,6 +182,16 @@ export default function ZermattOfferLetterComposer() {
       const detail = result.data;
       setManagerSearch(""); setSelectedManagerId(""); setManagerMatches([]);
       setSignatureDataUrl(""); setSignatureAuthorized(false);
+      const jd = detail.jobDescription;
+      if (jd && jd.jobTitle === detail.designation) {
+        const format = items => (items || []).map(item => "• " + item).join("\n");
+        setJobDescription({
+          purpose: jd.rolePurpose || "",
+          responsibilities: format(jd.responsibilities),
+          requirements: [jd.qualifications,format(jd.competencies),...(jd.compliance || [])].filter(Boolean).join("\n"),
+          status: jd.documentStatus
+        });
+      }
       setTerms(detail);
       setSelectedEmployeeNumber(employeeNumber);
       setEmployeeNameSearch(detail.employeeName || "");
@@ -309,6 +320,7 @@ export default function ZermattOfferLetterComposer() {
       </div>}
       <fieldset style={{ display: "grid", gap: 12, marginTop: 18 }}>
         <legend>Job Description attachment</legend>
+        <p role="status">{jobDescription.status || "No matching saved JD. Complete the fields for HR review."} Edits apply to this letter only.</p>
         {[
           ["purpose", "Role purpose"],
           ["responsibilities", "Key responsibilities"],
