@@ -137,7 +137,8 @@ expect(liveService, 'action: "ZERMATT_EMPLOYEE_EMPLOYMENT_LEVEL_LIVE_ACTIVATED"'
 expect(careerRoutes, '"/career/designations"', "Controlled designation catalogue endpoint missing.");
 expect(careerRoutes, '"/career/employment-levels"', "Controlled Employment Level selector endpoint missing.");
 expect(careerRoutes, '"/career/levels"', "Employment Level administration endpoint missing.");
-expect(careerRoutes, "ZERMATT_V2_LEVEL_NUMBERS", "ZERMATT administration must expose only the live V2 hierarchy.");
+expect(careerRoutes, "ZERMATT_V3_LEVEL_NUMBERS", "ZERMATT administration must expose only the live V3 hierarchy.");
+expect(careerRoutes, "[201, 202, 203, 204, 205, 206, 207]", "V3 catalogue must use current internal IDs.");
 expect(careerRoutes, "HEAD_OFFICE_REQUIRED_FOR_EMPLOYMENT_LEVEL_CONFIGURATION", "Organization-wide level edits must require HEAD OFFICE.");
 expect(careerRoutes, "EMPLOYMENT_LEVEL_IN_USE", "Level deactivation must fail closed while the level is in use.");
 expect(careerRoutes, 'action:\n              existing.isActive !== next.isActive', "Level activation/deactivation audit lifecycle missing.");

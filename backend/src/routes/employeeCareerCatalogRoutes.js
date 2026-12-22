@@ -5,7 +5,7 @@ const { listEmploymentLevels } = require("../services/designationEmploymentLevel
 
 const router = express.Router();
 const ZERMATT_SLUG = "zermatt-liquor-limited";
-const ZERMATT_V2_LEVEL_NUMBERS = [101, 102, 103, 104, 105, 106, 107];
+const ZERMATT_V3_LEVEL_NUMBERS = [201, 202, 203, 204, 205, 206, 207];
 
 router.use(requireAuth);
 
@@ -132,8 +132,8 @@ router.get(
 );
 
 // Administration endpoint used by the Employment Level configuration table.
-// ZERMATT V1 rows are historical evidence and are intentionally excluded; the
-// live administration surface always shows all seven V2 levels, including an
+// ZERMATT V1/V2 rows are historical evidence and are intentionally excluded; the
+// live administration surface always shows all seven V3 levels, including an
 // inactive level so an authorized Head Office user can reactivate it.
 router.get(
   "/career/levels",
@@ -144,14 +144,14 @@ router.get(
       const levels = await prisma.organizationEmploymentLevel.findMany({
         where: {
           organizationId: req.auth.organizationId,
-          ...(zermatt ? { levelNumber: { in: ZERMATT_V2_LEVEL_NUMBERS } } : {}),
+          ...(zermatt ? { levelNumber: { in: ZERMATT_V3_LEVEL_NUMBERS } } : {}),
         },
         orderBy: [{ displayOrder: "asc" }, { levelNumber: "asc" }],
       });
       return res.json({
         status: "success",
         data: levels,
-        configurationMode: zermatt ? "ZERMATT_V2_LIVE" : "TENANT_LEVELS",
+        configurationMode: zermatt ? "ZERMATT_V3_LIVE" : "TENANT_LEVELS",
       });
     } catch (error) {
       console.error("Employment Level administration catalogue error:", error);
@@ -182,11 +182,11 @@ router.patch(
       }
 
       const zermatt = await isZermatt(req);
-      if (zermatt && !ZERMATT_V2_LEVEL_NUMBERS.includes(levelNumber)) {
+      if (zermatt && !ZERMATT_V3_LEVEL_NUMBERS.includes(levelNumber)) {
         return res.status(409).json({
           status: "error",
           code: "ZERMATT_HISTORICAL_LEVEL_IMMUTABLE",
-          message: "Historical ZERMATT V1 Employment Levels are read-only. Edit only the live L1-L7 hierarchy.",
+          message: "Historical ZERMATT V1/V2 Employment Levels are read-only. Edit only the live L1-L7 hierarchy.",
         });
       }
 
@@ -244,7 +244,7 @@ router.patch(
             : Number(req.body.displayOrder),
         isActive: requestedActive,
         // ZERMATT public codes L1-L7 are stable identifiers. They must not be
-        // renamed because the active V2 hierarchy and downstream rules use them.
+        // renamed because the active V3 hierarchy and downstream rules use them.
         code: zermatt
           ? existing.code
           : String(req.body?.code ?? existing.code).trim() || existing.code,

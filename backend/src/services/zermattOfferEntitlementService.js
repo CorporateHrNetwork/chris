@@ -10,20 +10,23 @@ async function resolveZermattOfferTerms({ organizationId, employeeNumber, asOf =
     select: { id: true },
   });
   if (!annualType) throw new Error("AUTHORITATIVE_ANNUAL_LEAVE_TYPE_MISSING");
+  const leavePolicy = { status: "ACTIVE", isActive: true, effectiveFrom: { lte: asOf },
+    OR: [{ effectiveTo: null }, { effectiveTo: { gte: asOf } }] };
   const allocation = await prismaClient.leaveEntitlementAllocation.findFirst({
-    where: { organizationId, employeeId: employee.id, leaveYear: year, leaveTypeId: annualType.id },
+    where: { organizationId, employeeId: employee.id, leaveYear: year, leaveTypeId: annualType.id, leavePolicy, levelNumber: effective.levelNumber, effectiveDate: { lte: asOf } },
     orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }],
   });
   const matrix = await prismaClient.leaveEntitlementMatrixRule.findFirst({
     where: {
-      organizationId, leaveTypeId: annualType.id, levelNumber: effective.levelNumber,
+      organizationId, leaveTypeId: annualType.id, leavePolicy, levelNumber: effective.levelNumber,
       isActive: true, effectiveFrom: { lte: asOf },
       OR: [{ effectiveTo: null }, { effectiveTo: { gte: asOf } }],
     },
     orderBy: { effectiveFrom: "desc" },
   });
   const expatriate = isExpatriate(employee.employmentType);
-  const leaveDays = expatriate ? 45 : allocation ? Number(allocation.baseEntitlement) : matrix ? Number(matrix.defaultEntitlement) : null;
+  const useAllocation = allocation && (allocation.method !== "AUTOMATIC_NEW_HIRE" || Number(allocation.baseEntitlement) === Number(matrix?.defaultEntitlement));
+  const leaveDays = expatriate ? 45 : useAllocation ? Number(allocation.baseEntitlement) : matrix ? Number(matrix.defaultEntitlement) : null;
   const leaveUnit = matrix?.unit || "CALENDAR_DAYS";
   if (leaveDays == null || !Number.isFinite(leaveDays)) throw new Error("AUTHORITATIVE_ANNUAL_LEAVE_ENTITLEMENT_MISSING");
   return {
@@ -36,7 +39,7 @@ async function resolveZermattOfferTerms({ organizationId, employeeNumber, asOf =
     employmentLevel: effective.employmentLevel?.code || "",
     annualLeaveDays: leaveDays,
     annualLeaveUnit: leaveUnit,
-    annualLeaveSource: expatriate ? "EXPATRIATE_POLICY_EXCEPTION" : allocation ? "EMPLOYEE_APPROVED_ENTITLEMENT" : "EFFECTIVE_LEVEL_POLICY_MATRIX",
+    annualLeaveSource: expatriate ? "EXPATRIATE_POLICY_EXCEPTION" : useAllocation ? "EMPLOYEE_APPROVED_ENTITLEMENT" : "EFFECTIVE_LEVEL_POLICY_MATRIX",
     yearEndBonusEligible: !expatriate,
     yearEndBonusClause: expatriate
       ? "Expatriates are not eligible for the Zermatt Year-End Bonus."
