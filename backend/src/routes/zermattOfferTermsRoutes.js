@@ -77,25 +77,41 @@ router.get("/managers/search", async (req,res) => {
   try {
     if (req.auth.organization?.slug !== "zermatt-liquor-limited") return res.status(404).json({ status:"error",message:"Not available for this organization." });
     const query=String(req.query.name || "").trim().replace(/\s+/g, " ");
-    if (query.length < 2 || query.length > 100) return res.status(400).json({ status:"error",message:"Enter at least two letters of the reporting manager's name." });
-    const tokens=query.split(" ").slice(0,8);
-    const records=await prisma.employee.findMany({
-      where: {
-        organizationId:req.auth.organizationId,
-        ...scopedLocationWhere(req),
-        status: { in: ["ACTIVE","PROBATION","LEAVE","SUSPENDED"] },
-        AND: tokens.map(token=>({ OR: [
-          {firstName:{contains:token,mode:"insensitive"}},
-          {middleName:{contains:token,mode:"insensitive"}},
-          {lastName:{contains:token,mode:"insensitive"}}
-        ]}))
-      },
-      select: {id:true,employeeNumber:true,firstName:true,middleName:true,lastName:true,
-        designation:{select:{name:true}}, location:{select:{name:true}}},
-      orderBy:[{firstName:"asc"},{lastName:"asc"}],take:25
+    const employeeNumber=String(req.query.employeeNumber || "").trim().toUpperCase();
+    if (!employeeNumber || query.length > 100) return res.status(400).json({status:"error",message:"Select an employee and enter up to 100 characters."});
+    const organizationId=req.auth.organizationId;
+    const scope={organizationId,...scopedLocationWhere(req)};
+    const current={status:{in:["ACTIVE","PROBATION","LEAVE"]},exitDate:null};
+    const assignment={organizationId,effectiveTo:null,effectiveFrom:{lte:new Date()}};
+    const employee=await prisma.employee.findFirst({
+      where:{...scope,employeeNumber},
+      select:{id:true,departmentId:true,locationId:true,designation:{select:{reportsToDesignationId:true}},
+        lineManagerAssignments:{where:assignment,orderBy:{effectiveFrom:"desc"},take:1,select:{managerEmployeeId:true}}}
     });
+    if (!employee) return res.status(404).json({status:"error",message:"Employee unavailable in this branch."});
+    const assigned=employee.lineManagerAssignments[0]?.managerEmployeeId;
+    const eligible=assigned ? [{id:assigned}] : [];
+    if (employee.departmentId && employee.locationId) {
+      const unit={departmentId:employee.departmentId,locationId:employee.locationId};
+      eligible.push({managedEmployeeAssignments:{some:{...assignment,employee:{...current,...unit,organizationId}}}});
+      const role=employee.designation?.reportsToDesignationId;
+      if (role) eligible.push({...unit,designationId:role});
+    }
+    if (!eligible.length) return res.json({status:"success",data:[]});
+    const tokens=query.split(" ").filter(Boolean);
+    const records=await prisma.employee.findMany({
+      where:{...scope,...current,NOT:{id:employee.id},OR:eligible,
+        AND:tokens.map(token=>{
+          const match={contains:token,mode:"insensitive"};
+          return {OR:[{firstName:match},{middleName:match},{lastName:match},{employeeNumber:match},{designation:{name:match}}]};
+        })},
+      select:{id:true,employeeNumber:true,firstName:true,middleName:true,lastName:true,
+        department:{select:{name:true}},designation:{select:{name:true}},location:{select:{name:true}}},
+      orderBy:[{firstName:"asc"},{lastName:"asc"}]
+    });
+    records.sort((a,b)=>Number(b.id===assigned)-Number(a.id===assigned));
     return res.json({status:"success",data:records.map(row=>({
-      id:row.id,employeeNumber:row.employeeNumber,
+      id:row.id,employeeNumber:row.employeeNumber,assigned:row.id===assigned,department:row.department?.name||"",
       name:[row.firstName,row.middleName,row.lastName].filter(Boolean).join(" "),
       designation:row.designation?.name||"",branch:row.location?.name||""
     }))});
