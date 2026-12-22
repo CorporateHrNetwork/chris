@@ -4152,6 +4152,8 @@ useEffect(() => {
                 Leave Profile{leaveProfileOpen ? " • Active" : ""}
               </button>
 
+              {(getStoredOrganization()?.slug !== "zermatt-liquor-limited" ||
+                (!profile.exitDate && ["Active", "Probation", "On Leave", "Suspended"].includes(profile.status))) && (
               <button
                 type="button"
                 onClick={() => {
@@ -4171,6 +4173,7 @@ useEffect(() => {
                     ? "Continue Onboarding"
                     : "Start Onboarding"}
               </button>
+              )}
 
               <button
                 type="button"
