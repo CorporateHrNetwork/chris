@@ -1,3 +1,4 @@
+import OnboardingReader from "./OnboardingReader";
 import { useEffect, useMemo, useState } from "react";
 import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api";
 import ZermattOfferLetterComposer from "./ZermattOfferLetterComposer";
@@ -156,7 +157,7 @@ export default function ZermattEmploymentResources() {
       <Grid>{jobs.map((job) => <button type="button" key={job.id} style={{ ...card, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedJob(job)}><div style={tag}>{job.designationCode}</div><h3 style={h3}>{job.jobTitle}</h3><div style={muted}>{job.function}</div><div style={{ ...muted, marginTop: 5 }}>{job.employmentLevel}</div><div style={openText}>OPEN JOB DESCRIPTION →</div></button>)}</Grid>
       {selectedJob && <JobDescription job={selectedJob} onClose={() => setSelectedJob(null)} />}
     </>}
-    {tab === "onboarding" && <Grid>{(data.onboardingMaterials || []).map((item) => <SimpleCard key={item.id} title={item.title} content={item.content} />)}</Grid>}
+    {tab === "onboarding" && <OnboardingReader items={data.onboardingMaterials || []} />}
     {tab === "templates" && <Grid>{(data.hrTemplates || []).map((item) => <SimpleCard key={item.id} title={item.title} content={item.content} />)}</Grid>}
   </div>;
 }

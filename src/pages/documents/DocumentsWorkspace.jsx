@@ -1,3 +1,4 @@
+import OnboardingReader from "./OnboardingReader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { apiRequest, apiDownload, saveDownloadedBlob } from "../../services/api";
@@ -77,7 +78,7 @@ export default function DocumentsWorkspace() {
     }
     const term = search.trim().toLowerCase();
     if (!term) return source;
-    return source.filter((row) => [row.title, row.category, row.employeeName, row.employeeNumber, row.reference, row.owner, row.status].some((v) => String(v || "").toLowerCase().includes(term)));
+    return source.filter((row) => [row.title, row.content, row.category, row.employeeName, row.employeeNumber, row.reference, row.owner, row.status].some((v) => String(v || "").toLowerCase().includes(term)));
   }, [builtins, data, search, tab]);
 
   async function createRecord(kind) {
@@ -166,12 +167,14 @@ export default function DocumentsWorkspace() {
         <div style={rowStyle}>
           <div><h2 style={h2}>{TABS.find(([key]) => key === tab)?.[1]}</h2><p style={muted}>{tab==="employee"?"Files marked unavailable need a replacement copy from the original source.":tab==="categories"?"Standard and organisation-defined categories.":"Select a title to read library content."}</p></div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search records" style={input} />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tab==="hr"?"Search titles and full text":"Search records"} style={input} />
             {data.canManage && <button style={primaryButton} onClick={() => createRecord(KIND_BY_TAB[tab])}>+ Add</button>}
           </div>
         </div>
       </section>
-      <RecordTable rows={rows} onArchive={data.canManage ? archiveRecord : null} download={download} />
+      {tab==="hr" && rows.some(row=>row.builtin) && <OnboardingReader items={rows.filter(row=>row.builtin)} />}
+      {(tab!=="hr" || !rows.length || rows.some(row=>!row.builtin)) &&
+        <RecordTable rows={tab==="hr"?rows.filter(row=>!row.builtin):rows} onArchive={data.canManage ? archiveRecord : null} download={download} />}
     </>}
 
     {data && tab === "expiry" && <ExpiryTable rows={data.expiry || []} />}

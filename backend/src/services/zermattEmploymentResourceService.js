@@ -116,17 +116,299 @@ const EMPLOYMENT_POLICY = {
 };
 
 const ONBOARDING_MATERIALS = [
-  ["Welcome Pack", "Company overview; values; organizational structure; branch contacts; HR contacts; first-week expectations; policy links; benefits overview."],
-  ["Pre-boarding Checklist", "Approved offer; identity/contact details; bank data; statutory IDs; emergency contact; role/designation; level; location; manager; cost centre; start date; work tools; system access; induction schedule."],
-  ["Day 1 Induction Agenda", "Welcome; employment terms; handbook; payroll; leave; attendance; conduct; health/safety; security; privacy/IT; role introduction; branch tour; manager handoff; acknowledgements."],
-  ["First Week Checklist", "Role objectives; SOPs; team introductions; required systems; stock/cash/security rules where relevant; training plan; first check-in."],
-  ["30/60/90 Day Plan", "30 days: learn role and controls. 60 days: demonstrate independent delivery. 90 days: meet agreed performance/behavior standards and close probation gaps."],
-  ["Manager Onboarding Checklist", "Confirm workstation/tools; introduce team; explain KPIs; assign buddy; review JD; set probation objectives; schedule check-ins; document training and concerns."],
-  ["Payroll & Benefits Orientation", "Salary authority; pay cycle; statutory deductions; pension; leave allowance; loans/salary advances; payslips; correction process; employee responsibility for accurate records."],
-  ["Leave & Attendance Orientation", "Work schedule; clocking/manual controls; lateness/absence; leave entitlement; request/approval; handover/replacement; return-to-work."],
-  ["Health, Safety & Security Induction", "Emergency exits; fire response; incident reporting; prohibited conduct; safe manual handling; branch-specific hazards; security escalation."],
-  ["Data Privacy & IT Security Induction", "Acceptable use; password/MFA hygiene; phishing; employee/customer confidentiality; authorized access; reporting suspected incidents."],
-  ["Probation Review Form", "Objectives; achievements; attendance/conduct; capability gaps; training/coaching; employee comments; manager recommendation; HR review; confirmation/extension decision."],
+  ["Welcome Pack", `Welcome to Zermatt Liquor Limited. Use this pack to find your team, prepare for your first shift and know where to take a question.
+
+1. Our business and culture
+Zermatt operates sports bar, restaurant, nightclub, wine retail and wholesale businesses. Our work brings together guest service, kitchen and bar operations, sales, stores, finance, security and support teams.
+Professionalism means being ready for your shift and following through on commitments. Teamwork includes giving the next shift a clear handover. Show respect by listening to colleagues and guests. If you see a better way to work, discuss it with your supervisor before changing an established procedure.
+
+2. Your team and contacts
+Ask Branch HR to complete these details before your first shift. Use approved business contact channels.
+Branch and reporting point __________________________
+Department and role ________________________________
+First shift date and time ____________________________
+Line Manager and contact ___________________________
+Supervisor or mentor _______________________________
+Branch HR and contact ______________________________
+Duty manager and security contact ____________________
+Head Office HR escalation channel ____________________
+
+3. Finding help
+Take duty assignments, service questions and shift handovers to your supervisor. Contact HR about your offer, attendance corrections, leave, benefits or a workplace concern. If the concern involves your supervisor, speak directly with HR. Ask the duty manager who is responsible for emergencies on your shift.
+
+4. Your first week
+☐ Check your role, branch, reporting line and start date against your appointment letter.
+☐ Attend induction, meet your mentor and walk through your work area.
+☐ Learn the attendance procedure and how to report a missed entry.
+☐ Review the procedures for your role and agree on your first supervised task.
+☐ Arrange a first-week check-in and note any missing tools or access.
+
+5. Policies, pay and benefits
+Ask HR for the current Employee Handbook and the procedures for your role. HR can find the handbook under Documents → Company Policies in CHRiS. Ask about your pay cycle, payslips, applicable leave, transport support, pension and other benefits. Your appointment terms and approved policies determine eligibility.
+Questions for the first check-in ______________________
+Employee and date _________________________________
+HR representative and date __________________________`],
+  ["Pre-boarding Checklist", `Complete before the employee reports for duty. Branch HR coordinates the checks with the hiring manager. Record outstanding work and its owner. Keep confidential documents in the authorised employee record.
+
+1. Appointment and identity
+☐ Match the approved offer to the employee’s name, role, employment type, location, start date and reporting line.
+☐ Check whether the employee already has a CHRiS record or an earlier employment episode before creating a new record.
+☐ Verify identity and contact information through the approved process. Confirm emergency contact details privately.
+☐ Identify any role-specific qualifications or documents still outstanding. Record the expected submission date.
+
+2. Position and salary setup
+☐ Check the department, designation, employment level, cost centre and effective date against the approved requisition.
+☐ Confirm the assigned Line Manager and that the manager can access the assessment workflow.
+☐ Enter the approved full monthly gross once. Verify the month-end amount and standard TSP together equal the approved gross before proration.
+☐ Flag a late start entry to Head HR if the employee joined during an already approved TSP period.
+☐ Verify bank details, applicable statutory identifiers and pension information through the secure HR channel. Do not copy account numbers onto this checklist.
+
+3. Workspace and induction
+☐ Confirm the first shift, reporting point, uniform, tools and any required protective equipment.
+☐ Arrange the minimum systems and premises access needed for the role. Record who will activate each item.
+☐ Confirm the mentor, induction host and first-week training timetable.
+☐ Send reporting instructions through an approved channel and confirm receipt.
+
+4. Readiness review
+Employee number and branch _________________________
+Open item / owner / due date _________________________
+Decision   ☐ Ready   ☐ Pending HR review
+Prepared by / date __________________________________
+Reviewed by / date __________________________________`],
+  ["Day 1 Induction Agenda", `Use this agenda for the first working day. HR and the duty manager may adapt the suggested timings to the shift. Complete any required safety briefing before the employee begins the relevant task.
+
+1. Welcome and introductions · 15 minutes
+HR introduces the employee to the branch, explains the business and confirms the reporting line. Show the employee where to keep personal belongings and where to ask for help.
+☐ Confirm preferred name, employee number, duty station and mentor.
+
+2. Appointment and working arrangements · 25 minutes
+Review the offer, job description, shift roster, breaks, attendance recording and notice of absence. Explain who approves schedule changes and how to raise a question about employment terms.
+☐ Give the employee access to the current handbook and record questions.
+
+3. Pay, leave and conduct · 25 minutes
+Demonstrate where to find payslips and request leave. Explain the difference between regular salary and any applicable transport support. Discuss customer service, respectful conduct, confidentiality and how to raise a concern.
+☐ Ask the employee to identify the right contact for payroll and attendance corrections.
+
+4. Site walk and security · 30 minutes
+The duty manager leads a walk through the actual work area. Point out emergency routes, the assembly point, first-aid contacts, restricted areas and how to report a hazard. Explain local controls for cash, stock, keys and devices.
+☐ Record any site briefing that needs a follow-up demonstration.
+
+5. Role introduction and handover · 30 minutes
+The manager demonstrates a routine task and the expected standard. Let the employee describe the steps and practise under supervision. Agree on the next shift and first check-in.
+Employee / induction date ____________________________
+Facilitators / topics outstanding _______________________
+Employee acknowledgement __________________________
+Supervisor accepting handover ________________________`],
+  ["First Week Checklist", `The employee and supervisor should review this checklist together by the end of the first working week. Tick only activities completed or demonstrated. Mark irrelevant items N/A.
+
+1. Role and relationships
+☐ Explain the purpose of the role and identify three responsibilities from the job description.
+☐ Meet the team members who supply information, approve work or receive the shift handover.
+☐ Identify the supervisor, mentor and HR contact for this branch.
+☐ Agree on the first three objectives, the evidence to keep and the review dates.
+
+2. Procedures and systems
+☐ Locate the current SOPs for the role. Review one routine procedure and one exception with the supervisor.
+☐ Demonstrate attendance recording and report a sample missed entry through the correct channel.
+☐ Verify that the employee can access required systems using an individual account.
+☐ Explain how to report equipment faults, missing access or a request outside the employee’s authority.
+
+3. Supervised practice
+☐ Complete a routine task while the supervisor observes accuracy, service and safe working.
+☐ Where relevant, demonstrate stock counts, cash reconciliation, issue of keys or handover of equipment.
+☐ Explain what to do when a guest complains, a count differs or an item is damaged.
+☐ Practise a shift handover, including unresolved work and the person taking responsibility.
+
+4. First check-in
+Employee / department / dates ________________________
+What went well _____________________________________
+Task requiring more practice __________________________
+Support agreed / owner / due date _____________________
+Next check-in ______________________________________
+Employee / supervisor _______________________________`],
+  ["30/60/90 Day Plan", `Use this plan to agree on outcomes with the Line Manager. The checkpoints guide development. HR must confirm the actual probation dates from the appointment and CHRiS record.
+
+1. Agree on measures before starting
+Select three role-specific outcomes. For each, record the expected result, how it will be measured, the source of evidence and a review date. For example, an Accounts Assistant could reconcile an assigned batch, flag unmatched entries and submit the exception list by the agreed deadline.
+Outcome 1 / measure / evidence _______________________
+Outcome 2 / measure / evidence _______________________
+Outcome 3 / measure / evidence _______________________
+
+2. Days 1–30 · Learn and practise
+Review the job description, service standards and key controls. Shadow a colleague, practise core tasks with supervision and explain when to escalate. Keep a short record of training and feedback.
+Manager check: Observe a complete task, compare it with the agreed standard and demonstrate any missed step.
+Evidence / gap / support agreed _______________________
+
+3. Days 31–60 · Deliver with increasing independence
+Take responsibility for agreed work within assigned authority. Track deadlines, accuracy and handovers. Bring one example of an exception and explain how it was resolved.
+Manager check: Sample completed work, review any recurring errors and agree on one improvement with a due date.
+Progress against each measure ________________________
+
+4. Days 61–90 · Demonstrate consistency
+Review results across several shifts or reporting periods. Discuss conduct, attendance, feedback and unresolved training needs. Separate verified performance gaps from delays caused by missing access or equipment.
+Manager check: Review the evidence with the employee and prepare the formal probation assessment when due.
+Final evidence / next milestone ________________________
+Employee / Line Manager / review date _________________`],
+  ["Manager Onboarding Checklist", `The Line Manager owns the role-specific introduction and follow-up. Coordinate with Branch HR and identify a supervisor or mentor for the probation period.
+
+1. Before resumption
+☐ Read the approved job description. List the tasks the employee can perform independently and those requiring sign-off.
+☐ Confirm the workstation, equipment, roster, access requests and training arrangements.
+☐ Select a mentor who is available on the employee’s shift. Agree on when the mentor will report progress.
+☐ Prepare examples of good work and common errors using anonymised material.
+
+2. First shift
+☐ Introduce the team, reporting line and escalation contacts. Explain how the role affects the next team or shift.
+☐ Walk through the work area and confirm completion of required safety instruction.
+☐ Demonstrate a key task and observe the employee repeating it. Record any follow-up training.
+☐ Explain how to raise concerns privately and where to obtain HR support.
+
+3. Objectives and follow-up
+☐ Agree on measurable probation objectives and explain the evidence expected for each.
+☐ Schedule first-week and periodic check-ins. Confirm the formal review date with HR.
+☐ Record feedback with dates, observable examples, employee comments and support offered.
+☐ Follow up on gaps in access, equipment or training before assessing performance.
+☐ Review progress with the employee and submit the assessment through ESS when due.
+
+4. Handover to HR
+Employee / role / location ____________________________
+Mentor / manager ___________________________________
+Outstanding action / owner / date _____________________
+Training record reference ____________________________
+Next review and manager signature ____________________`],
+  ["Payroll & Benefits Orientation", `Use this guide during a private payroll briefing. Have the employee’s approved appointment or salary revision available. Discuss personal figures only with the employee and authorised HR staff.
+
+1. Understanding the pay cycle
+The approved full monthly gross is the starting salary before deductions. For eligible full-time employees, CHRiS divides this amount between mid-month Transport Support Pay (TSP) and month-end salary. TSP forms part of the gross salary.
+• Below ₦100,000, the standard split is 16% TSP and 84% month-end.
+• At ₦100,000 or more, the standard split is 25% TSP and 75% month-end.
+• For an ineligible employment type, the standard TSP allocation is zero. Ask HR to confirm the employment type on record.
+
+2. Worked example
+On ₦200,000 full monthly gross, the standard TSP is ₦50,000 and the month-end allocation is ₦150,000. For a start on the 15th, one eligible TSP day gives ₦50,000 ÷ 15 = ₦3,333.33. Month-end proration is calculated separately.
+If the employee joined after the TSP register was approved, ask HR to check the approved period and any separate payment with Accounts before carrying a shortfall forward.
+
+3. Reading the payslip
+☐ Check the pay period, employee number, salary basis and payable days.
+☐ Compare allowances, overtime and adjustments with approved records.
+☐ Ask HR to explain applicable PAYE, pension and other deductions. Check any approved loan or salary advance recovery against its schedule.
+☐ Confirm eligibility for leave allowance and other benefits using the appointment terms and handbook.
+
+4. Reporting a discrepancy
+Open ESS → Payslips. Give HR the period, disputed line, expected amount and the supporting reference through a private channel. Ask for the correction reference and follow-up date. Report changed bank or pension details through the approved verification process.
+Briefing date / HR representative ______________________
+Question / follow-up date _____________________________`],
+  ["Leave & Attendance Orientation", `Use your assigned roster and the current handbook to plan attendance and leave. Ask your supervisor to demonstrate the local attendance method before the first shift.
+
+1. Recording attendance
+Confirm the shift date, reporting time and location. Record attendance using your own authorised method. Where the branch uses a manual register, follow the supervisor’s instructions for recording arrival and departure.
+For a missed clocking, give your supervisor the date, actual time and supporting evidence. Ask for the correction to be checked before payroll closes.
+
+2. Delay or unexpected absence
+Contact your supervisor as soon as you know you may be late or absent. Explain the affected shift, likely return and any urgent duties that need cover. Follow HR instructions for supporting documents and keep private medical information in the designated HR channel.
+
+3. Planning a leave request
+☐ Check your eligibility, leave type and available balance in ESS → Leave & Attendance.
+☐ Confirm the start date, return date and applicable public holidays with HR.
+☐ Agree on a handover or replacement with the manager and record the covering colleague.
+☐ Submit the request and any required evidence. Check its approval status before relying on planned leave.
+☐ Hand over pending matters, deadlines, keys or equipment through the approved process. Never hand over account passwords.
+
+4. Returning to work
+Report to the supervisor and complete the branch return process. If a change to the return date is needed, notify HR promptly. If approved leave appears as absence, provide the approval reference and dates for correction. HR should check the approval before processing any absence deduction.
+Roster contact / reporting channel _____________________
+Handover recipient / open duties ______________________
+Leave reference / expected return _____________________`],
+  ["Health, Safety & Security Induction", `The duty manager or designated safety lead should deliver this briefing at the actual worksite. Follow the site emergency plan and instructions from trained responders. Complete the walk-through before signing.
+
+1. Walk the emergency route
+☐ Point out the alarm, primary exit, alternative exit and assembly point. Walk the routes with the employee.
+☐ Identify the person who coordinates evacuation, the first-aid contact and the security post.
+☐ Explain how to raise an alarm, request help, account for staff and report a missing person. Follow evacuation instructions and wait for authorised clearance before re-entry.
+
+2. Recognise hazards in the work area
+☐ Kitchen and bar teams should identify hot surfaces, wet floors, broken glass, sharp tools and equipment that requires training.
+☐ Stores and receiving teams should review lifting aids, clear routes, stacking rules and when to request assistance with a load.
+☐ Floor and security teams should review crowd movement, restricted areas, guest incidents and escalation to the duty manager.
+☐ Office and retail teams should identify trip hazards, safe equipment use and controls for visitors, cash and keys.
+
+3. Report and escalate
+Stop the affected task if it is unsafe. Alert the supervisor or designated responder. Keep others away from danger where safe to do so. Report injuries, near misses, damaged equipment and threats through the site reporting channel. Record the time, location, facts and people notified.
+Do not obstruct escape routes, bypass equipment safeguards, enter restricted areas without authority or attempt an intervention beyond your training.
+
+4. Site-specific record
+Branch / work area __________________________________
+Assembly point / alternative route _____________________
+Emergency contact / first aider ________________________
+Security escalation contact ___________________________
+Employee demonstration / remaining training ___________
+Facilitator / employee / date __________________________`],
+  ["Data Privacy & IT Security Induction", `This induction covers employee records, customer information, internal reports and work devices. Ask the team lead to demonstrate the approved tools and reporting channels for this role.
+
+1. Access and account use
+☐ Sign in with your own account. Request only the access your duties require.
+☐ Use a unique password and enable multi-factor authentication where available. Keep passwords, verification codes and reset links private.
+☐ Lock the screen when leaving a workstation and sign out of shared devices. Report unexpected access to another employee’s information.
+
+2. Handling information
+Check the recipient, purpose and attachment before sharing a record. Use approved business channels. Share only what the recipient needs. Keep payslips, identity documents, bank details, disciplinary records and customer information away from public screens and group chats.
+Collect printed records promptly. Store paper files in the assigned location and follow HR instructions for returning or disposing of them.
+
+3. Spotting suspicious requests
+A message may appear to come from a manager and ask for an urgent change to payment details. Pause and verify the instruction through a known contact or the established approval workflow. Avoid opening unexpected links or attachments. Report suspicious messages to the designated support contact.
+
+4. Responding to an incident
+Report a lost device, misplaced file, unexpected login or message sent to the wrong person promptly. Give the time, system, type of information involved and action already taken. Preserve relevant evidence through the approved channel. Follow IT and HR instructions for containment and follow-up.
+Approved storage and sharing channel __________________
+IT support / HR contact ______________________________
+Employee explains how to report a suspected incident ☐
+Employee / facilitator / date __________________________`],
+  ["Probation Review Form", `Use this worksheet to prepare a probation assessment. Complete the formal submission in CHRiS. The worksheet does not change employment status.
+
+1. Employee and review details
+Employee name / number _____________________________
+Branch / department / role ____________________________
+Line Manager / HR coordinator _________________________
+Employment start / probation end ______________________
+Review period / cycle / meeting date ___________________
+
+2. Objectives and results
+For each objective, compare the expected standard with actual delivery. Cite dated examples or records and explain any changes to the duties or working conditions.
+Objective 1 / expected result __________________________
+Actual result / evidence ______________________________
+Objective 2 / expected result __________________________
+Actual result / evidence ______________________________
+Objective 3 / expected result __________________________
+Actual result / evidence ______________________________
+
+3. Conduct, attendance and capability
+Describe observed teamwork, customer service, reliability and compliance with role procedures. Verify attendance against the roster and approved leave before recording an exception.
+Achievements and strengths __________________________
+Conduct examples / dates _____________________________
+Attendance and verified exceptions ____________________
+Capability gaps / impact ______________________________
+Training or coaching provided / outcome ________________
+Further support / responsible person / review date _______
+
+4. Employee comments
+Invite the employee to describe achievements, obstacles, disagreements and support required. Record the response accurately. Acknowledgement records participation in the discussion.
+Comments __________________________________________
+Employee acknowledgement / date _____________________
+
+5. Line Manager recommendation
+☐ Confirm employment   ☐ Extend probation   ☐ Terminate employment
+Reason and supporting evidence _______________________
+If extended, proposed end date and improvement goals ____
+Manager signature / date _____________________________
+Submit through ESS → Probation Assessments → Open review → Submit to Head HR.
+
+6. HR review and decision
+Branch HR verification / outstanding evidence ____________
+Head HR review   ☐ Return for clarification   ☐ Record decision
+Final outcome / reason / effective date _________________
+Extension end date / support / follow-up ________________
+Head HR signature / date / CHRiS reference _____________
+Record the authorised outcome in CHRiS. Where separation applies, follow the controlled clearance and settlement process.`],
 ];
 
 const HR_TEMPLATES = [
