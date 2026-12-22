@@ -57,6 +57,8 @@ async function ensureEntitlementMatrixDefaults({ organizationId, actorUserId, tx
   const effectiveFrom = new Date(Date.UTC(2000, 0, 1));
   for (const level of levels) {
     for (const { key, policy } of baseline) {
+      // V3 annual rates are maintained in the effective matrix. Never seed a competing generic rate.
+      if (key === "ANNUAL" && policy.entitlementRules?.hierarchyVersion === "V3") continue;
       const defaultEntitlement = key === "ANNUAL"
         ? ANNUAL_BY_LEVEL.get(level.levelNumber) ?? Number(policy.entitlementDays)
         : key === "SICK" ? 12 : 5;
@@ -239,7 +241,9 @@ async function buildProvisioningPreview({
     for (const policy of policies) {
       const configuredRule = ruleMap.get(`${level.levelNumber}:${policy.id}`);
       const baselineKey = typeKey(policy);
-      const recommendedDefault = baselineKey === "ANNUAL"
+      const recommendedDefault = baselineKey === "ANNUAL" && policy.entitlementRules?.hierarchyVersion === "V3"
+        ? (/^expatriate$/i.test(employee.employmentType) ? 45 : null)
+        : baselineKey === "ANNUAL"
         ? ANNUAL_BY_LEVEL.get(level.levelNumber) ?? Number(policy.entitlementDays)
         : baselineKey === "SICK" ? 12
           : baselineKey === "UNPAID" ? 5
@@ -459,6 +463,7 @@ async function provisionNewEmployeeEntitlements({ organizationId, employeeNumber
     });
     if (preview.summary.exceptions) throw new Error("EMPLOYMENT_LEVEL_MAPPING_REQUIRED");
     if (preview.summary.conflicts) throw new Error("MULTIPLE_POLICIES_FOR_LEAVE_TYPE");
+    if (preview.summary.matrixRequired) throw new Error("ENTITLEMENT_MATRIX_REQUIRED");
     const created = [];
     for (const row of preview.rows.filter((item) => item.status === "READY")) {
       const balance = await client.leaveBalance.create({
