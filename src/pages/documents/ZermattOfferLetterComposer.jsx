@@ -148,11 +148,12 @@ export default function ZermattOfferLetterComposer() {
   }, [employeeNameSearch, selectedEmployeeNumber]);
   useEffect(() => {
     const query = managerSearch.trim();
-    if (selectedManagerId || !terms || query.length < 2) { setManagerMatches([]); setManagerSearching(false); return; }
+    if (selectedManagerId || !terms || !selectedEmployeeNumber) { setManagerMatches([]); setManagerSearching(false); return; }
+    setManagerSearching(true);
     let active = true;
     const timer = window.setTimeout(() => {
-      setManagerSearching(true);
-      apiRequest(`/api/zermatt/offer-terms/managers/search?name=${encodeURIComponent(query)}`)
+
+      apiRequest(`/api/zermatt/offer-terms/managers/search?name=${encodeURIComponent(query)}&employeeNumber=${encodeURIComponent(selectedEmployeeNumber)}`)
         .then(result => { if (active) setManagerMatches((result.data || []).filter(row => row.employeeNumber !== selectedEmployeeNumber)); })
         .catch(err => { if (active) { setManagerMatches([]); setError(err.message || "Unable to search reporting managers."); } })
         .finally(() => { if (active) setManagerSearching(false); });
@@ -247,20 +248,27 @@ export default function ZermattOfferLetterComposer() {
         </label>)}
       </div>
       <div style={{ marginTop: 15, maxWidth: 560 }}>
-        <label htmlFor="offer-reporting-manager">Reports to — search by name *</label>
+        <label htmlFor="offer-reporting-manager">Reports to — departmental line manager *</label>
         <input id="offer-reporting-manager" aria-label="Reports to — search by name"
-          placeholder="Type reporting manager's first name or surname"
+          placeholder="Search by name, job title or employee number"
           value={managerSearch} onChange={e => {
+
             setManagerSearch(e.target.value); setSelectedManagerId(""); setManagerMatches([]);
             setValues(v => ({ ...v, reporting_manager_or_department: "" }));
           }} />
+        {selectedManagerId && <button type="button" onClick={() => {
+          setSelectedManagerId(""); setManagerSearch("");
+          setValues(v => ({...v, reporting_manager_or_department:""}));
+
+        }}>Change manager</button>}
+        {!managerSearching && !selectedManagerId && !managerMatches.length && !error && <p role="status">{managerSearch.trim() ? "No match. Clear the search to view the departmental list." : "No eligible manager found. Check departmental reporting assignments in Line Managers."}</p>}
         {managerSearching && <p role="status">Searching reporting managers…</p>}
         {!!managerMatches.length && !selectedManagerId && <div role="listbox" aria-label="Matching reporting managers" style={{ border: "1px solid #91a99d", borderRadius: 6, padding: 4, maxHeight: 230, overflowY: "auto" }}>
           {managerMatches.map(person => <button key={person.employeeNumber} type="button"
             style={{ display:"block", width:"100%", padding:8, textAlign:"left", marginBottom:4 }}
             onClick={() => { setSelectedManagerId(person.id); setManagerSearch(person.name);
-              setManagerMatches([]); setValues(v => ({ ...v, reporting_manager_or_department: `${person.name} — ${person.designation}` })); }}>
-            {person.name} · {person.designation} · {person.branch}
+              setManagerMatches([]); setValues(v => ({ ...v, reporting_manager_or_department: [person.name, person.designation].filter(Boolean).join(" — ") })); }}>
+            {person.assigned ? "Current manager · " : ""}{person.name} · {person.employeeNumber} · {person.designation} · {person.department} · {person.branch}
           </button>)}
         </div>}
         {selectedManagerId && <p>Selected: <strong>{values.reporting_manager_or_department}</strong></p>}
@@ -295,7 +303,7 @@ export default function ZermattOfferLetterComposer() {
       <button type="button" onClick={() => setEditClauses(v => !v)}>{editClauses ? "Close clause editor" : "Customize clauses"}</button>
       {editClauses && <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
         {sections.map(([heading, text], i) => <label key={heading} style={{ display: "grid", gap: 4 }}>{heading}
-          <textarea rows={5} readOnly={i === 0 && Boolean(terms.endMonthGross)} value={text} onChange={e => setOverrides(v => ({ ...v, [i]: e.target.value }))} />
+          <textarea rows={5} readOnly={i === 12 || (i === 0 && Boolean(terms.endMonthGross))} value={text} onChange={e => setOverrides(v => ({ ...v, [i]: e.target.value }))} />
         </label>)}
         <button type="button" onClick={() => setOverrides({})}>Restore standard clauses</button>
       </div>}
