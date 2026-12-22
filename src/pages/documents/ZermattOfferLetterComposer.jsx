@@ -3,7 +3,7 @@ import { apiRequest } from "../../services/api";
 import { nairaToWords } from "../../utils/nairaToWords";
 
 const clauses = [
-  ["1. Remuneration", "Your gross monthly salary shall be {{gross_monthly_salary}} ({{salary_amount_in_words}}), payable in accordance with the Company's established payroll schedule. Applicable statutory deductions, including Pay-As-You-Earn (PAYE) tax, employee pension contributions and other lawful deductions, shall be made in accordance with prevailing legislation and Company policy."],
+  ["1. Remuneration", "Your month-end gross salary shall be {{gross_monthly_salary}} ({{salary_amount_in_words}}), payable in accordance with the Company's established payroll schedule. Applicable statutory deductions, including Pay-As-You-Earn (PAYE) tax, employee pension contributions and other lawful deductions, shall be made in accordance with prevailing legislation and Company policy."],
   ["2. Hours of Work", "Your normal working hours shall commence at {{work_start_time}}, in accordance with the duty roster applicable to your position and department. You shall be entitled to at least one (1) rest day in every seven (7) consecutive days, subject to applicable labour regulations. The Company may reasonably adjust working hours, shifts and duty schedules to meet operational requirements, subject to applicable law and reasonable notice."],
   ["3. Probationary Period", "Your employment shall be subject to a probationary period of {{probation_duration}}, commencing on your official resumption date. During probation, either party may terminate employment by giving one (1) day's written notice or payment of one (1) day's gross salary in lieu of notice, subject to applicable law. Upon satisfactory completion of probation and the relevant performance evaluation, your appointment may be confirmed in writing."],
   ["4. Payment of Salary", "The Company's payroll period runs from the first to the last day of each calendar month. Your salary shall be processed and paid according to the Company's approved salary payment schedule and applicable statutory requirements. Where employment commences or terminates during a payroll period, salary shall be calculated proportionately in accordance with the applicable payroll rules."],
@@ -31,7 +31,7 @@ const initial = {
 const fields = [
   ["employee_title", "Title"], ["employee_salutation_name", "Salutation name"],
   ["letter_date", "Letter date"], ["offer_reference_number", "Offer reference (system-generated)"],
-  ["commencement_date", "Commencement date"], ["gross_monthly_salary", "Gross monthly salary"],
+  ["commencement_date", "Commencement date"], ["gross_monthly_salary", "Month-end gross salary"],
   ["salary_amount_in_words", "Salary in words (automatic)"], ["work_start_time", "Work start time"],
   ["probation_duration", "Probation period"], ["work_location_address", "Duty station address"],
   ["authorized_signatory_name", "Company signatory"],
@@ -185,7 +185,11 @@ export default function ZermattOfferLetterComposer() {
       setEmployeeNameSearch(detail.employeeName || "");
       setMatches([]);
       const firstName = String(detail.employeeName || "").split(" ")[0];
-      setValues({ ...initial, employee_full_name: detail.employeeName || "", employee_salutation_name: firstName,
+      const salary = detail.endMonthGross > 0
+        ? "₦" + Number(detail.endMonthGross).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : "";
+      setValues({ ...initial, gross_monthly_salary: salary, salary_amount_in_words: nairaToWords(salary),
+        employee_full_name: detail.employeeName || "", employee_salutation_name: firstName,
         job_title: detail.designation || "", branch_name: detail.branch || "",
         commencement_date: detail.hireDate || "", work_location_address: detail.branch || "" });
     } catch (err) { setError(err.message || "Unable to load employee details."); }
@@ -236,7 +240,7 @@ export default function ZermattOfferLetterComposer() {
       <p><strong>{terms.employeeName}</strong> · {terms.designation} · {terms.branch} · {terms.employmentLevel} · <strong>{terms.annualLeaveDays} {terms.annualLeaveUnit.replaceAll("_", " ").toLowerCase()} annual leave</strong> · {terms.yearEndBonusEligible ? "Year-End Bonus subject to management approval" : "Expatriate — bonus excluded"}</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
         {fields.map(([key,label]) => <label key={key} style={{ display: "grid", gap: 4 }}>{label}{required.includes(key) ? " *" : ""}
-          <input aria-label={label} readOnly={key === "offer_reference_number" || key === "salary_amount_in_words"}
+          <input aria-label={label} disabled={key === "gross_monthly_salary" && Boolean(terms.endMonthGross)} readOnly={key === "offer_reference_number" || key === "salary_amount_in_words"}
             value={values[key] || ""} onChange={e => setValues(v => key === "gross_monthly_salary"
               ? { ...v, gross_monthly_salary: e.target.value, salary_amount_in_words: nairaToWords(e.target.value) }
               : { ...v, [key]: e.target.value })} />
@@ -287,11 +291,11 @@ export default function ZermattOfferLetterComposer() {
         </>}
         <p>Draft PDFs remain watermarked and require the established approval/issuance process.</p>
       </div>
-      <p style={{ marginTop: 10 }}>Authoritative annual-leave entitlement and bonus eligibility are read-only. Salary and other HR fields must be reviewed against approved records before issue.</p>
+      <p style={{ marginTop: 10 }}>{terms.endMonthGross ? "Month-end gross salary comes from the recorded salary split and excludes TSP. Correct the salary rate and reload the employee if needed." : "No split amount is available to this account. Verify the approved month-end salary with Payroll before manual entry."}</p>
       <button type="button" onClick={() => setEditClauses(v => !v)}>{editClauses ? "Close clause editor" : "Customize clauses"}</button>
       {editClauses && <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
         {sections.map(([heading, text], i) => <label key={heading} style={{ display: "grid", gap: 4 }}>{heading}
-          <textarea rows={5} value={text} onChange={e => setOverrides(v => ({ ...v, [i]: e.target.value }))} />
+          <textarea rows={5} readOnly={i === 0 && Boolean(terms.endMonthGross)} value={text} onChange={e => setOverrides(v => ({ ...v, [i]: e.target.value }))} />
         </label>)}
         <button type="button" onClick={() => setOverrides({})}>Restore standard clauses</button>
       </div>}
