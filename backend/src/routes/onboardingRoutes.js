@@ -580,6 +580,9 @@ router.get(
           where: {
             organizationId:
               req.auth.organizationId,
+            ...(req.auth.organization?.slug === "zermatt-liquor-limited" && {
+              employee: { exitDate: null, status: { in: ["ACTIVE", "PROBATION", "LEAVE", "SUSPENDED"] } },
+            }),
           },
           include: {
             employee: {
@@ -1047,6 +1050,9 @@ router.post(
             organizationId,
             employeeNumber:
               req.params.employeeNumber,
+            ...(req.auth.organization?.slug === "zermatt-liquor-limited" && {
+              exitDate: null, status: { in: ["ACTIVE", "PROBATION", "LEAVE", "SUSPENDED"] },
+            }),
           },
           include: {
             designation: {
