@@ -109,15 +109,10 @@ function createService(prisma, { benefitsOnly = false } = {}) {
   const config=await settings(c,org);
   if(!config?.enabled||dateOnly(config.activationFrom)>from)domain.invalid('Full salaries have not been activated for this month.');
   const employees=await q(c,`SELECT e.id,e."employeeNumber",CONCAT_WS(' ',e."firstName",e."middleName",e."lastName") AS "employeeName",e."employmentType",e."hireDate"${benefitsOnly?',e."exitDate"':''},e.status FROM public.employees e WHERE e."organizationId"=$1 AND e."hireDate"<=$2::date AND (e.status::text IN('ACTIVE','PROBATION','LEAVE','SUSPENDED') ${benefitsOnly?'OR e."exitDate"::date BETWEEN $3::date AND $2::date':''}) AND (${benefitsOnly?'(e."exitDate"::date BETWEEN $3::date AND $2::date) OR ':''}NOT EXISTS(SELECT 1 FROM public.employee_lifecycle_events d WHERE d."organizationId"=e."organizationId" AND d."employeeId"=e.id AND d."eventType"::text='DEACTIVATED' AND d."effectiveDate">=$3::date AND d."effectiveDate"<$3::date+interval '1 month')) ORDER BY e.id FOR SHARE`,org,end,from);
-  const rates=benefitsOnly ? await q(c,`SELECT DISTINCT ON("employeeId") id,"employeeId","fullMonthlyGross","effectiveFrom","updatedAt","tspPercentage" FROM (
-   SELECT id,"employeeId","fullMonthlyGross","effectiveFrom","createdAt" AS "updatedAt",2 AS priority,("allocationPreview"->>'tspPercentageOverride')::numeric AS "tspPercentage" FROM public.zermatt_salary_split_preparations WHERE "organizationId"=$1 AND "effectiveFrom"<=$2::date
+  const rates=benefitsOnly ? await q(c,`SELECT DISTINCT ON("employeeId") id,"employeeId","fullMonthlyGross","effectiveFrom","updatedAt" FROM (
+   SELECT id,"employeeId","fullMonthlyGross","effectiveFrom","createdAt" AS "updatedAt",2 AS priority FROM public.zermatt_salary_split_preparations WHERE "organizationId"=$1 AND "effectiveFrom"<=$2::date
    UNION ALL
-   SELECT sr.id,sr."employeeId",sr."fullMonthlyGross",sr."effectiveFrom",sr."updatedAt",1 AS priority,
-          (SELECT (p."allocationPreview"->>'tspPercentageOverride')::numeric
-             FROM public.zermatt_salary_split_preparations p
-            WHERE p."organizationId"=sr."organizationId" AND p."employeeId"=sr."employeeId"
-              AND p."effectiveFrom"<=sr."effectiveFrom"
-            ORDER BY p."effectiveFrom" DESC LIMIT 1) AS "tspPercentage"
+   SELECT sr.id,sr."employeeId",sr."fullMonthlyGross",sr."effectiveFrom",sr."updatedAt",1 AS priority
      FROM public.payroll_salary_rates sr WHERE sr."organizationId"=$1 AND sr.status='ACTIVE' AND sr."fullMonthlyGross">0 AND sr."effectiveFrom"<=$2::date AND COALESCE(sr."effectiveTo",'9999-12-31'::date)>=$3::date
   ) bases ORDER BY "employeeId","effectiveFrom" DESC,"updatedAt" DESC,priority DESC`,org,`${periodMonth}-15`,from) : await q(c,`SELECT DISTINCT ON("employeeId") id,"employeeId","fullMonthlyGross","effectiveFrom","updatedAt" FROM public.payroll_salary_rates WHERE "organizationId"=$1 AND status='ACTIVE' AND "effectiveFrom"<=$2::date AND COALESCE("effectiveTo",'9999-12-31'::date)>=$3::date ORDER BY "employeeId","effectiveFrom" DESC`,org,`${periodMonth}-15`,from);
   const balances=await q(c,`SELECT id,"employeeId",kind,amount,"dueMonth" FROM public.zermatt_midmonth_balances WHERE "organizationId"=$1 AND amount>0 AND "dueMonth"<=$2::date ORDER BY id FOR UPDATE`,org,from);
@@ -274,6 +269,10 @@ function createService(prisma, { benefitsOnly = false } = {}) {
    if(['SUBMIT','AUDIT_APPROVE','GM_APPROVE','HEAD_HR_APPROVE'].includes(action)) {
     const current=await source(c,org,ym(run.periodMonth));
     if(current.sourceHash!==run.sourceHash)domain.invalid('Salary, employee or carry-forward records changed. Return this run for correction and regenerate it.');
+    if(benefitsOnly){
+     const saved=await q(c,'SELECT "employeeId",snapshot,"netPay" FROM public.zermatt_midmonth_lines WHERE "organizationId"=$1 AND "runId"=$2 FOR UPDATE',org,runId);
+     benefit.assertDraftAllocations(saved,current.lines);
+    }
     if(!(benefitsOnly&&action==='HEAD_HR_APPROVE')&&['GM_APPROVE','HEAD_HR_APPROVE'].includes(action)&&current.lines.some(l=>l.netPay>0&&(!l.paymentDetails.bankName||!l.paymentDetails.accountName||!l.paymentDetails.accountNumber)))domain.invalid('Complete bank details before final approval. Return the run to Head HR and regenerate it after correction.');
    }
    if(action==='REOPEN_FOR_CORRECTION') {

@@ -85,11 +85,28 @@ function applyPeriodProration(line,employee,salary,periodMonth) {
  const days=eligible&&(!exit||exit>=first)
   ? Math.max(0,allocation.eligibleDays-Math.max(0,exit&&exit<last?15-Number(exit.slice(8,10)):0))
   : 0;
- const rate=allocation.midMonthPercentage>0&&salary?.tspPercentage!=null
-  ? Number(salary.tspPercentage):allocation.midMonthPercentage;
- const normalMidMonth=Math.round(cents(allocation.fullMonthlyGross)*rate/100);
+ // Only prorate the standard amount supplied by splitSalary.
+ const normalMidMonth=cents(allocation.normalMidMonth);
+ if(cents(allocation.endMonthGross)+normalMidMonth!==cents(allocation.fullMonthlyGross))
+  invalid('Salary split does not balance. Review the employee salary basis.');
  line.currentEntitlement=Math.round(normalMidMonth*days/15)/100;
- line.allocation={...allocation,midMonthPercentage:rate,normalMidMonth:normalMidMonth/100,eligibleDays:days,midMonthPayable:line.currentEntitlement};
+ line.allocation={...allocation,eligibleDays:days,midMonthPayable:line.currentEntitlement};
+}
+function assertDraftAllocations(saved,expected) {
+ const byId=new Map(expected.map(row=>[row.employeeId,row]));
+ for(const row of saved){
+  const line=byId.get(row.employeeId);
+  const a=row.snapshot?.allocation;
+  const b=line?.allocation;
+  if(!line || Boolean(a)!==Boolean(b) || (b && (
+   ['normalMidMonth','endMonthGross','fullMonthlyGross','midMonthPercentage'].some(key=>a[key]!==b[key]) ||
+   cents(a.endMonthGross)+cents(a.normalMidMonth)!==cents(line.fullMonthlyGross) ||
+   row.snapshot.fullMonthlyGross!==line.fullMonthlyGross ||
+   row.snapshot.currentEntitlement!==line.currentEntitlement)) || Number(row.netPay)!==Number(line.netPay))
+   invalid('TSP allocation changed for '+(line?.employeeNumber||'an employee')+'. Refresh and review the draft before approval.');
+  byId.delete(row.employeeId);
+ }
+ if(byId.size)invalid('TSP employee coverage changed. Refresh the draft before approval.');
 }
 function buildRegister(lines) {
  return {headers:HEADERS,rows:lines.map((line,index)=>{
@@ -139,5 +156,5 @@ function benefitTransition(status,action,roles) {
  if(!roles.includes(rule.role))invalid('The assigned '+rule.role.replaceAll('_',' ')+' must perform this action.',403);
  return rule.to;
 }
-module.exports={HEADERS,ineligibleEmployees,applyLastPayableDate,applyPeriodProration,withImpactNote,bankDetailIssues,requiresBankDetails,normalizeInputs,applyInputs,buildRegister,benefitTransition};
+module.exports={assertDraftAllocations,HEADERS,ineligibleEmployees,applyLastPayableDate,applyPeriodProration,withImpactNote,bankDetailIssues,requiresBankDetails,normalizeInputs,applyInputs,buildRegister,benefitTransition};
 

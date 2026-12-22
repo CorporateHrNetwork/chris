@@ -223,9 +223,7 @@ async function updateSalaryRate({ organizationId, actorUserId, rateId, input, pr
         organizationId, existing.employeeId, effectiveFrom
       );
       for (const basis of unactivated) {
-        const override = basis.allocationPreview?.tspPercentageOverride;
         const allocation = { ...split };
-        if (override != null) allocation.tspPercentageOverride = override;
         await tx.$executeRawUnsafe(
           `UPDATE public.zermatt_salary_split_preparations
             SET "fullMonthlyGross"=$3, "allocationPreview"=$4::jsonb,

@@ -17,3 +17,11 @@ test('future and non-fulltime hires do not receive invented support; non-NGN is 
  assert.equal(await createOpeningBenefitBasis(f.tx,{organizationId:'org',employee,salary:{amount:1000,currency:'USD',effectiveFrom:'2026-11-01'}}),null);
  assert.equal(f.writes.length,2);
 });
+
+test('onboarding rejects conflicting percentages before persisting a basis',async()=>{
+ const f=fixture();
+ const salary={amount:200000,currency:'NGN',effectiveFrom:'2026-12-15',tspPercentage:0.07};
+ await assert.rejects(createOpeningBenefitBasis(f.tx,{organizationId:'org',actorUserId:'hr',employee,salary}),/percentage override/);
+ assert.equal(f.writes.length,0);
+ assert.equal(f.audits.length,0);
+});
