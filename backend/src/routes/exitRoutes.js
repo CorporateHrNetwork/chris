@@ -1038,7 +1038,7 @@ router.post("/:id/settlement/calculate", requirePermission("employees.update"), 
 router.patch("/:id/settlement/notice-period", requirePermission("employees.update"), async (req, res) => {
   try { return res.json({ status: "success", data: await settlements.updateNoticePeriod({
     organizationId: req.auth.organizationId, actorUserId: req.auth.userId,
-    exitProcessId: req.params.id, entitledNoticeDays: req.body?.entitledNoticeDays, reason: req.body?.reason,
+    exitProcessId: req.params.id, entitledNoticeDays: req.body?.entitledNoticeDays, noticeDate: req.body?.noticeDate, noticeStatus: req.body?.noticeStatus, reason: req.body?.reason,
   }) }); }
   catch (error) { return settlementWorkflowError(res, error); }
 });
