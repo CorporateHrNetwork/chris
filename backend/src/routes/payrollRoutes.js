@@ -24,6 +24,7 @@ const {
 const {
   isZermatt,
   isHeadHr,
+  isBranchHr,
   isPayrollAuditor,
   isGeneralManager,
   isChiefAccountant,
@@ -1042,6 +1043,38 @@ router.patch("/components/:id/status", requirePermission("payroll.manage"), asyn
   }
 });
 
+// Employee-level entries only. Payroll processing, catalogue changes and cancellations
+// continue to use their existing management gates.
+function requirePayrollInputEntry(req, res, next) {
+  if (req.auth?.permissions?.includes("payroll.manage") || !isBranchHr(req)) {
+    return requirePermission("payroll.manage")(req, res, next);
+  }
+  return requirePermission("payroll.view")(req, res, () => {
+    const { activeLocationId, availableLocations = [], locationScope } = req.auth;
+    const assigned = availableLocations.map(location => location.id).filter(Boolean);
+    if (activeLocationId ? !assigned.includes(activeLocationId) : locationScope === "ALL_LOCATIONS" || assigned.length !== 1) {
+      return res.status(403).json({status:"error", message:"Select an assigned branch before recording payroll inputs."});
+    }
+    req.branchInputLocation = activeLocationId || assigned[0];
+    return next();
+  });
+}
+
+async function assertExistingInputScope(req, plan) {
+  if (!req.branchInputLocation) return;
+  const rows = await prisma.$queryRawUnsafe(
+    plan
+      ? 'SELECT "employeeId" FROM payroll_deduction_plans WHERE "organizationId"=$1 AND id=$2'
+      : 'SELECT "employeeId" FROM payroll_variable_inputs WHERE "organizationId"=$1 AND id=$2',
+    req.auth.organizationId, req.params.id
+  );
+  const employee = rows[0] && await prisma.employee.findFirst({
+    where:{organizationId:req.auth.organizationId, id:rows[0].employeeId, locationId:req.branchInputLocation},
+    select:{id:true}
+  });
+  if (!employee) throw payroll.operationalError("PAYROLL_INPUT_SCOPE_DENIED", "Select a payroll input in your assigned branch.", 403);
+}
+
 async function assertPayrollInputEmployeeScope(req, employeeNumber) {
   const normalized = String(employeeNumber || "").trim().toUpperCase();
   if (!normalized) throw payroll.operationalError("EMPLOYEE_REQUIRED", "Employee Number is required.");
@@ -1068,7 +1101,7 @@ router.get("/variable-components", requirePermission("payroll.view"), async (req
       organizationId: req.auth.organizationId,
       kind: req.query?.kind,
     });
-    return res.json({ status: "success", data });
+    return res.json({ status: "success", data, canManage: req.auth.permissions?.includes("payroll.manage") === true });
   } catch (error) {
     return sendError(res, error, "Unable to load variable payroll component catalogue.");
   }
@@ -1116,7 +1149,7 @@ router.get("/variable-inputs", requirePermission("payroll.view"), async (req, re
   }
 });
 
-router.post("/variable-inputs", requirePermission("payroll.manage"), async (req, res) => {
+router.post("/variable-inputs", requirePayrollInputEntry, async (req, res) => {
   try {
     await assertPayrollInputEmployeeScope(req, req.body?.employeeNumber);
     const data = await variablePayroll.createVariableInput({
@@ -1139,8 +1172,9 @@ router.post("/variable-inputs", requirePermission("payroll.manage"), async (req,
   }
 });
 
-router.patch("/variable-inputs/:id", requirePermission("payroll.manage"), async (req, res) => {
+router.patch("/variable-inputs/:id", requirePayrollInputEntry, async (req, res) => {
   try {
+    await assertExistingInputScope(req, false);
     if (req.body?.employeeNumber) await assertPayrollInputEmployeeScope(req, req.body.employeeNumber);
     const data = await variablePayroll.updateVariableInput({
       organizationId: req.auth.organizationId,
@@ -1196,7 +1230,7 @@ router.get("/deduction-plans", requirePermission("payroll.view"), async (req, re
   }
 });
 
-router.post("/deduction-plans", requirePermission("payroll.manage"), async (req, res) => {
+router.post("/deduction-plans", requirePayrollInputEntry, async (req, res) => {
   try {
     await assertPayrollInputEmployeeScope(req, req.body?.employeeNumber);
     const data = await variablePayroll.createDeductionPlan({
@@ -1219,8 +1253,9 @@ router.post("/deduction-plans", requirePermission("payroll.manage"), async (req,
   }
 });
 
-router.patch("/deduction-plans/:id", requirePermission("payroll.manage"), async (req, res) => {
+router.patch("/deduction-plans/:id", requirePayrollInputEntry, async (req, res) => {
   try {
+    await assertExistingInputScope(req, true);
     if (req.body?.employeeNumber) await assertPayrollInputEmployeeScope(req, req.body.employeeNumber);
     const data = await variablePayroll.updateDeductionPlan({
       organizationId: req.auth.organizationId,
@@ -1268,7 +1303,7 @@ router.delete("/deduction-plans/:id", requirePermission("payroll.manage"), async
 });
 
 
-router.get("/variable-inputs/template", requirePermission("payroll.manage"), async (req, res) => {
+router.get("/variable-inputs/template", requirePayrollInputEntry, async (req, res) => {
   try {
     const kind = String(req.query?.kind || "ALLOWANCE").trim().toUpperCase();
     if (!["ALLOWANCE", "DEDUCTION"].includes(kind)) throw payroll.operationalError("INVALID_COMPONENT_KIND", "Template kind must be ALLOWANCE or DEDUCTION.");
@@ -1310,7 +1345,7 @@ async function prepareVariableInputWorkbook(req, buffer, requestedKind) {
     variablePayroll.listVariableComponents({ organizationId: req.auth.organizationId, kind }),
     payroll.listPeriods({ organizationId: req.auth.organizationId }),
     prisma.employee.findMany({
-      where: { organizationId: req.auth.organizationId },
+      where: { organizationId: req.auth.organizationId, ...(req.branchInputLocation ? {locationId:req.branchInputLocation} : {}) },
       select: { employeeNumber: true, firstName: true, middleName: true, lastName: true, locationId: true },
     }),
   ]);
@@ -1432,7 +1467,7 @@ async function prepareVariableInputWorkbook(req, buffer, requestedKind) {
   });
 }
 
-router.post("/variable-inputs/bulk/preview", requirePermission("payroll.manage"), upload.single("file"), async (req, res) => {
+router.post("/variable-inputs/bulk/preview", requirePayrollInputEntry, upload.single("file"), async (req, res) => {
   try {
     if (!req.file?.buffer) throw payroll.operationalError("IMPORT_FILE_REQUIRED", "Select an Excel file to validate.");
     const rows = await prepareVariableInputWorkbook(req, req.file.buffer, req.query?.kind);
@@ -1450,7 +1485,7 @@ router.post("/variable-inputs/bulk/preview", requirePermission("payroll.manage")
   }
 });
 
-router.post("/variable-inputs/bulk/import", requirePermission("payroll.manage"), upload.single("file"), async (req, res) => {
+router.post("/variable-inputs/bulk/import", requirePayrollInputEntry, upload.single("file"), async (req, res) => {
   try {
     if (!req.file?.buffer) throw payroll.operationalError("IMPORT_FILE_REQUIRED", "Select an Excel file to import.");
     const rows = await prepareVariableInputWorkbook(req, req.file.buffer, req.query?.kind);
