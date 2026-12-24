@@ -1,6 +1,16 @@
 function serializeExitRegisterProcess(process) {
   const employee = process.employee || {};
+  const rehire = employee.lifecycleEvents?.find(event =>
+    new Date(event.createdAt) > new Date(process.completedAt) &&
+    new Date(event.effectiveDate) >= new Date(process.lastWorkingDay)
+  );
+  const canRehire = !rehire && ["RESIGNED","TERMINATED","RETIRED","INACTIVE"].includes(employee.status)
+    && employee.status === process.targetStatus && Boolean(employee.exitDate)
+    && +new Date(employee.exitDate) === +new Date(process.lastWorkingDay);
   return {
+    exitStatus: process.targetStatus,
+    rehiredOn: rehire?.effectiveDate || null,
+    canRehire,
     employeeId: employee.id,
     employeeNumber: employee.employeeNumber,
     firstName: employee.firstName,
@@ -43,6 +53,7 @@ async function getExitRegister(prisma, organizationId) {
       id: true,
       status: true,
       exitType: true,
+      targetStatus: true,
       terminationReasonClass: true,
       reason: true,
       lastWorkingDay: true,
@@ -58,6 +69,11 @@ async function getExitRegister(prisma, organizationId) {
           lastName: true,
           status: true,
           exitDate: true,
+          lifecycleEvents: {
+            where: { organizationId, eventType: "REHIRED" },
+            select: { effectiveDate: true, createdAt: true },
+            orderBy: { createdAt: "asc" },
+          },
           department: { select: { id: true, name: true } },
           designation: { select: { id: true, name: true } },
           location: { select: { id: true, name: true } },
