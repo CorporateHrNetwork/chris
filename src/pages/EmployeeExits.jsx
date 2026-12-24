@@ -251,6 +251,8 @@ export default function EmployeeExits() {
   const [settlementCorrectionReason, setSettlementCorrectionReason] = useState("");
   const [settlementConfirmedUnpaid, setSettlementConfirmedUnpaid] = useState(false);
   const [noticePeriodEditing, setNoticePeriodEditing] = useState(false);
+  const [correctedDate, setCorrectedDate] = useState("");
+  const [correctedStatus, setCorrectedStatus] = useState("");
   const [noticePeriodDays, setNoticePeriodDays] = useState("");
   const [noticePeriodReason, setNoticePeriodReason] = useState("");
 
@@ -941,7 +943,7 @@ export default function EmployeeExits() {
     try {
       const result = await apiRequest(
         `/api/exits/${encodeURIComponent(settlementExitId)}/settlement/notice-period`,
-        { method: "PATCH", body: { entitledNoticeDays: noticePeriodDays, reason: noticePeriodReason } }
+        { method: "PATCH", body: { entitledNoticeDays: noticePeriodDays, noticeDate: correctedDate || null, noticeStatus: correctedStatus, reason: noticePeriodReason } }
       );
       setSettlement(result?.data?.settlement || null);
       setNoticePeriodEditing(false);
@@ -1046,6 +1048,10 @@ export default function EmployeeExits() {
     const benefitsNeedRecalculation = gratuityChanged || leaveAllowanceChanged;
     const accountEmployee = snapshotReady ? snapshot.employee : settlementPreview?.employee || fallbackAccountEmployee;
     const accountExit = snapshotReady ? snapshot.exit : settlementPreview?.exit || fallbackAccountExit;
+    const noticeExit = (settlementCanRecalculate && settlementPreview?.exit) || accountExit;
+    const lastDay = String(noticeExit?.lastWorkingDay || "").slice(0,10);
+    const savedNotice = String(noticeExit?.noticeDate || "").slice(0,10);
+    const proposedNotice = calculateNoticePreview({noticeDate:correctedDate,lastWorkingDay:lastDay,entitledNoticeDays:noticePeriodDays,noticeStatus:correctedStatus});
     const accountSalary = snapshotReady ? snapshot.salary : settlementPreview?.salary || null;
     const accountCredits = snapshotReady && (!settlementCanRecalculate || !previewReady) ? Object.fromEntries(
       Object.entries(snapshot.creditItems).map(([key, item]) => [key, Number(item?.amount || 0)])
@@ -1179,8 +1185,21 @@ export default function EmployeeExits() {
               <section id="exit-notice-period-editor" style={{ ...panel, margin: "16px 0" }}>
                 <h3 style={sectionTitle}>Entitled Notice Period</h3>
                 <p style={muted}>Required notice: <strong>{settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? "—"} days</strong>. CHRiS calculates notice given and any deficient days from the recorded dates.</p>
+                <p>Notice date <strong>{dateText(savedNotice)}</strong> · Last working day <strong>{dateText(lastDay)}</strong> · {titleCase(noticeExit?.noticeStatus || "UNKNOWN")}</p>
+                {lastDay && savedNotice > lastDay && <p role="alert" style={warning}>Notice was recorded after the last working day. Verify the original notice before relying on the deduction.</p>}
                 {noticePeriodEditing ? (
                   <form onSubmit={saveNoticePeriod} style={formGrid}>
+                    <Field label="Actual notice date">
+                      <input type="date" max={lastDay} value={correctedDate} onChange={e=>setCorrectedDate(e.target.value)} style={input} disabled={busy} />
+                      <small>Leave blank only when no notice was given or required.</small>
+                    </Field>
+                    <Field label="Notice status">
+                      <select required value={correctedStatus} onChange={e=>setCorrectedStatus(e.target.value)} style={input} disabled={busy}>
+                        <option value="">Select status</option>
+                        {NOTICE_STATUSES.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                      </select>
+                    </Field>
+                    <p role="status">Days given {proposedNotice.daysGiven} · Deficiency {proposedNotice.deficiencyDays} · Excess {proposedNotice.excessDays}</p>
                     <Field label="Entitled Notice Period (Days)">
                       <input type="number" min="0" step="1" required value={noticePeriodDays}
                         onChange={(event) => setNoticePeriodDays(event.target.value)} style={input} disabled={busy} />
@@ -1197,6 +1216,8 @@ export default function EmployeeExits() {
                   </form>
                 ) : <button type="button" style={primaryButton} disabled={busy || !canUpdate || !settlementCanRecalculate}
                   onClick={() => {
+                    setCorrectedDate(savedNotice);
+                    setCorrectedStatus(noticeExit?.noticeStatus || "");
                     setNoticePeriodDays(String(settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? ""));
                     setNoticePeriodReason("");
                     setNoticePeriodEditing(true);
@@ -1240,7 +1261,7 @@ export default function EmployeeExits() {
                       <SettlementLine label="Loan Balance" value={accountDebits?.loanBalance} currency={accountSalary?.currency} source="System · Loan Account" />
                       <SettlementLine label="Salary Advance" value={accountDebits?.salaryAdvance} currency={accountSalary?.currency} source="System · Salary Advance Account" />
                       <SettlementNoticeSummary
-                        noticeDate={accountExit?.noticeDate}
+                        noticeDate={noticeExit?.noticeDate}
                         lastWorkingDay={accountExit?.lastWorkingDay}
                         requiredDays={settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays}
                         daysGiven={settlementPreview?.hrInputs?.noticeDaysGiven ?? snapshot.hrInputs?.noticeDaysGiven}
@@ -2418,10 +2439,10 @@ function SettlementNoticeSummary({
       <div style={noticeSummaryGrid}>
         <div><span>Notice Date</span><strong>{dateText(noticeDate)}</strong></div>
         <div><span>Last Working Day</span><strong>{dateText(lastWorkingDay)}</strong></div>
-        <div><span>Entitled Notice</span><strong>{required} days</strong></div>
-        <div><span>Notice Days Given</span><strong>{given} days</strong></div>
-        <div><span>Deficiency</span><strong>{deficiency} days</strong></div>
-        <div><span>Excess</span><strong>{excess} days</strong></div>
+        <div><span>Entitled Notice</span><strong>{required} {required === 1 ? "day" : "days"}</strong></div>
+        <div><span>Notice Days Given</span><strong>{given} {given === 1 ? "day" : "days"}</strong></div>
+        <div><span>Deficiency</span><strong>{deficiency} {deficiency === 1 ? "day" : "days"}</strong></div>
+        <div><span>Excess</span><strong>{excess} {excess === 1 ? "day" : "days"}</strong></div>
       </div>
       <div style={noticeDeductionRow}>
         <span>In Lieu of Notice Deduction</span>

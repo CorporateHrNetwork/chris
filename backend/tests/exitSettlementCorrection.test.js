@@ -50,7 +50,7 @@ function fixture(record = original(), options = {}) {
     employeeExitProcess: { findFirst: async ({ where }) => {
       assert.equal(where.organizationId, org);
       assert.equal(where.id, exitId);
-      return options.missingExit ? null : { id: exitId, status: options.cancelled ? "CANCELLED" : "COMPLETED", entitledNoticeDays: 30 };
+      return options.missingExit ? null : { id: exitId, status: options.cancelled ? "CANCELLED" : "COMPLETED", entitledNoticeDays: 30, lastWorkingDay: new Date("2026-11-24"), noticeStatus:"IN_PROGRESS" };
     }, update: async ({ where, data }) => {
       assert.equal(where.id, exitId); writes.push(data); return data;
     } },
@@ -175,4 +175,16 @@ test("notice correction rejects missing or cancelled exits", async () => {
 test("generated audit schema accepts previousValue and rejects oldValue", () => {
   assert.equal(auditFields.has("previousValue"), true);
   assert.equal(auditFields.has("oldValue"), false);
+});
+
+test("notice corrections validate the date and preserve the last working day", async()=>{
+  const f=fixture(null);
+  const change=noticeDate=>service.updateNoticePeriod(input(f,{noticeDate,noticeStatus:"SERVED",entitledNoticeDays:1}));
+  await assert.rejects(change("2026-11-26"),{code:"NOTICE_AFTER_EXIT"});
+  await assert.rejects(change("2026-11-24"),{code:"NOTICE_NOT_SERVED"});
+  await assert.rejects(change("2026-02-30"),{code:"INVALID_NOTICE_DATE"});
+  await change("2026-11-23");
+  assert.equal(f.writes[0].noticeDate.toISOString().slice(0,10),"2026-11-23");
+  assert.equal(f.writes[0].lastWorkingDay,undefined);
+  assert.equal(f.audits[0].newValue.noticeStatus,"SERVED");
 });

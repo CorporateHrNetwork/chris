@@ -683,6 +683,7 @@ async function getSettlementPreview({
       exitType: exit.exitType,
       reason: exit.reason,
       noticeDate: dateText(exit.noticeDate),
+      noticeStatus: exit.noticeStatus,
       lastWorkingDay: dateText(exit.lastWorkingDay),
       status: exit.status,
       financialStatus: exit.financialStatus,
@@ -973,7 +974,7 @@ async function assertCurrentSettlementBenefits(tx, organizationId, settlement) {
 
 
 
-async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, entitledNoticeDays, reason, prismaClient = prisma }) {
+async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, entitledNoticeDays, noticeDate, noticeStatus, reason, prismaClient = prisma }) {
   const correctionReason = text(reason);
   if (!correctionReason) throw settlementError("NOTICE_CORRECTION_REASON_REQUIRED", "Enter a reason for changing the notice period.", 400);
   const days = Number(entitledNoticeDays);
@@ -994,9 +995,28 @@ async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, 
       where: { organizationId, exitProcessId, category: "EXIT_SETTLEMENT_PAYMENT_PROOF" }, select: { id: true },
     });
     if (proof) throw settlementError("SETTLEMENT_PAYMENT_PROOF_EXISTS", "Payment proof is attached. Reconcile the payout with Accounts before changing the notice period.");
+    const correction = {};
+    if (noticeDate !== undefined || noticeStatus !== undefined) {
+      const status = noticeStatus ?? exit.noticeStatus;
+      const date = noticeDate === undefined ? dateText(exit.noticeDate) : noticeDate;
+      if (!["IN_PROGRESS","SERVED","WAIVED","NOT_REQUIRED"].includes(status)) {
+        throw settlementError("INVALID_NOTICE_STATUS", "Select a valid notice status.", 400);
+      }
+      if (date !== null && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || dateText(date) !== date)) {
+        throw settlementError("INVALID_NOTICE_DATE", "Enter a valid notice date.", 400);
+      }
+      if (date && date > dateText(exit.lastWorkingDay)) {
+        throw settlementError("NOTICE_AFTER_EXIT", "Notice date cannot be later than the last working day.", 400);
+      }
+      if (status === "SERVED" && days > 0 && (!date || noticeDaysBetween(date,exit.lastWorkingDay) < days)) {
+        throw settlementError("NOTICE_NOT_SERVED", "The recorded dates do not cover the required notice period.", 400);
+      }
+      correction.noticeDate = date ? new Date(date) : null;
+      correction.noticeStatus = status;
+    }
     const updatedExit = await tx.employeeExitProcess.update({
       where: { id: exit.id },
-      data: { entitledNoticeDays: days, ...(existing ? { financialStatus: "PENDING", finalClosureAt: null } : {}) },
+      data: { entitledNoticeDays: days, ...correction, ...(existing ? { financialStatus: "PENDING", finalClosureAt: null } : {}) },
     });
     const settlement = existing ? await tx.exitSettlement.update({
       where: { id: existing.id },
@@ -1006,8 +1026,8 @@ async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, 
       data: {
         organizationId, actorUserId, entityType: "EmployeeExitProcess", entityId: exit.id,
         action: "EXIT_NOTICE_PERIOD_CORRECTED", reason: correctionReason,
-        previousValue: { entitledNoticeDays: exit.entitledNoticeDays, settlementStatus: existing?.status || null, calculationSnapshot: existing?.calculationSnapshot || null },
-        newValue: { entitledNoticeDays: days, settlementStatus: settlement?.status || null, recalculationRequired: Boolean(existing) },
+        previousValue: { noticeDate: dateText(exit.noticeDate), noticeStatus: exit.noticeStatus || null, entitledNoticeDays: exit.entitledNoticeDays, settlementStatus: existing?.status || null, calculationSnapshot: existing?.calculationSnapshot || null },
+        newValue: { noticeDate: dateText(updatedExit.noticeDate), noticeStatus: updatedExit.noticeStatus || null, entitledNoticeDays: days, settlementStatus: settlement?.status || null, recalculationRequired: Boolean(existing) },
       },
     });
     return { exitProcess: updatedExit, settlement };
