@@ -1864,6 +1864,8 @@ export default function EmployeeExits() {
           <div style={panel}>Loading rehire workflow...</div>
         ) : !rehireEmployee ? (
           <div style={warning}>Selected exited employee could not be found.</div>
+        ) : ["ACTIVE","PROBATION","LEAVE","SUSPENDED"].includes(rehireEmployee.status) ? (
+          <div style={warning}>This employee already has current employment. Rehire is unavailable.</div>
         ) : (
           <div style={twoColumn}>
             <EmployeeCard employee={rehireEmployee} />
@@ -2074,7 +2076,7 @@ export default function EmployeeExits() {
                   <th style={th}>Department</th>
                   <th style={th}>Designation</th>
                   <th style={th}>Location</th>
-                  <th style={th}>Status</th>
+                  <th style={th}>Status at exit</th>
                   <th style={th}>Exit Date</th>
                   <th style={th}>Exit Workflow</th>
                   <th style={th}>Financial Closure</th>
@@ -2091,7 +2093,10 @@ export default function EmployeeExits() {
                     <td style={td}>{employee.department?.name || "-"}</td>
                     <td style={td}>{employee.designation?.name || "-"}</td>
                     <td style={td}>{employee.location?.name || "-"}</td>
-                    <td style={td}><EmployeeStatusBadge status={employee.status} /></td>
+                    <td style={td}>
+                      {employee.exitStatus ? <EmployeeStatusBadge status={employee.exitStatus} /> : titleCase(employee.exitProcess?.exitType || "UNKNOWN")}
+                      {employee.rehiredOn && <div style={muted}>Subsequently re-employed · {dateText(employee.rehiredOn)}</div>}
+                    </td>
                     <td style={td}>{dateText(employee.exitProcess?.effectiveDate || employee.exitDate)}</td>
                     <td style={td}>{employee.exitProcess ? `${titleCase(employee.exitProcess.status)} · ${titleCase(employee.exitProcess.exitType)}` : "Not recorded"}</td>
                     <td style={td}>
@@ -2102,8 +2107,8 @@ export default function EmployeeExits() {
                       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
                         {separationLetterAction(employee.exitProcess, rehireButton)}
                         {employee.exitProcess?.id ? <button type="button" onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)} style={rehireButton}>Settlement</button> : null}
-                        {canUpdate && canManagePayroll && employee.exitProcess?.status==="COMPLETED" && ["RESIGNED","TERMINATED","RETIRED","INACTIVE"].includes(employee.status) && <button type="button" style={rehireButton} disabled={busy} onClick={()=>restoreCompletedExit(employee)}>Cancel Exit &amp; Restore</button>}
-                        <button type="button" onClick={() => navigate(`/employees/exits?rehire=${encodeURIComponent(employee.employeeNumber)}`)} style={rehireButton} disabled={!canUpdate}><FaRedo /> Rehire</button>
+                        {canUpdate && canManagePayroll && employee.exitProcess?.status==="COMPLETED" && employee.canRehire && <button type="button" style={rehireButton} disabled={busy} onClick={()=>restoreCompletedExit(employee)}>Cancel Exit &amp; Restore</button>}
+                        <button type="button" onClick={() => navigate(`/employees/exits?rehire=${encodeURIComponent(employee.employeeNumber)}`)} style={rehireButton} disabled={!canUpdate || !employee.canRehire}><FaRedo /> Rehire</button>
                       </div>
                     </td>
                   </tr>
