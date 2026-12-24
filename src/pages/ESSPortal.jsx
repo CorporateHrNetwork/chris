@@ -159,7 +159,7 @@ function Login({login,setLogin,submit,submitting,error}){
    e.preventDefault();setSupportBusy(true);setSupportMessage("");setSupportError("");
    try{
      const endpoint=mode==="activate"?"/api/auth/activate-employee":"/api/auth/forgot-password";
-     const body=mode==="activate"?{email:supportEmail,employeeNumber,organizationSlug:ORG_SLUG}:{email:supportEmail,organizationSlug:ORG_SLUG};
+     const body=mode==="activate"?{email:supportEmail,employeeNumber,organizationSlug:ORG_SLUG}:{email:supportEmail,organizationSlug:ORG_SLUG,portal:"ess"};
      const response=await fetch(`${API_BASE_URL}${endpoint}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
      const result=await response.json();
      if(!response.ok)throw new Error(result.message||"We could not process your request. Please try again.");
@@ -189,7 +189,7 @@ function Login({login,setLogin,submit,submitting,error}){
        <div className="ess-account-links"><button type="button" onClick={()=>{setMode("forgot");setSupportEmail(login.email);setSupportMessage("");setSupportError("");}}>Forgot Password?</button><span>·</span><button type="button" onClick={()=>{setMode("activate");setSupportEmail(login.email);setSupportMessage("");setSupportError("");}}>Activate Account</button></div>
      </>:<>
        <h2 className="ess-support-title">{mode==="activate"?"Activate your account":"Reset your password"}</h2>
-       <p className="ess-support-copy">{mode==="activate"?"Enter your employee number and the email address registered in CHRiS.":"Enter your registered email address to receive a secure password-reset link."}</p>
+       <p className="ess-support-copy">{mode==="activate"?"Enter your employee number and the email address registered in CHRiS.":"Enter your registered email address to receive an ESS password reset link. Use the newest link within 15 minutes."}</p>
        {supportMessage&&<div className="ess-support-success" role="status">{supportMessage}</div>}
        {supportError&&<div className="ess-error" role="alert">{supportError}</div>}
        {!supportMessage&&<form onSubmit={submitSupport} autoComplete="off">
