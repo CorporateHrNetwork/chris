@@ -43,7 +43,7 @@ const completedProcesses = [
     id: "xp1",
     organizationId: "org-a",
     status: "COMPLETED",
-    exitType: "TERMINATION",
+    exitType: "TERMINATION", targetStatus: "TERMINATED",
     reason: "Role ended",
     lastWorkingDay: new Date("2026-08-01"),
     completedAt: new Date("2026-08-02"),
@@ -68,7 +68,7 @@ const completedProcesses = [
     id: "xp2",
     organizationId: "org-a",
     status: "COMPLETED",
-    exitType: "RESIGNATION",
+    exitType: "RESIGNATION", targetStatus: "RESIGNED",
     reason: "Personal",
     lastWorkingDay: new Date("2026-07-15"),
     completedAt: new Date("2026-07-16"),
@@ -77,7 +77,7 @@ const completedProcesses = [
     finalClosureAt: null,
     settlement: null,
     employee: {
-      id: "e2",
+      id: "e2", lifecycleEvents: [{ createdAt: new Date("2026-07-16T01:00Z"), effectiveDate: new Date("2026-07-15") }],
       employeeNumber: "CHR2",
       firstName: "Ben",
       middleName: null,
@@ -103,6 +103,11 @@ const prisma = {
 
 (async () => {
   const register = await getExitRegister(prisma, "org-a");
+  assert.equal(register[0].canRehire,true);
+  assert.equal(register[1].exitStatus,"RESIGNED");
+  assert.equal(register[1].canRehire,false);
+  assert.equal(register[1].rehiredOn.toISOString().slice(0,10),"2026-07-15");
+  assert.equal(capturedQuery.select.employee.select.lifecycleEvents.where.eventType,"REHIRED");
   assert.equal(register.length, 2, "completed exit processes are authoritative historical register rows");
   assert.equal(register[0].exitProcess.id, "xp1", "completed process metadata is included");
   assert.equal(register[1].status, "ACTIVE", "a later employee status change or rehire does not hide a completed exit");
