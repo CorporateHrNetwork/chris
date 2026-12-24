@@ -97,6 +97,7 @@ export default function PayrollComponentsManaged({ kind }) {
     notes: "",
   }), [isDeduction]);
 
+  const [canManage, setCanManage] = useState(false);
   const [components, setComponents] = useState([]);
   const [inputs, setInputs] = useState([]);
   const [employeeSearch, setEmployeeSearch] = useState("");
@@ -127,6 +128,7 @@ export default function PayrollComponentsManaged({ kind }) {
       if (isDeduction) requests.push(apiRequest("/api/payroll/deduction-plans"));
       const [componentResult, inputResult, periodResult, legacyResult, planResult] = await Promise.all(requests);
       const nextPeriods = periodResult?.data || [];
+      setCanManage(Boolean(componentResult?.canManage));
       setComponents(componentResult?.data || []);
       setInputs(inputResult?.data || []);
       setPeriods(nextPeriods);
@@ -516,7 +518,7 @@ export default function PayrollComponentsManaged({ kind }) {
         </DataTable>}
       </Panel>
 
-      <Panel title="Create Additional Payroll Component">
+      {canManage && <Panel title="Create Additional Payroll Component">
         <p style={controlNote}>Use this when ZERMATT needs a new allowance or deduction beyond the standard catalogue. A code is generated automatically when Code is left blank.</p>
         <form style={formGrid} onSubmit={createComponent}>
           <Input label="Code (optional)" value={componentForm.code} onChange={setComponentField("code")} placeholder={isDeduction ? "DED-..." : "ALW-..."} />
@@ -535,7 +537,7 @@ export default function PayrollComponentsManaged({ kind }) {
           <Input label="Notes" value={componentForm.notes} onChange={setComponentField("notes")} />
           <div><button type="submit" style={primaryButton} disabled={busy === "component"}>{busy === "component" ? "Creating…" : "Create Component"}</button></div>
         </form>
-      </Panel>
+      </Panel>}
 
       {error && <Feedback>{error}</Feedback>}
       {message && <div style={successStyle}>{message}</div>}
@@ -556,12 +558,12 @@ export default function PayrollComponentsManaged({ kind }) {
             <Td>{money(row.totalAmount)}</Td><Td>{money(row.outstandingAmount)}</Td>
             <Td>{row.installmentCount} × {money(row.nominalInstallmentAmount)}</Td>
             <Td>{row.startPeriod}</Td><Td>{row.endPeriod}</Td><Td><Badge>{row.status}</Badge></Td>
-            <Td><CompactActions><button type="button" style={smallButton} onClick={() => editDeductionPlan(row)} disabled={row.status === "CANCELLED"}>Edit</button><button type="button" style={dangerButton} onClick={() => deleteDeductionPlan(row)} disabled={row.status === "CANCELLED" || busy === `delete-plan-${row.id}`}>{busy === `delete-plan-${row.id}` ? "Deleting…" : "Delete"}</button></CompactActions></Td>
+            <Td><CompactActions><button type="button" style={smallButton} onClick={() => editDeductionPlan(row)} disabled={row.status === "CANCELLED"}>Edit</button>{canManage && <button type="button" style={dangerButton} onClick={() => deleteDeductionPlan(row)} disabled={row.status === "CANCELLED" || busy === `delete-plan-${row.id}`}>{busy === `delete-plan-${row.id}` ? "Deleting…" : "Delete"}</button>}</CompactActions></Td>
           </tr>)}
-        </DataTable> : <InputRegister rows={matchingInputs.filter(row => row.status === "ACTIVE")} onEdit={editVariableInput} onDelete={deleteVariableInput} busy={busy} />}
+        </DataTable> : <InputRegister rows={matchingInputs.filter(row => row.status === "ACTIVE")} onEdit={editVariableInput} onDelete={canManage ? deleteVariableInput : null} busy={busy} />}
       </Panel>
 
-      {isDeduction && <Panel title="One-Time Deduction Inputs"><InputRegister rows={matchingInputs.filter(row => row.status === "ACTIVE")} onEdit={editVariableInput} onDelete={deleteVariableInput} busy={busy} /></Panel>}
+      {isDeduction && <Panel title="One-Time Deduction Inputs"><InputRegister rows={matchingInputs.filter(row => row.status === "ACTIVE")} onEdit={editVariableInput} onDelete={canManage ? deleteVariableInput : null} busy={busy} /></Panel>}
 
       <Panel title={isDeduction ? "One-Time Deduction History" : "One-Time Allowance History"}><InputRegister rows={matchingInputs.filter(row => row.status !== "ACTIVE")} /></Panel>
 
