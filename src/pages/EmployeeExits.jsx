@@ -702,31 +702,44 @@ export default function EmployeeExits() {
     }
   }
 
-  async function toggleClearance(key) {
-    if (!activeExit || activeExit.status === "COMPLETED") return;
+  const clearanceQueues = useRef(new Map());
+  const [clearanceEdits, setClearanceEdits] = useState({});
+  const edit = clearanceEdits[activeExit?.id];
+  const clearanceSaving = Boolean(edit?.saving);
+  const visibleClearance = { ...activeExit?.clearance, ...edit?.patch };
+  const checkedCount = CLEARANCE_ITEMS.filter(([key]) => visibleClearance[key]).length;
+  const allChecked = checkedCount === CLEARANCE_ITEMS.length;
 
-    setBusy(true);
+  async function changeClearance(patch) {
+    if (!activeExit || busy || !canUpdate) return;
+    const id = activeExit.id;
+    const queues = clearanceQueues.current;
+    const queue = queues.get(id) || { pending: {}, running: false };
+    queues.set(id, queue);
+    Object.assign(queue.pending, patch);
+    setClearanceEdits(prev => ({
+      ...prev, [id]: { saving: true, patch: { ...prev[id]?.patch, ...patch } },
+    }));
+    if (queue.running) return;
+    queue.running = true;
     try {
-      const result = await apiRequest(
-        `/api/exits/${encodeURIComponent(activeExit.id)}`,
-        {
-          method: "PATCH",
-          body: {
-            clearance: {
-              [key]: !activeExit.clearance?.[key],
-            },
-          },
-        }
-      );
-
-      setExits((current) =>
-        current.map((item) => (item.id === result.data.id ? result.data : item))
-      );
-      setFeedback(result?.message || "Exit clearance updated.");
+      // Only one write at a time per exit. Keep later clicks visible during each save.
+      while (Object.keys(queue.pending).length) {
+        const clearance = queue.pending;
+        queue.pending = {};
+        const { data } = await apiRequest(`/api/exits/${encodeURIComponent(id)}`, {
+          method: "PATCH", body: { clearance },
+        });
+        if (data?.id !== id) throw new Error("Unable to verify clearance.");
+        setExits(prev => prev.map(item => item.id === id ? data : item));
+      }
+      setClearanceEdits(prev => ({ ...prev, [id]: { saved: true } }));
     } catch (error) {
-      setFeedback(error?.message || "Unable to update exit clearance.");
+      setClearanceEdits(prev => ({ ...prev, [id]: {
+        error: error?.message || "Unable to save clearance.",
+      } }));
     } finally {
-      setBusy(false);
+      queues.delete(id);
     }
   }
 
@@ -793,7 +806,7 @@ export default function EmployeeExits() {
   }
 
   async function completeExit() {
-    if (!activeExit) return;
+    if (!activeExit || clearanceQueues.current.has(activeExit.id) || edit?.error || !activeExit.clearanceComplete) return;
 
     if (
       !window.confirm(
@@ -1773,13 +1786,30 @@ export default function EmployeeExits() {
                   {separationLetterAction(activeExit)}
                   {renderSeparationLetter(selectedEmployee, activeExit)}
 
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, margin: "12px 0" }}>
+                    <label style={{ ...clearanceItem, cursor: "pointer" }}>
+                      <input type="checkbox" checked={allChecked}
+                        ref={box => { if (box) box.indeterminate = checkedCount > 0 && !allChecked; }}
+                        disabled={busy || !canUpdate}
+                        onChange={event => changeClearance(Object.fromEntries(
+                          CLEARANCE_ITEMS.map(([key]) => [key, event.target.checked])
+                        ))}
+                        style={{ accentColor: "#087A43" }} />
+                      {allChecked ? "Clear All" : "Select All"}
+                    </label>
+                    <span role="status" style={muted}>
+                      {checkedCount} of {CLEARANCE_ITEMS.length} selected
+                      {clearanceSaving ? " · Saving…" : edit?.saved ? " · Saved" : ""}
+                    </span>
+                  </div>
+                  {edit?.error && <p role="alert">{edit.error} Showing last confirmed selections. Refresh to verify before completing the exit.</p>}
                   <div style={clearanceGrid}>
                     {CLEARANCE_ITEMS.map(([key, label]) => (
                       <label key={key} style={clearanceItem}>
                         <input
                           type="checkbox"
-                          checked={Boolean(activeExit.clearance?.[key])}
-                          onChange={() => toggleClearance(key)}
+                          checked={Boolean(visibleClearance[key])}
+                          onChange={event => changeClearance({ [key]: event.target.checked })}
                           disabled={busy || !canUpdate}
                           style={{ accentColor: "#087A43" }}
                         />
@@ -1834,7 +1864,7 @@ export default function EmployeeExits() {
     <button
       type="button"
       onClick={cancelExit}
-      disabled={
+      disabled={clearanceSaving ||
         busy ||
         !canUpdate ||
         !String(cancellationReason || "").trim()
@@ -1860,6 +1890,7 @@ export default function EmployeeExits() {
       onClick={completeExit}
       disabled={
         busy ||
+        clearanceSaving || Boolean(edit?.error) || !allChecked ||
         !activeExit.clearanceComplete ||
         !canUpdate
       }
