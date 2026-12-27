@@ -16,7 +16,6 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
   const [savedLoading, setSavedLoading] = useState(false);
   const [savedError, setSavedError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
-  const [lastSaved, setLastSaved] = useState(null);
 
   const selectedPeriod = useMemo(
     () => (periods || []).find((period) => period.id === periodId) || null,
@@ -75,7 +74,6 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
     setNotes(row.notes || "");
     setMessage(`Loaded saved worked days for ${row.employeeName || row.employeeNumber}. Review and save to update this payroll period.`);
     setError("");
-    setLastSaved(null);
     document.getElementById(workedDaysInputId)?.focus();
   };
 
@@ -89,8 +87,7 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
     setNotes("");
     setError("");
     setMessage("");
-    setLastSaved(null);
-    setSavedRows([]);
+    if (nextPeriodId !== periodId) setSavedRows([]);
   };
 
   const save = async (event) => {
@@ -115,22 +112,16 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
           notes: notes || "Manual worked days entered because clocking is not configured/complete.",
         },
       });
-      const saved = result?.data?.attendancePayrollInput;
-      setLastSaved({
-        employeeNumber,
-        workedDays: saved?.workedDays ?? Number(workedDays),
-        workedHours: saved?.workedHours ?? (workedHours === "" ? null : Number(workedHours)),
-        periodName: selectedPeriod.code || selectedPeriod.name,
-      });
-      setMessage(result?.message || "Worked days saved. Any affected draft payroll is marked for recalculation.");
-      // Keep entered values visible so HR sees what was saved and can correct
-      // an exception without retyping. The period change still clears them.
+      // Reset only after the server confirms the save. Keep the saved register
+      // authoritative and restore the same default period as on initial load.
+      setEmployeeNumber("");
+      changePeriod(initialPeriodId);
       try {
         await refreshSavedEntries(result?.data || null);
       } catch (refreshError) {
         // Saving succeeded; a separate payroll dashboard refresh error must
         // never misrepresent a committed attendance record as a failed save.
-        setMessage("Worked days saved. Payroll dashboard refresh was interrupted; use Refresh Saved Entries to verify the current period.");
+        setError("The record was saved, but the payroll dashboard could not refresh. Refresh Saved Entries to verify it; do not submit it again.");
       }
     } catch (requestError) {
       setError(requestError?.message || "Unable to save manual worked days.");
@@ -147,28 +138,20 @@ export default function ManualWorkedDaysPanel({ periods = [], onSaved, initialPe
       </p>
       {error && <div role="alert" style={errorStyle}>{error}</div>}
       {message && <div role="status" aria-live="polite" style={messageStyle}>{message}</div>}
-      {lastSaved && (
-        <div role="status" aria-live="polite" style={savedConfirmationStyle}>
-          <strong>Saved successfully · {lastSaved.employeeNumber}</strong>
-          <span>{lastSaved.periodName} · Worked Days: <strong>{lastSaved.workedDays}</strong>
-            {lastSaved.workedHours != null ? ` · Worked Hours: ${lastSaved.workedHours}` : ""}
-          </span>
-          <small>Saved to the employee's selected payroll period. Recalculate any affected draft payroll before approval.</small>
-        </div>
-      )}
       {readOnly && <p role="status" style={helpStyle}>View-only: {selectedPeriod?.status === "CLOSED" ? "this payroll period is closed." : "your role does not permit attendance corrections."}</p>}
       <form onSubmit={save} style={gridStyle}>
         <EmployeeSearchSelect
           label="Employee"
           endpoint={periodId ? `/api/payroll/employee-options?workedDaysPeriodId=${encodeURIComponent(periodId)}` : undefined}
           value={employeeNumber}
-          onChange={(value) => { setEmployeeNumber(value); setError(""); setMessage(""); setLastSaved(null); }}
+          onChange={(value) => { setEmployeeNumber(value); setError(""); setMessage(""); }}
+          disabled={busy || readOnly}
           required
           placeholder="Search employee number or name"
         />
         <label style={fieldStyle}>
           <span>Payroll Period</span>
-          <select style={inputStyle} value={periodId} onChange={(event) => changePeriod(event.target.value)} required>
+          <select style={inputStyle} value={periodId} onChange={(event) => changePeriod(event.target.value)} disabled={busy} required>
             <option value="">Select payroll period</option>
             {(periods || []).filter((period) => includeClosedPeriods || period.status !== "CLOSED").map((period) => (
               <option key={period.id} value={period.id}>{period.code} — {period.name}{period.status === "CLOSED" ? " (closed · view only)" : ""}</option>
@@ -257,7 +240,6 @@ const periodStyle = { marginTop: 10, color: "#9FB7AA", fontSize: 11 };
 const errorStyle = { marginBottom: 10, padding: 9, borderRadius: 8, border: "1px solid rgba(248,113,113,.45)", color: "#FCA5A5" };
 const messageStyle = { marginBottom: 10, padding: 9, borderRadius: 8, border: "1px solid rgba(212,175,55,.4)", color: "#F7FAF8" };
 
-const savedConfirmationStyle = { display: "grid", gap: 5, marginBottom: 12, padding: "12px 14px", borderRadius: 9, border: "1px solid rgba(74,222,128,.5)", background: "rgba(20,83,45,.22)", color: "#DCFCE7" };
 const registerStyle = { marginTop: 20, padding: 14, border: "1px solid rgba(212,175,55,.25)", borderRadius: 10, background: "rgba(0,0,0,.12)" };
 const registerHeadingStyle = { display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" };
 const tableWrapStyle = { overflowX: "auto", maxHeight: 380, overflowY: "auto", marginTop: 9 };
