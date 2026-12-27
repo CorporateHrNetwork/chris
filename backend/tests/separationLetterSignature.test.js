@@ -55,3 +55,20 @@ test('Head HR can sign a branch submission at approval without modifying its wor
   assert.equal(approved.letter.cause,letter.cause);
   assert.match(approved.signatureImage,/^data:image\/png;base64,/);
 });
+
+test('HR policy reference can be omitted while the offer clause remains required', async () => {
+  const {db} = fixture();
+  const draft = {...letter, cause: 'Established misconduct. redraft professionally.'};
+  delete draft.policyReference;
+  const pending = await service.changeSeparationLetter(db,branch,'exit',{confirmed:true,letter:draft});
+  assert.equal(pending.letter.policyReference,'');
+  assert.equal(pending.letter.cause,'Established misconduct.');
+  const approved = await service.changeSeparationLetter(db,head,'exit',{confirmed:true,revision:pending.revision},true);
+  assert.equal(approved.letter.policyReference,'');
+  assert.equal(approved.letter.cause,'Established misconduct.');
+});
+test('drafting instruction alone cannot serve as the reason for separation', async () => {
+  const {db} = fixture();
+  await assert.rejects(service.changeSeparationLetter(db,head,'exit',{confirmed:true,letter:{...letter,cause:'Redraft professionally.'}}), {statusCode:400});
+  await assert.rejects(service.changeSeparationLetter(db,head,'exit',{confirmed:true,letter:{...letter,offerReference:''}}), {statusCode:400});
+});
