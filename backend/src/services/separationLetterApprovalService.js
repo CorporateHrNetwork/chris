@@ -59,9 +59,15 @@ function snapshot(exit, event, userRole) {
     status: !sameDate ? "OUTDATED" : event.action === actions.approved ? "APPROVED" : "PENDING",
     canApprove: userRole === "HEAD_HR",
     revision: event.id,
-    letter: event.newValue?.letter ?? null,
+    letter: event.action === actions.pending && event.newValue?.letter
+      ? { ...event.newValue.letter, cause: cleanDraftingInstruction(event.newValue.letter.cause) }
+      : event.newValue?.letter ?? null,
     approvedAt: sameDate && event.action === actions.approved ? event.createdAt : null,
   };
+}
+
+function cleanDraftingInstruction(value) {
+  return String(value || "").replace(/(?:^|[ \t]+|\r?\n)redraft[ \t]+professionally[.!?]*(?=\s*(?:$|\r?\n))/gi, "").trim();
 }
 
 function normalizeLetter(input) {
@@ -69,9 +75,9 @@ function normalizeLetter(input) {
     heading: 200, issueDate: 10, reference: 100, cause: 2500, policyReference: 200,
     offerReference: 200, relatedOfferReference: 100, decision: 2500, terms: 2500, closing: 2500, signatory: 100, title: 100,
   };
-  const optional = new Set(["reference", "relatedOfferReference", "terms", "closing"]);
+  const optional = new Set(["reference", "policyReference", "relatedOfferReference", "terms", "closing"]);
   const letter = Object.fromEntries(Object.entries(limits).map(([key, limit]) => {
-    const value = typeof input?.[key] === "string" ? input[key].trim() : "";
+    const value = typeof input?.[key] === "string" ? (key === "cause" ? cleanDraftingInstruction(input[key]) : input[key].trim()) : "";
     if (value.length > limit || (!value && !optional.has(key))) fail("Complete the required letter fields using the permitted lengths.", 400);
     return [key, value];
   }));
@@ -246,6 +252,7 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
 
     const letter = approveExisting && input.letter === undefined ? current.letter : normalizeLetter(input.letter);
     if (approveExisting && input.letter !== undefined) letter.type = current.letter.type;
+    if (!letter?.cause) fail("Enter the established findings before approval.", 400);
     if (!approveExisting) letter.type = ["TERMINATION", "JOB_ABANDONMENT", "SUMMARY_DISMISSAL"].includes(input.letter?.type) ? input.letter.type : null;
     const summary = isSummaryDismissal(letter);
     if (summary && (exit.exitType !== "TERMINATION" || exit.terminationReasonClass !== "MISCONDUCT")) {

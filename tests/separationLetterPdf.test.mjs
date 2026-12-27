@@ -100,3 +100,12 @@ test("approved PDF draws the signature image before the signatory name", async (
   const name = f.drawn.find(item => item.value === "Authorized Signatory");
   assert.ok(name.y > image[2] + image[4]);
 });
+
+test("policy reference is optional and its entire heading is omitted when blank", () => {
+  const source = readFileSync(new URL("../src/components/employees/SummaryDismissalLetter.jsx", import.meta.url), "utf8");
+  assert.ok(source.includes("HR policy clause reference (optional)"));
+  assert.ok(!source.includes("!fields.policyReference"));
+  assert.ok(source.includes("letter.policyReference?.trim() &&"));
+  assert.ok(source.includes("fields.cause = cleanDraftingInstruction(fields.cause)"));
+  assert.ok(source.includes("const findings = cleanDraftingInstruction(reason)"));
+});

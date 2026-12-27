@@ -115,6 +115,10 @@ function buildLetterDraft({ exitType, causeType, summaryDismissal, effectiveDate
   };
 }
 
+function cleanDraftingInstruction(value) {
+  return String(value || "").replace(/(?:^|[ \t]+|\r?\n)redraft[ \t]+professionally[.!?]*(?=\s*(?:$|\r?\n))/gi, "").trim();
+}
+
 function formatDate(value) {
   const day = String(value || "").slice(0, 10);
   const date = new Date(day + "T00:00:00Z");
@@ -129,7 +133,7 @@ export default function SummaryDismissalLetter({
 }) {
   const [reviewCause, setReviewCause] = useState("");
   const suggestions = useZermattProvisions ? suggestedProvisions(reviewCause) : [];
-  const [reason, setReason] = useState(recordedCause || "");
+  const [reason, setReason] = useState(cleanDraftingInstruction(recordedCause));
   const [causeType, setCauseType] = useState(exitType === "JOB_ABANDONMENT" ? "JOB_ABANDONMENT"
     : terminationReasonClass === "PERFORMANCE" ? "PERFORMANCE" : terminationReasonClass === "MISCONDUCT" ? "MISCONDUCT" : "");
   const [summaryDismissal, setSummaryDismissal] = useState(false);
@@ -175,7 +179,7 @@ export default function SummaryDismissalLetter({
       if (!active) return;
       setWorkflow(result.data);
       const defaults = result.data?.prefill;
-      if (defaults?.approvedFindings) setReason(defaults.approvedFindings);
+      if (defaults?.approvedFindings) setReason(cleanDraftingInstruction(defaults.approvedFindings));
       if (defaults?.defaultSignatory) {
         setSignatoryName(defaults.defaultSignatory.name);
         setSignatoryTitle(defaults.defaultSignatory.title);
@@ -192,7 +196,7 @@ export default function SummaryDismissalLetter({
 
   function draftFromReason(event) {
     event.preventDefault();
-    const findings = reason.trim();
+    const findings = cleanDraftingInstruction(reason);
     if (!effective || !findings || !causeOptions.includes(causeType)) {
       setError("Select the separation cause, enter the established findings, and verify the effective date.");
       return;
@@ -200,6 +204,7 @@ export default function SummaryDismissalLetter({
     const generated = buildLetterDraft({ exitType, causeType, summaryDismissal: canChooseSummary && summaryDismissal, effectiveDate: effective, findings });
     setError("");
     setReviewCause(findings);
+    setReason(findings);
     if (useZermattProvisions) {
       const matches = suggestedProvisions(findings);
       generated.policy = addReferences(prefill?.policyReference, [...matches.map(pair => pair[0]), ...generated.policy.split("; ")]);
@@ -223,6 +228,7 @@ export default function SummaryDismissalLetter({
       ["issueDate", "reference", "cause", "policyReference", "offerReference", "relatedOfferReference", "decision", "terms", "closing", "signatory", "title", "heading"]
         .map(key => [key, String(form.get(key) || "").trim()])
     );
+    fields.cause = cleanDraftingInstruction(fields.cause);
     const summary = draft.type === "SUMMARY_DISMISSAL" || /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(fields.heading + " " + fields.decision);
     const evidenceNote = String(form.get("evidenceNote") || "").trim();
     const file = form.get("evidenceFile");
@@ -236,7 +242,7 @@ export default function SummaryDismissalLetter({
       return;
     }
     const issueDate = formatDate(fields.issueDate);
-    if (!effective || !issueDate || !fields.heading || !fields.cause || !fields.policyReference || !fields.offerReference ||
+    if (!effective || !issueDate || !fields.heading || !fields.cause || !fields.offerReference ||
         !fields.decision || !fields.signatory || !fields.title || !form.has("confirmed")) {
       setError("Complete the required fields and confirm the approved decision.");
       return;
@@ -453,8 +459,9 @@ export default function SummaryDismissalLetter({
                 setError("");
               }}>Add suggested references</button>
             </div>}
-            <label>HR policy clause reference
-              <input name="policyReference" defaultValue={submittedLetter?.policyReference ?? (useZermattProvisions ? draft.policy : prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy)} maxLength={200} required />
+            <label>HR policy clause reference (optional)
+              <input name="policyReference" defaultValue={submittedLetter?.policyReference ?? (useZermattProvisions ? draft.policy : prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy)} maxLength={200} />
+              <small>Leave blank to omit the HR policy section from the letter.</small>
             </label>
             <label>Signed offer letter clause reference
               <input name="offerReference" defaultValue={submittedLetter?.offerReference ?? draft.offer ?? ""} maxLength={200} required />
@@ -511,7 +518,7 @@ export default function SummaryDismissalLetter({
           </div>
           <label className="summary-dismissal-confirmation">
             <input type="checkbox" name="confirmed" required />
-            I confirm that management approved the selected decision and that the grounds and clause references are correct.
+            I confirm that management approved the selected decision and that the grounds and any included clause references are correct.
           </label>
           <button type="submit" disabled={!effective}>Preview reviewed letter</button>
         </form>
@@ -591,7 +598,7 @@ export default function SummaryDismissalLetter({
             <p className="summary-dismissal-findings">{letter.decision}</p>
             {!letter.decision.includes(effective) && <p><strong>Effective date</strong> {effective}</p>}
             <p className="summary-dismissal-findings">{letter.cause}</p>
-            <p><strong>HR Policy and Employee Handbook</strong><br />{letter.policyReference}<br /><br /><strong>Offer Letter</strong><br />{letter.offerReference}
+            <p>{letter.policyReference?.trim() && <><strong>HR Policy and Employee Handbook</strong><br />{letter.policyReference}<br /><br /></>}<strong>Offer Letter</strong><br />{letter.offerReference}
               {letter.relatedOfferReference && <><br /><strong>CHRiS offer reference</strong> {letter.relatedOfferReference}</>}
             </p>
             {letter.terms && <p className="summary-dismissal-findings">{letter.terms}</p>}
