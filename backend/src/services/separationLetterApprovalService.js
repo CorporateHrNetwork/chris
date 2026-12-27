@@ -200,6 +200,26 @@ async function getLetterPrefill(db, req, exit) {
   };
 }
 
+// Default signature is private deployment configuration, never a frontend asset.
+async function defaultTerminationSignature(db, req, exit) {
+  if (role(req) !== "HEAD_HR" || exit.exitType !== "TERMINATION") return null;
+  const encoded = typeof process !== "undefined" ? process.env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG : null;
+  if (!encoded) return null;
+  const user = await db.user.findFirst({
+    where: {
+      id: req.auth.userId, organizationId: req.auth.organizationId, isActive: true, accessSuspendedAt: null,
+      organization: { slug: "zermatt-liquor-limited" },
+      employee: { employeeNumber: "ZLL000043", organizationId: req.auth.organizationId },
+    },
+    select: { id: true, firstName: true, lastName: true },
+  });
+  if (!user) return null;
+  const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
+  const buffer = Buffer.from(encoded, "base64");
+  if (!name || buffer.length > 512 * 1024 || buffer.length < 3 || !buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return null;
+  return { name, file: { buffer, originalname: "head-hr-default-signature.jpg" } };
+}
+
 async function recordSignature(db, organizationId, exitId, file) {
   if (!file) return null;
   if (file.buffer?.length > 512 * 1024) fail("The signature image must be no larger than 512 KB.", 400);
@@ -231,7 +251,9 @@ async function getSeparationLetter(db, req, id) {
   if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !evidence) current.status = "OUTDATED";
   const prefill = ["DRAFT", "OUTDATED"].includes(current.status) ? await getLetterPrefill(db, req, exit) : null;
   const signatureImage = current.status === "APPROVED" ? await readSignature(db, req.auth.organizationId, id, event?.newValue?.signatureId) : null;
-  return { ...current, evidence, prefill, signatureImage };
+  const defaultSignature = current.status !== "APPROVED" && !isSummaryDismissal(current.letter)
+    ? await defaultTerminationSignature(db, req, exit) : null;
+  return { ...current, evidence, prefill, signatureImage, defaultSignatureSignatory: defaultSignature?.name || null };
 }
 
 async function changeSeparationLetter(db, req, id, input, approveExisting = false, file = null, signatureFile = null) {
@@ -269,7 +291,12 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
         fail("The signature must match your own authorized Head HR signatory name.", 400);
       }
     }
-    const signatureId = signatureFile ? await recordSignature(tx, organizationId, id, signatureFile) : null;
+    // An uploaded signature overrides the default; only an actual Head HR approval can copy it into the revision.
+    const configuredSignature = approved && !signatureFile && !summary && input.useDefaultSignature !== false
+      ? await defaultTerminationSignature(tx, req, exit) : null;
+    const usesDefault = Boolean(configuredSignature && configuredSignature.name === letter.signatory);
+    const effectiveSignature = signatureFile || (usesDefault ? configuredSignature.file : null);
+    const signatureId = effectiveSignature ? await recordSignature(tx, organizationId, id, effectiveSignature) : null;
     const saved = await tx.organizationAudit.create({
       data: {
         organizationId, actorUserId: userId, entityType, entityId: id,
@@ -277,7 +304,7 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
         action: approved ? actions.approved : actions.pending,
         newValue: {
           exitDate: new Date(exit.lastWorkingDay).toISOString(),
-          letter, ...(evidenceId ? { evidenceId } : {}), ...(signatureId ? { signatureId } : {}), submittedBy: approveExisting ? event.newValue.submittedBy : userId,
+          letter, ...(evidenceId ? { evidenceId } : {}), ...(signatureId ? { signatureId, signatureSource: usesDefault ? "HEAD_HR_DEFAULT" : "UPLOAD" } : {}), submittedBy: approveExisting ? event.newValue.submittedBy : userId,
           ...(approved ? { approvedBy: userId } : {}),
           ...(approveExisting ? { submittedRevision: event.id } : {}),
         },
