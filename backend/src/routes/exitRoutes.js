@@ -1055,6 +1055,7 @@ router.get("/:id/settlement/preview", requirePermission("employees.view"), async
           entitledNoticeDays: req.query?.entitledNoticeDays,
           unreturnedUniform: req.query?.unreturnedUniform,
           previousSalaryOverpaid: req.query?.previousSalaryOverpaid,
+          componentDeductions: req.query?.componentDeductions,
         },
       }),
     });

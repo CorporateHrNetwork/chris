@@ -1,6 +1,7 @@
 const { resolvePayableDays, countScheduledExitDays, dateOnly } = require("./newHirePayrollProrationService");
 const { lockExitPayroll } = require("./exitPayrollCoverageService");
 const prisma = require("../config/prisma");
+const { listSettlementDeductionComponents, resolveSettlementDeductionComponents } = require("./exitSettlementDeductionComponents");
 const { getEosbStatement } = require("./eosbService");
 const { calculateLeaveAllowance, ZERMATT_SLUG, ELIGIBLE_EMPLOYMENT_TYPE } = require("./zermattLeaveAllowanceService");
 const { getActivePolicy } = require("./nigeriaPayrollComplianceService");
@@ -474,7 +475,7 @@ function calculate(input = {}) {
   };
 }
 
-function calculateAccount(system, input, unusedAnnualLeaveDays = 0) {
+function calculateAccount(system, input, unusedAnnualLeaveDays = 0, componentDeductions = []) {
   const noticePosition = resolveNoticePosition({
     noticeDate: system.notice?.noticeDate,
     lastWorkingDay: system.notice?.lastWorkingDay,
@@ -506,6 +507,7 @@ function calculateAccount(system, input, unusedAnnualLeaveDays = 0) {
     noticeDeduction: companyNotice ? 0 : money(system.salary.dayRate * noticePosition.noticeDeficiencyDays),
     unreturnedUniform: money(input.unreturnedUniform),
     previousSalaryOverpaid: money(input.previousSalaryOverpaid),
+    ...(componentDeductions.length ? { componentDeductions: money(componentDeductions.reduce((sum, item) => sum + item.amount, 0)) } : {}),
   };
 
   const totalCredits = money(Object.values(credits).reduce((sum, value) => sum + value, 0));
@@ -618,6 +620,10 @@ function buildCalculationNote(preview) {
     "HR-entered prior salary overpayment recovery"
   );
 
+  for (const item of preview.hrInputs.componentDeductions || []) {
+    push(item.name, item.amount, `HR verified outstanding recovery · ${item.reference}`);
+  }
+
   const summary = `Total Credits: ${currency} ${formatSettlementNumber(preview.totals.totalCredits)}; Total Debits: ${currency} ${formatSettlementNumber(preview.totals.totalDebits)}; Net Exit Settlement: ${currency} ${formatSettlementNumber(preview.totals.netSettlement)}.`;
 
   return [
@@ -658,7 +664,9 @@ async function getSettlementPreview({
   const unusedAnnualLeaveDays = exit.organization?.slug === ZERMATT_SLUG
     ? quantity(input.unusedAnnualLeaveDays, "Unused annual leave days")
     : 0;
-  const account = calculateAccount(system, input, unusedAnnualLeaveDays);
+  const deductionComponents = await listSettlementDeductionComponents(prismaClient, organizationId);
+  const componentDeductions = resolveSettlementDeductionComponents(input.componentDeductions, deductionComponents, settlementError);
+  const account = calculateAccount(system, input, unusedAnnualLeaveDays, componentDeductions);
 
   const preview = {
     employee: {
@@ -691,7 +699,9 @@ async function getSettlementPreview({
     salary: system.salary,
     payrollPeriod: system.payrollPeriod,
     systemItems: system,
+    deductionComponents,
     hrInputs: {
+      componentDeductions,
       unusedAnnualLeaveDays,
       bonusGift: money(input.bonusGift),
       noticePayDays: account.noticePayDays,
@@ -769,7 +779,7 @@ async function calculateSettlement({
       otherRecovery: money(
         preview.debits.noticeDeduction +
         preview.debits.unreturnedUniform +
-        preview.debits.previousSalaryOverpaid
+        preview.debits.previousSalaryOverpaid + (preview.debits.componentDeductions || 0)
       ),
       grossPayable: preview.totals.totalCredits,
       totalRecovery: preview.totals.totalDebits,
@@ -881,6 +891,9 @@ async function calculateSettlement({
           amount: preview.debits.previousSalaryOverpaid,
           entryMode: "HR",
         },
+        ...(preview.hrInputs.componentDeductions.length ? {
+          componentDeductions: { label: "Additional Deduction Components", amount: preview.debits.componentDeductions, items: preview.hrInputs.componentDeductions, entryMode: "HR" },
+        } : {}),
       },
       hrInputs: preview.hrInputs,
       totals: preview.totals,
@@ -958,6 +971,9 @@ async function assertCurrentSettlementBenefits(tx, organizationId, settlement) {
     prismaClient: tx,
   });
   assertSettlementSalaryDays(current);
+  if (money(current.debits.componentDeductions) !== money(snapshot.debitItems?.componentDeductions?.amount)) {
+    throw settlementError("SETTLEMENT_DEDUCTIONS_RECALCULATION_REQUIRED", "Deduction components changed. Recalculate before approval.");
+  }
   if (money(current.credits.outstandingSalary) !== money(settlement.finalSalary)) {
     throw settlementError("SETTLEMENT_SALARY_RECALCULATION_REQUIRED", "Exit salary coverage changed. Recalculate the settlement before approval.");
   }

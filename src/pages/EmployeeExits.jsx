@@ -90,6 +90,7 @@ const EMPTY_SETTLEMENT = {
   previousSalaryShortPaid: "",
   unreturnedUniform: "",
   previousSalaryOverpaid: "",
+  componentDeductions: [],
   currency: "NGN",
   notes: "",
 };
@@ -104,9 +105,14 @@ function settlementFormFromRecord(record) {
     previousSalaryShortPaid: String(hrInputs.previousSalaryShortPaid || ""),
     unreturnedUniform: String(hrInputs.unreturnedUniform || ""),
     previousSalaryOverpaid: String(hrInputs.previousSalaryOverpaid || ""),
+    componentDeductions: (hrInputs.componentDeductions || []).map(({ componentCode, amount, reference, confirmed }) => ({ componentCode, amount: String(amount), reference, confirmed })),
     currency: record.currency || "NGN",
     notes: record.calculationSnapshot?.hrSupplementaryNote || "",
   };
+}
+
+function previewComponentDeductions(rows = []) {
+  return JSON.stringify(rows.filter((row) => row.componentCode && Number(row.amount) > 0 && row.reference.trim() && row.confirmed));
 }
 
 function nameOf(employee) {
@@ -348,6 +354,7 @@ export default function EmployeeExits() {
         previousSalaryShortPaid: String(settlementForm.previousSalaryShortPaid || 0),
         unreturnedUniform: String(settlementForm.unreturnedUniform || 0),
         previousSalaryOverpaid: String(settlementForm.previousSalaryOverpaid || 0),
+        componentDeductions: previewComponentDeductions(settlementForm.componentDeductions),
       });
       apiRequest(`/api/exits/${encodeURIComponent(settlementExitId)}/settlement/preview?${params.toString()}`)
         .then((result) => {
@@ -375,6 +382,7 @@ export default function EmployeeExits() {
     settlementForm.previousSalaryShortPaid,
     settlementForm.unreturnedUniform,
     settlementForm.previousSalaryOverpaid,
+    settlementForm.componentDeductions,
   ]);
   useEffect(() => {
     let active = true;
@@ -979,6 +987,7 @@ export default function EmployeeExits() {
       for (const key of ["unusedAnnualLeaveDays", "bonusGift", "noticePayDays", "previousSalaryShortPaid", "unreturnedUniform", "previousSalaryOverpaid"]) {
         params.set(key, String(settlementForm[key] || 0));
       }
+      params.set("componentDeductions", previewComponentDeductions(settlementForm.componentDeductions));
       const preview = await apiRequest(`/api/exits/${encodeURIComponent(settlementExitId)}/settlement/preview?${params.toString()}`);
       setSettlementPreview(preview?.data || null);
       setSettlementPreviewError("");
@@ -1086,6 +1095,7 @@ export default function EmployeeExits() {
     const accountDebits = snapshotReady && (!settlementCanRecalculate || !previewReady) ? Object.fromEntries(
       Object.entries(snapshot.debitItems).map(([key, item]) => [key, Number(item?.amount || 0)])
     ) : settlementPreview?.debits || {};
+    const accountComponentDeductions = (snapshotReady && (!settlementCanRecalculate || !previewReady) ? snapshot.hrInputs?.componentDeductions : settlementPreview?.hrInputs?.componentDeductions) || [];
     const accountTotals = snapshotReady && (!settlementCanRecalculate || !previewReady) ? snapshot.totals : settlementPreview?.totals || {
       totalCredits: Number(settlement?.grossPayable || 0),
       totalDebits: Number(settlement?.totalRecovery || 0),
@@ -1300,6 +1310,7 @@ export default function EmployeeExits() {
                       />
                       <SettlementInputLine label="Unreturned Uniform" value={settlementForm.unreturnedUniform} onChange={(value) => setSettlementField("unreturnedUniform", value)} amount={accountDebits?.unreturnedUniform} currency={accountSalary?.currency} />
                       <SettlementInputLine label="Previous Salary Overpaid" value={settlementForm.previousSalaryOverpaid} onChange={(value) => setSettlementField("previousSalaryOverpaid", value)} amount={accountDebits?.previousSalaryOverpaid} currency={accountSalary?.currency} />
+                      <SettlementComponentDeductions rows={settlementForm.componentDeductions} catalogue={settlementPreview?.deductionComponents || []} onChange={(rows) => setSettlementField("componentDeductions", rows)} disabled={!canUpdate || busy} currency={accountSalary?.currency} />
                     </SettlementAccountSection>
                     </div>
                   </div>
@@ -1378,6 +1389,7 @@ export default function EmployeeExits() {
                         ["In Lieu of Notice Deduction", accountDebits?.noticeDeduction],
                         ["Unreturned Uniform", accountDebits?.unreturnedUniform],
                         ["Previous Salary Overpaid", accountDebits?.previousSalaryOverpaid],
+                         ...accountComponentDeductions.map((item) => [item.name, item.amount]),
                       ]}
                       currency={accountSalary?.currency}
                     />
@@ -1505,6 +1517,7 @@ export default function EmployeeExits() {
                             ["In Lieu of Notice Deduction", accountDebits?.noticeDeduction],
                             ["Unreturned Uniform", accountDebits?.unreturnedUniform],
                             ["Previous Salary Overpaid", accountDebits?.previousSalaryOverpaid],
+                         ...accountComponentDeductions.map((item) => [item.name, item.amount]),
                           ]}
                           currency={accountSalary?.currency || settlement.currency}
                         />
@@ -2539,6 +2552,39 @@ function ExternalSignatoryBlock({ step, title, fields }) {
       ))}
     </section>
   );
+}
+
+function SettlementComponentDeductions({ rows = [], catalogue, onChange, disabled, currency }) {
+  function update(index, patch) {
+    onChange(rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+  }
+  const unused = catalogue.filter((item) => !rows.some((row) => row.componentCode === item.code));
+  return <div style={{ borderTop: "1px solid rgba(212,175,55,.25)", marginTop: 12, padding: 12, display: "grid", gap: 10 }}>
+    <strong>Additional Deduction Components</strong>
+    <small style={muted}>Select configured deductions and enter only the verified outstanding amount. Do not repeat recoveries in payroll, loan or advance accounts.</small>
+    {rows.map((row, index) => <div key={index} style={{ display: "grid", gap: 8, padding: 10, border: "1px solid rgba(212,175,55,.25)", borderRadius: 8 }}>
+      <Field label="Deduction Component">
+        <select required style={input} value={row.componentCode} disabled={disabled} onChange={(e) => update(index, { componentCode: e.target.value, confirmed: false })}>
+          <option value="">Select deduction component</option>
+          {row.componentCode && !catalogue.some((item) => item.code === row.componentCode) ? <option value={row.componentCode}>{row.componentCode} (unavailable)</option> : null}
+          {catalogue.filter((item) => item.code === row.componentCode || unused.some((option) => option.code === item.code)).map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+        </select>
+      </Field>
+      <Field label={`Outstanding Amount (${currency || "NGN"})`}>
+        <input required type="number" min="0.01" max="9999999999.99" step="0.01" style={input} value={row.amount} disabled={disabled} onChange={(e) => update(index, { amount: e.target.value, confirmed: false })} />
+      </Field>
+      <Field label="Recovery Reference / Reason">
+        <input required maxLength={100} style={input} value={row.reference} disabled={disabled} onChange={(e) => update(index, { reference: e.target.value, confirmed: false })} />
+      </Field>
+      <label style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <input required type="checkbox" checked={row.confirmed} disabled={disabled} onChange={(e) => update(index, { confirmed: e.target.checked })} />
+        I confirm this amount is outstanding and not being recovered elsewhere.
+      </label>
+      <button type="button" style={secondaryButton} disabled={disabled} onClick={() => onChange(rows.filter((_, i) => i !== index))}>Remove Deduction</button>
+    </div>)}
+    <button type="button" style={secondaryButton} disabled={disabled || !unused.length || rows.length >= 10 || rows.some((row) => !row.componentCode)} onClick={() => onChange([...rows, { componentCode: "", amount: "", reference: "", confirmed: false }])}>+ Add Deduction Component</button>
+    {!catalogue.length ? <small style={muted}>No eligible active payroll deduction components are available.</small> : null}
+  </div>;
 }
 
 function SettlementAccountSection({ title, tone, children }) {
