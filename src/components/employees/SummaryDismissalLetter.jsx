@@ -324,6 +324,24 @@ export default function SummaryDismissalLetter({
     }
   }
 
+  async function attachApprovedDefaultSignature() {
+    if (saving || printing || !workflow?.canAttachDefaultSignature) return;
+    if (!window.confirm("Attach your saved signature to this approved letter? The letter wording will remain unchanged and a new signed revision will be recorded.")) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await apiRequest(endpoint + "/approve", { method: "POST", body: {
+        revision: workflow.revision, confirmed: true, attachDefaultSignature: true,
+      } });
+      if (!result.data?.signatureImage) throw new Error("The signature was not returned. Refresh the letter before downloading.");
+      setWorkflow(result.data);
+    } catch (requestError) {
+      setError(requestError.message || "Unable to attach the saved signature.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function downloadEvidence() {
     setError("");
     try {
@@ -586,11 +604,13 @@ export default function SummaryDismissalLetter({
             )}
             {workflow?.status === "APPROVED" && (
               <div className="summary-dismissal-output-actions">
-                <button type="button" onClick={() => outputPdf("print")} disabled={printing}>Open printable PDF</button>
-                <button type="button" onClick={() => outputPdf("download")} disabled={printing}>Download PDF</button>
+                {workflow.canAttachDefaultSignature && <button type="button" onClick={attachApprovedDefaultSignature} disabled={saving || printing}>{saving ? "Attaching signature…" : "Attach saved Head HR signature"}</button>}
+                <button type="button" onClick={() => outputPdf("print")} disabled={printing || saving}>Open printable PDF</button>
+                <button type="button" onClick={() => outputPdf("download")} disabled={printing || saving}>Download PDF</button>
               </div>
             )}
           </div>
+          {workflow?.canAttachDefaultSignature && <p role="status">This letter was approved without a signature. Attach your saved signature before downloading the corrected PDF.</p>}
           <article className="summary-dismissal-paper" ref={printSource}>
             <header>
               <img src="/zrt-logo-transparent.png" alt={company} />
