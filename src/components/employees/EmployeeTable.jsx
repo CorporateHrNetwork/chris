@@ -1,5 +1,6 @@
 import { formatEmployeeStatus } from "../../utils/employeeStatus";
 import EmployeeStatusBadge from "../common/StatusBadge";
+import "./EmployeeDirectoryActions.css";
 import {
   useCallback,
   useEffect,
@@ -19,6 +20,7 @@ import {
   FaSignOutAlt,
   FaUndo,
   FaMapMarkerAlt,
+  FaChevronDown,
   FaUserPlus,
 } from "react-icons/fa";
 
@@ -105,6 +107,8 @@ function EmployeeTable() {
     actionEmployeeNumber,
     setActionEmployeeNumber,
   ] = useState(null);
+
+  const [expandedActionEmployee, setExpandedActionEmployee] = useState(null);
 
   const exitFormRef =
     useRef(null);
@@ -3074,7 +3078,7 @@ function EmployeeTable() {
                 "100%",
 
               minWidth:
-                "1150px",
+                "1050px",
 
               borderCollapse:
                 "collapse",
@@ -3139,7 +3143,7 @@ function EmployeeTable() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={directoryMode === "EXITED" ? 9 : 8}
+                    colSpan={directoryMode === "EXITED" ? 10 : 9}
 
                     style={
                       emptyCellStyle
@@ -3281,170 +3285,80 @@ function EmployeeTable() {
                           </td>
                         )}
 
-                        <td style={td}>
-                          <div
-                            style={
-                              actionRowStyle
+                        <td style={td} className="employee-directory-action-cell">
+                          <div className="employee-directory-actions" onKeyDown={event => {
+                            if (event.key === "Escape" && expandedActionEmployee === employee.databaseId) {
+                              event.stopPropagation();
+                              setExpandedActionEmployee(null);
+                              event.currentTarget.querySelector(".employee-directory-action-toggle")?.focus();
                             }
-                          >
+                          }}>
                             <button
                               type="button"
-
-                              onClick={() =>
-                                navigate(
-                                  `/employees/${employee.id}`
-                                )
-                              }
-
-                              style={
-                                viewButtonStyle
-                              }
+                              className="employee-directory-action-button employee-directory-action-view"
+                              onClick={() => navigate(`/employees/${employee.id}`)}
+                              aria-label={`View ${employee.name}`}
                             >
-                              <FaEye />
+                              <FaEye aria-hidden="true" />
                               View
                             </button>
-
-                            {canUpdateEmployees &&
-                              !exited &&
-                              !suspended &&
-                              !inactive && (
-                                <>
-                                  <button
-                                    type="button"
-
-                                    disabled={
-                                      updating
-                                    }
-
-                                    onClick={() =>
-                                      handleSuspend(
-                                        employee
-                                      )
-                                    }
-
-                                    style={
-                                      suspendButtonStyle
-                                    }
-                                  >
-                                    <FaPauseCircle />
-                                    Suspend
+                            {canUpdateEmployees && (
+                              <button
+                                type="button"
+                                className="employee-directory-action-button employee-directory-action-toggle"
+                                aria-label={`Actions for ${employee.name}`}
+                                aria-expanded={expandedActionEmployee === employee.databaseId}
+                                aria-controls={expandedActionEmployee === employee.databaseId ? `directory-actions-${employee.databaseId}` : undefined}
+                                onClick={() => setExpandedActionEmployee(current => current === employee.databaseId ? null : employee.databaseId)}
+                              >
+                                Actions
+                                <FaChevronDown aria-hidden="true" />
+                              </button>
+                            )}
+                            {canUpdateEmployees && expandedActionEmployee === employee.databaseId && (
+                              <div className="employee-directory-action-list" id={`directory-actions-${employee.databaseId}`}>
+                                {!exited && !suspended && !inactive && (
+                                  <>
+                                    <button type="button" disabled={updating}
+                                      className="employee-directory-action-button employee-directory-action-warning"
+                                      onClick={() => { setExpandedActionEmployee(null); handleSuspend(employee); }}>
+                                      <FaPauseCircle aria-hidden="true" /> Suspend
+                                    </button>
+                                    <button type="button" disabled={updating}
+                                      className="employee-directory-action-button employee-directory-action-neutral"
+                                      onClick={() => { setExpandedActionEmployee(null); handleDeactivate(employee); }}>
+                                      <FaUserSlash aria-hidden="true" /> Deactivate
+                                    </button>
+                                    <button type="button" disabled={updating}
+                                      className="employee-directory-action-button employee-directory-action-danger"
+                                      onClick={() => { setExpandedActionEmployee(null); openExitForm(employee); }}>
+                                      <FaSignOutAlt aria-hidden="true" /> Exit
+                                    </button>
+                                  </>
+                                )}
+                                {(suspended || inactive) && (
+                                  <button type="button" disabled={updating}
+                                    className="employee-directory-action-button employee-directory-action-positive"
+                                    onClick={() => { setExpandedActionEmployee(null); handleReactivate(employee); }}>
+                                    <FaUndo aria-hidden="true" /> Reactivate
                                   </button>
-
-                                  <button
-                                    type="button"
-
-                                    disabled={
-                                      updating
-                                    }
-
-                                    onClick={() =>
-                                      handleDeactivate(
-                                        employee
-                                      )
-                                    }
-
-                                    style={
-                                      deactivateButtonStyle
-                                    }
-                                  >
-                                    <FaUserSlash />
-                                    Deactivate
-                                  </button>
-
-                                  <button
-                                    type="button"
-
-                                    disabled={
-                                      updating
-                                    }
-
-                                    onClick={() =>
-                                      openExitForm(
-                                        employee
-                                      )
-                                    }
-
-                                    style={
-                                      exitButtonSmallStyle
-                                    }
-                                  >
-                                    <FaSignOutAlt />
-                                    Exit
-                                  </button>
-                                </>
-                              )}
-
-                            {canUpdateEmployees &&
-                              (suspended ||
-                                inactive) && (
-                                <button
-                                  type="button"
-
-                                  disabled={
-                                    updating
-                                  }
-
-                                  onClick={() =>
-                                    handleReactivate(
-                                      employee
-                                    )
-                                  }
-
-                                  style={
-                                    reactivateButtonStyle
-                                  }
-                                >
-                                  <FaUndo />
-                                  Reactivate
-                                </button>
-                              )}
-
-                            {canUpdateEmployees &&
-                              exited && (
-                                <>
-                                  <button
-                                    type="button"
-
-                                    disabled={
-                                      updating
-                                    }
-
-                                    onClick={() =>
-                                      openReinstateForm(
-                                        employee
-                                      )
-                                    }
-
-                                    style={
-                                      reinstateButtonStyle
-                                    }
-                                  >
-                                    <FaUndo />
-                                    Reinstate
-                                  </button>
-
-                                  <button
-                                    type="button"
-
-                                    disabled={
-                                      updating
-                                    }
-
-                                    onClick={() =>
-                                      openRehireForm(
-                                        employee
-                                      )
-                                    }
-
-                                    style={
-                                      rehireButtonStyle
-                                    }
-                                  >
-                                    <FaUserPlus />
-                                    Rehire
-                                  </button>
-                                </>
-                              )}
+                                )}
+                                {exited && (
+                                  <>
+                                    <button type="button" disabled={updating}
+                                      className="employee-directory-action-button employee-directory-action-positive"
+                                      onClick={() => { setExpandedActionEmployee(null); openReinstateForm(employee); }}>
+                                      <FaUndo aria-hidden="true" /> Reinstate
+                                    </button>
+                                    <button type="button" disabled={updating}
+                                      className="employee-directory-action-button employee-directory-action-positive"
+                                      onClick={() => { setExpandedActionEmployee(null); openRehireForm(employee); }}>
+                                      <FaUserPlus aria-hidden="true" /> Rehire
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -3454,7 +3368,7 @@ function EmployeeTable() {
               ) : (
                 <tr>
                   <td
-                    colSpan={directoryMode === "EXITED" ? 9 : 8}
+                    colSpan={directoryMode === "EXITED" ? 10 : 9}
 
                     style={
                       emptyCellStyle
@@ -3820,137 +3734,6 @@ const td = {
 
   verticalAlign:
     "top",
-};
-
-const actionRowStyle = {
-  display:
-    "flex",
-
-  gap:
-    "6px",
-
-  flexWrap:
-    "wrap",
-
-  minWidth:
-    "310px",
-};
-
-const baseActionButton = {
-  display:
-    "inline-flex",
-
-  alignItems:
-    "center",
-
-  gap:
-    "5px",
-
-  padding:
-    "7px 9px",
-
-  borderRadius:
-    "7px",
-
-  fontSize:
-    "10px",
-
-  fontWeight:
-    "800",
-
-  cursor:
-    "pointer",
-};
-
-const viewButtonStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid #087A43",
-
-  background:
-    "#087A43",
-
-  color:
-    "#FFFFFF",
-};
-
-const suspendButtonStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid #FDE68A",
-
-  background:
-    "#FFFBEB",
-
-  color:
-    "#92400E",
-};
-
-const deactivateButtonStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid #CBD5E1",
-
-  background:
-    "#F8FAFC",
-
-  color:
-    "#475569",
-};
-
-const exitButtonSmallStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid #FECACA",
-
-  background:
-    "#FEF2F2",
-
-  color:
-    "#B91C1C",
-};
-
-const reactivateButtonStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid #A7F3D0",
-
-  background:
-    "#ECFDF5",
-
-  color:
-    "#047857",
-};
-
-const reinstateButtonStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid #86EFAC",
-
-  background:
-    "#F0FDF4",
-
-  color:
-    "#047857",
-};
-
-const rehireButtonStyle = {
-  ...baseActionButton,
-
-  border:
-    "1px solid rgba(212,175,55,0.60)",
-
-  background:
-    "#FFF9E8",
-
-  color:
-    "#087A43",
 };
 
 const rehireFormStyle = {
