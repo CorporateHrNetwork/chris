@@ -201,8 +201,8 @@ async function getLetterPrefill(db, req, exit) {
 }
 
 // Default signature is private deployment configuration, never a frontend asset.
-async function defaultTerminationSignature(db, req, exit) {
-  if (role(req) !== "HEAD_HR" || exit.exitType !== "TERMINATION") return null;
+async function defaultSeparationSignature(db, req, exit) {
+  if (role(req) !== "HEAD_HR" || !exitTypes.includes(exit.exitType)) return null;
   const encoded = typeof process !== "undefined" ? process.env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG : null;
   if (!encoded) return null;
   const user = await db.user.findFirst({
@@ -249,7 +249,7 @@ function mayAttachDefaultSignature(current, event, req, configured) {
 
 // Sign an already-approved, unsigned revision only upon an explicit action by its original approving Head HR.
 async function attachDefaultSignatureToApprovedLetter(db, req, id, input, exit, event, current) {
-  const configured = await defaultTerminationSignature(db, req, exit);
+  const configured = await defaultSeparationSignature(db, req, exit);
   if (current.revision !== input.revision || !mayAttachDefaultSignature(current, event, req, configured)) {
     fail("Only the original Head HR approver can attach the saved signature to this unsigned, current approved letter.", 409);
   }
@@ -280,7 +280,7 @@ async function getSeparationLetter(db, req, id) {
   const prefill = ["DRAFT", "OUTDATED"].includes(current.status) ? await getLetterPrefill(db, req, exit) : null;
   const signatureImage = current.status === "APPROVED" ? await readSignature(db, req.auth.organizationId, id, event?.newValue?.signatureId) : null;
   const defaultSignature = !isSummaryDismissal(current.letter) && (current.status !== "APPROVED" || !event?.newValue?.signatureId)
-    ? await defaultTerminationSignature(db, req, exit) : null;
+    ? await defaultSeparationSignature(db, req, exit) : null;
   return { ...current, evidence, prefill, signatureImage, defaultSignatureSignatory: current.status !== "APPROVED" ? defaultSignature?.name || null : null,
     canAttachDefaultSignature: mayAttachDefaultSignature(current, event, req, defaultSignature) };
 }
@@ -326,7 +326,7 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
     }
     // An uploaded signature overrides the default; only an actual Head HR approval can copy it into the revision.
     const configuredSignature = approved && !signatureFile && !summary && input.useDefaultSignature !== false
-      ? await defaultTerminationSignature(tx, req, exit) : null;
+      ? await defaultSeparationSignature(tx, req, exit) : null;
     const usesDefault = Boolean(configuredSignature && configuredSignature.name === letter.signatory);
     const effectiveSignature = signatureFile || (usesDefault ? configuredSignature.file : null);
     const signatureId = effectiveSignature ? await recordSignature(tx, organizationId, id, effectiveSignature) : null;
