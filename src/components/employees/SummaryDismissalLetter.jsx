@@ -150,6 +150,7 @@ export default function SummaryDismissalLetter({
   const [reviewedLetter, setLetter] = useState(null);
   const [draftEvidence, setDraftEvidence] = useState(null);
   const [signatureFile, setSignatureFile] = useState(null);
+  const [useDefaultSignature, setUseDefaultSignature] = useState(true);
   const [signaturePreview, setSignaturePreview] = useState("");
   const [checkingSignature, setCheckingSignature] = useState(false);
   const signatureRequest = useRef(0);
@@ -167,6 +168,7 @@ export default function SummaryDismissalLetter({
   const letter = editingSubmitted ? reviewedLetter
     : ["APPROVED", "PENDING"].includes(workflow?.status) ? workflow.letter : reviewedLetter;
   const editable = ["DRAFT", "OUTDATED"].includes(workflow?.status);
+  const hasDefaultSignature = Boolean(workflow?.canApprove && workflow?.defaultSignatureSignatory && letter?.signatory === workflow.defaultSignatureSignatory && letter?.type === "TERMINATION");
   const prefill = workflow?.prefill;
   const issueDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos", dateStyle: "short" }).format(new Date());
   const signatoryOptions = (prefill?.signatories || []).map(person => ({
@@ -300,6 +302,7 @@ export default function SummaryDismissalLetter({
       let body = action === "approve"
         ? { revision: workflow.revision, confirmed: true, ...(editingSubmitted ? { letter: reviewedLetter } : {}) }
         : { letter: reviewedLetter, evidenceNote: draftEvidence?.note, confirmed: true };
+      body.useDefaultSignature = useDefaultSignature;
       if ((action === "submit" && draftEvidence?.file) || signatureFile) {
         const multipart = new FormData();
         multipart.set("letterData", JSON.stringify(body));
@@ -560,7 +563,9 @@ export default function SummaryDismissalLetter({
         <>
           {workflow?.canApprove && workflow.status !== "APPROVED" && (
             <fieldset className="summary-dismissal-signature-upload">
-              <legend>Head of HR signature upload</legend>
+              <legend>Head of HR signature</legend>
+              {hasDefaultSignature && !signatureFile && <label><input type="checkbox" checked={useDefaultSignature} onChange={event => setUseDefaultSignature(event.target.checked)} disabled={saving} /> Use saved Head of HR signature on approval (default)</label>}
+              {hasDefaultSignature && !signatureFile && useDefaultSignature && <p>The saved signature will be attached to the approved letter and its PDF. Upload another signature below to replace it for this letter.</p>}
               <label>Signature image (PNG or JPEG, up to 512 KB)
                 <input type="file" accept="image/png,image/jpeg" onChange={selectSignature} disabled={saving} />
               </label>
