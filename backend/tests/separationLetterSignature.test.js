@@ -4,12 +4,13 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const moduleStub = { exports: {} };
+const env = {};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/services/separationLetterApprovalService.js'), 'utf8'), {
   require: id => id === 'node:crypto' ? require(id) : {
     hasHeadHrRole: req => req.auth.roles?.includes('HEAD_HR'),
     isBranchHr: req => req.auth.roles?.includes('BRANCH_HR'),
     assertEmployeeNumberAccess: async ({req}) => { if (req.auth.organizationId !== 'org') throw new Error('Out of scope'); },
-  }, module: moduleStub, Buffer, Date,
+  }, module: moduleStub, Buffer, Date, process: { env },
 });
 const service = moduleStub.exports;
 const head = { auth: { organizationId: 'org', userId: 'head', roles: ['HEAD_HR'] } };
@@ -71,4 +72,43 @@ test('drafting instruction alone cannot serve as the reason for separation', asy
   const {db} = fixture();
   await assert.rejects(service.changeSeparationLetter(db,head,'exit',{confirmed:true,letter:{...letter,cause:'Redraft professionally.'}}), {statusCode:400});
   await assert.rejects(service.changeSeparationLetter(db,head,'exit',{confirmed:true,letter:{...letter,offerReference:''}}), {statusCode:400});
+});
+
+test('private default signature applies at approval only for the verified Zermatt Head HR', async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+  env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG = jpeg.toString('base64');
+  try {
+    const {db, attachments, latest} = fixture();
+    db.user.findFirst = async ({where}) => {
+      assert.equal(where.organization.slug, 'zermatt-liquor-limited');
+      assert.equal(where.employee.employeeNumber, 'ZLL000043');
+      assert.equal(where.employee.organizationId, 'org');
+      return where.id === 'head' ? {id:'head',firstName:'Test',lastName:'Head'} : null;
+    };
+    const pending = await service.changeSeparationLetter(db,branch,'exit',{confirmed:true,letter});
+    assert.equal(pending.signatureImage,null);
+    assert.equal(attachments.size,0);
+    assert.equal((await service.getSeparationLetter(db,branch,'exit')).defaultSignatureSignatory,null);
+    const draft = await service.getSeparationLetter(db,head,'exit');
+    assert.equal(draft.defaultSignatureSignatory,'Test Head');
+    assert.equal(draft.signatureImage,null);
+    const approved = await service.changeSeparationLetter(db,head,'exit',{confirmed:true,revision:pending.revision},true);
+    assert.equal(approved.signatureImage,`data:image/jpeg;base64,${jpeg.toString('base64')}`);
+    assert.equal(latest().newValue.signatureSource,'HEAD_HR_DEFAULT');
+    assert.equal(attachments.size,1);
+    for (const options of [{useDefaultSignature:false},{letter:{...letter,signatory:'Someone else'}}]) {
+      const next = fixture();
+      next.db.user.findFirst = db.user.findFirst;
+      const result = await service.changeSeparationLetter(next.db,head,'exit',{confirmed:true,letter,...options});
+      assert.equal(result.signatureImage,null);
+    }
+    const override = fixture();
+    override.db.user.findFirst = db.user.findFirst;
+    const custom = await service.changeSeparationLetter(override.db,head,'exit',{confirmed:true,letter},false,null,signature);
+    assert.match(custom.signatureImage,/^data:image\/png/);
+    assert.equal(override.latest().newValue.signatureSource,'UPLOAD');
+    const other = fixture();
+    other.db.user.findFirst = async () => null;
+    assert.equal((await service.changeSeparationLetter(other.db,head,'exit',{confirmed:true,letter})).signatureImage,null);
+  } finally { delete env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG; }
 });
