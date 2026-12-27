@@ -1,3 +1,4 @@
+const { separationAuthorities } = require("../services/separationAuthorities");
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
@@ -396,12 +397,12 @@ router.get("/termination-options/:employeeId", requirePermission("employees.upda
     : locationScope === "ALL_LOCATIONS" ? {} : { locationId: { in: availableLocations.map(({ id }) => id) } };
   try {
     const employee = await prisma.employee.findFirst({
-      where: { id: req.params.employeeId, organizationId, ...locationFilter }, select: { id: true },
+      where: { id: req.params.employeeId, organizationId, ...locationFilter }, select: { id: true, locationId: true },
     });
     if (!employee) return res.status(404).json({ status: "error", message: "Employee not found." });
 
     const [authorities, cases] = await Promise.all([
-      prisma.user.findMany({
+      usesSeparateExitWorkflow(req) ? separationAuthorities(prisma, organizationId, employee.locationId) : prisma.user.findMany({
         where: { organizationId, isActive: true, accessSuspendedAt: null },
         select: { id: true, firstName: true, lastName: true, email: true },
         orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
@@ -437,7 +438,7 @@ router.post(
       const reason = text(req.body?.reason);
       const isTermination = EXIT_TYPES[exitType] === "TERMINATED";
       const terminationReasonClass = isTermination ? text(req.body?.terminationReasonClass)?.toUpperCase() || null : null;
-      const terminationAuthorityUserId = isTermination ? text(req.body?.terminationAuthorityUserId) : null;
+      let terminationAuthorityUserId = isTermination ? text(req.body?.terminationAuthorityUserId) : null;
       const disciplinaryCaseId = ["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass) ? text(req.body?.disciplinaryCaseId) : null;
 
       if (!employeeId) {
@@ -479,28 +480,35 @@ router.post(
         return res.status(400).json({ status: "error", code: "TERMINATION_GOVERNANCE_INPUT_REQUIRED", message: "Termination reason class and approving authority are required." });
       }
 
-      if (EXIT_TYPES[exitType] === "TERMINATED") {
-        if (!REASON_CLASSES.includes(terminationReasonClass)) {
-          return res.status(400).json({ status: "error", message: "Select a supported termination reason class." });
-        }
-        const authority = await prisma.user.findFirst({
-          where: { id: terminationAuthorityUserId, organizationId, isActive: true, accessSuspendedAt: null }, select: { id: true },
-        });
-        if (!authority) return res.status(400).json({ status: "error", message: "Select an active approving authority in this organization." });
-        if (["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass) && (!usesSeparateExitWorkflow(req) || disciplinaryCaseId)) {
-          const linkedCase = disciplinaryCaseId && await prisma.disciplinaryCase.findFirst({
-            where: { id: disciplinaryCaseId, organizationId, employeeId, ...(usesSeparateExitWorkflow(req) ? {} : { status: "CLOSED" }) }, select: { id: true },
-          });
-          if (!linkedCase) return res.status(400).json({ status: "error", message: usesSeparateExitWorkflow(req) ? "Select a case belonging to this employee or clear the optional link." : "Select a closed disciplinary or performance case for this employee." });
-        }
-      }
-
       const employee = await prisma.employee.findFirst({
         where: { id: employeeId, organizationId },
       });
 
       if (!employee) {
         return res.status(404).json({ status: "error", message: "Employee not found." });
+      }
+
+      let authorityEmployeeId = null;
+      if (EXIT_TYPES[exitType] === "TERMINATED") {
+        if (!REASON_CLASSES.includes(terminationReasonClass)) {
+          return res.status(400).json({ status: "error", message: "Select a supported termination reason class." });
+        }
+        const authority = usesSeparateExitWorkflow(req)
+          ? (await separationAuthorities(prisma, organizationId, employee.locationId)).find(a => a.id === terminationAuthorityUserId)
+          : await prisma.user.findFirst({
+          where: { id: terminationAuthorityUserId, organizationId, isActive: true, accessSuspendedAt: null }, select: { id: true },
+        });
+        if (!authority) return res.status(400).json({ status: "error", message: "Select an eligible approving authority for this location." });
+        if (usesSeparateExitWorkflow(req)) {
+          authorityEmployeeId = authority.employeeId;
+          terminationAuthorityUserId = authority.userId;
+        }
+        if (["MISCONDUCT", "PERFORMANCE"].includes(terminationReasonClass) && (!usesSeparateExitWorkflow(req) || disciplinaryCaseId)) {
+          const linkedCase = disciplinaryCaseId && await prisma.disciplinaryCase.findFirst({
+            where: { id: disciplinaryCaseId, organizationId, employeeId, ...(usesSeparateExitWorkflow(req) ? {} : { status: "CLOSED" }) }, select: { id: true },
+          });
+          if (!linkedCase) return res.status(400).json({ status: "error", message: usesSeparateExitWorkflow(req) ? "Select a case belonging to this employee or clear the optional link." : "Select a closed disciplinary or performance case for this employee." });
+        }
       }
 
       if (["RESIGNED","TERMINATED","RETIRED","INACTIVE"].includes(employee.status)) {
@@ -542,6 +550,7 @@ router.post(
           initiatedByUserId: req.auth.userId || null,
           terminationReasonClass,
           terminationAuthorityUserId,
+          terminationAuthorityEmployeeId: authorityEmployeeId,
           disciplinaryCaseId,
         },
         include: {
@@ -824,6 +833,7 @@ router.post(
             employeeId: employee.id,
             reasonClass: exitProcess.terminationReasonClass,
             authorityUserId: exitProcess.terminationAuthorityUserId,
+            authorityEmployeeId: exitProcess.terminationAuthorityEmployeeId,
             disciplinaryCaseId: exitProcess.disciplinaryCaseId,
             requireCompletedCase: !usesSeparateExitWorkflow(req),
             effectiveDate: exitProcess.lastWorkingDay,

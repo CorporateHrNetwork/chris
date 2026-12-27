@@ -562,7 +562,8 @@ model Employee {
   attendanceRecords           AttendanceRecord[]
   onboardings                 EmployeeOnboarding[]
   documents                   EmployeeDocument[]
-  exitProcesses               EmployeeExitProcess[]
+  authorityExits EmployeeExitProcess[] @relation("ExitAuthorityEmployee")
+  exitProcesses               EmployeeExitProcess[] @relation("ExitSubject")
   lineManagerAssignments      EmployeeLineManagerAssignment[]     @relation("LineManagerAssignmentEmployee")
   managedEmployeeAssignments  EmployeeLineManagerAssignment[]     @relation("LineManagerAssignmentManager")
   employmentLevelAssignments  EmployeeEmploymentLevelAssignment[]
@@ -1491,6 +1492,8 @@ model EmployeeExitProcess {
   finalClosureAt             DateTime?
   terminationReasonClass     String?
   terminationAuthorityUserId String?
+  terminationAuthorityEmployeeId String?
+  terminationAuthorityEmployee Employee? @relation("ExitAuthorityEmployee", fields: [organizationId, terminationAuthorityEmployeeId], references: [organizationId, id], onDelete: Restrict, map: "exit_authority_employee_fk")
   disciplinaryCaseId         String?
 
   initiatedByUserId String?
@@ -1502,7 +1505,7 @@ model EmployeeExitProcess {
   cancelledByUserId  String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  employee     Employee     @relation(fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Restrict)
+  employee     Employee     @relation("ExitSubject", fields: [organizationId, employeeId], references: [organizationId, id], onDelete: Restrict)
 
   initiatedBy          User?             @relation("EmployeeExitInitiatedBy", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
   completedBy          User?             @relation("EmployeeExitCompletedBy", fields: [completedByUserId], references: [id], onDelete: SetNull)
