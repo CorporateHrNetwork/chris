@@ -17,12 +17,12 @@ const head = { auth: { organizationId: 'org', userId: 'head', roles: ['HEAD_HR']
 const branch = { auth: { organizationId: 'org', userId: 'branch', roles: ['BRANCH_HR'] } };
 const letter = { type: 'TERMINATION', heading: 'Termination With Cause', issueDate: '2026-12-27', cause: 'Established misconduct', policyReference: 'Section 10.2', offerReference: 'Clause 5', decision: 'Termination with effect from 15 December 2026.', signatory: 'Test Head', title: 'Head of HR' };
 const signature = { buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]), originalname: 'test.png' };
-function fixture() {
+function fixture(exitType = "TERMINATION") {
   let latest = null;
   const attachments = new Map();
   const db = {
     $transaction: async cb => cb(db),
-    employeeExitProcess: { findFirst: async ({where}) => where.organizationId === 'org' && where.id === 'exit' ? { id: 'exit', employeeId: 'emp', employee: {employeeNumber: 'E1'}, lastWorkingDay: new Date('2026-12-15'), exitType: 'TERMINATION', terminationReasonClass: 'MISCONDUCT' } : null },
+    employeeExitProcess: { findFirst: async ({where}) => where.organizationId === 'org' && where.id === 'exit' ? { id: 'exit', employeeId: 'emp', employee: {employeeNumber: 'E1'}, lastWorkingDay: new Date('2026-12-15'), exitType, terminationReasonClass: 'MISCONDUCT' } : null },
     organizationAudit: { findFirst: async () => latest, create: async ({data}) => (latest = {...data, id: 'rev'}) },
     user: {findMany: async () => [{id:'head',firstName:'Test',lastName:'Head',employee:{designation:{name:'Head of HR'}},userRoles:[{role:{name:'HEAD_HR'}}]}]},
     $executeRawUnsafe: async (_sql,id,org,exit,note,fileName,contentType,content) => attachments.set(id,{org,exit,note,fileName,contentType,content}),
@@ -138,5 +138,32 @@ test('original Head HR explicitly signs an older approved unsigned letter withou
     assert.equal((await service.getSeparationLetter(db,head,'exit')).signatureImage,corrected.signatureImage);
     await assert.rejects(service.changeSeparationLetter(db,head,'exit',action,true), {statusCode:409});
     assert.equal(attachments.size,1);
+  } finally { delete env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG; }
+});
+
+test('Job Abandonment gets the same Head HR default on approval and on authorized correction of an unsigned letter', async () => {
+  const job = {...letter, type:'JOB_ABANDONMENT', heading:'Termination of Employment for Job Abandonment'};
+  const direct = fixture('JOB_ABANDONMENT');
+  const legacy = fixture('JOB_ABANDONMENT');
+  const original = await service.changeSeparationLetter(legacy.db,head,'exit',{confirmed:true,letter:job});
+  assert.equal(original.signatureImage,null);
+  env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG = Buffer.from([0xff,0xd8,0xff,0]).toString('base64');
+  try {
+    for (const f of [direct,legacy]) {
+      f.db.user.findFirst = async ({where}) => where.id === 'head' ? {id:'head',firstName:'Test',lastName:'Head'} : null;
+    }
+    const pending = await service.changeSeparationLetter(direct.db,branch,'exit',{confirmed:true,letter:job});
+    assert.equal(pending.signatureImage,null);
+    const reviewer = await service.getSeparationLetter(direct.db,head,'exit');
+    assert.equal(reviewer.defaultSignatureSignatory,'Test Head');
+    const approved = await service.changeSeparationLetter(direct.db,head,'exit',{confirmed:true,revision:pending.revision},true);
+    assert.match(approved.signatureImage,/^data:image\/jpeg;base64,/);
+    assert.equal(direct.latest().newValue.signatureSource,'HEAD_HR_DEFAULT');
+    assert.equal((await service.getSeparationLetter(legacy.db,head,'exit')).canAttachDefaultSignature,true);
+    assert.equal((await service.getSeparationLetter(legacy.db,branch,'exit')).canAttachDefaultSignature,false);
+    const corrected = await service.changeSeparationLetter(legacy.db,head,'exit',{confirmed:true,revision:original.revision,attachDefaultSignature:true},true);
+    assert.match(corrected.signatureImage,/^data:image\/jpeg;base64,/);
+    assert.equal(corrected.letter.type,'JOB_ABANDONMENT');
+    assert.equal(corrected.letter.cause,job.cause);
   } finally { delete env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG; }
 });
