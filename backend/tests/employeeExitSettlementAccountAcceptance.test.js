@@ -166,7 +166,7 @@ test("unapproved settlements can refresh but stale benefits cannot be approved",
   assert.ok(service.includes("settlement.calculationSnapshot"));
   assert.ok(service.includes("SETTLEMENT_BENEFITS_RECALCULATION_REQUIRED"));
   assert.ok(frontend.includes('"Recalculate Exit Settlement Account"'));
-  assert.ok(frontend.includes("disabled={!canManagePayroll || busy || benefitsNeedRecalculation || settlementHasUnsavedChanges}"));
+  assert.ok(frontend.includes("disabled={!canManagePayroll || busy || benefitsNeedRecalculation || settlementHasUnsavedChanges || noticePeriodEditing}"));
   assert.ok(frontend.includes('"PAYMENT_PENDING"') && frontend.includes('"PAID"'));
 });
 
@@ -188,4 +188,15 @@ test("Zermatt exit leave allowance uses completed service months, not a daily fr
   assert.equal(proration("2025-05-06", "2026-09-06").accruedMonths, 4);
   assert.ok(service.includes("Monthly Basic Salary × 12 × 10% × completed service months ÷ 12"));
   assert.equal(service.includes("Annual Leave Allowance × accrued service-year day fraction"), false);
+});
+
+test("notice corrections are saved and recalculated before approval, with inline failures", () => {
+  const handler = frontend.slice(frontend.indexOf("async function saveNoticePeriod"), frontend.indexOf("function calculateExitSettlement"));
+  assert.ok(handler.includes('method: "PATCH"'));
+  assert.ok(handler.includes("exitProcess?.entitledNoticeDays !== requestedDays"));
+  assert.ok(handler.includes('/settlement/calculate'));
+  assert.ok(handler.includes("calculationSnapshot?.hrInputs?.entitledNoticeDays !== requestedDays"));
+  assert.ok(handler.includes("setNoticeSaveMessage"));
+  assert.ok(frontend.includes("Save Notice Period & Recalculate"));
+  assert.ok(service.includes("SETTLEMENT_NOTICE_RECALCULATION_REQUIRED"));
 });
