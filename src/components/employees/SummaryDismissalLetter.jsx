@@ -5,6 +5,7 @@ import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api"
 
 const company = "Zermatt Liquor Limited";
 const handover = "Please return all Company property in your possession to the Branch HR & Admin Officer and complete the required handover.";
+const terminationHandover = "You are required to return all Company property in your possession to the Branch HR & Admin Officer and complete all outstanding handover and exit clearance requirements.";
 const appeal = "You may appeal this decision in writing to HR within five working days of the decision under Section 10.5 of the Handbook.";
 
 const letterTemplates = {
@@ -12,8 +13,9 @@ const letterTemplates = {
     title: "Termination With Cause",
     policy: "Section 11.2 (Termination by Employer)",
     offer: "Clause 6 (Termination of Employment After Probation)",
-    decision: "Following review, the Company has decided to terminate your employment for the cause stated below.",
-    terms: "Any applicable notice, pay in lieu of notice and final entitlements will be handled under your employment terms and applicable law.",
+    decision: "Following a review of your case, Management has decided to terminate your employment with Zermatt Liquor Limited, with effect from {{effectiveDate}}, on the grounds set out below.",
+    terms: "Any applicable notice entitlement, payment in lieu of notice and outstanding employment benefits shall be determined and administered in accordance with your contractual terms of employment, the Company’s HR policy and applicable law.",
+    closing: terminationHandover,
   },
   JOB_ABANDONMENT: {
     title: "Termination of Employment for Job Abandonment",
@@ -91,7 +93,9 @@ function buildLetterDraft({ exitType, causeType, summaryDismissal, effectiveDate
     : summaryDismissal && cause.summary ? "SUMMARY_DISMISSAL" : "TERMINATION";
   const template = letterTemplates[type];
   const sentence = type === "TERMINATION"
-    ? `Following review, the Company has decided to terminate your employment with effect from ${effectiveDate} on the ground of ${cause.label.toLowerCase()}.`
+    ? ["THEFT", "FRAUD", "DISHONESTY", "MISCONDUCT", "ABSENCE"].includes(causeType)
+      ? `Following a review of your disciplinary case, Management has decided to terminate your employment with Zermatt Liquor Limited, with effect from ${effectiveDate}, on the grounds of established misconduct.`
+      : template.decision.replace("{{effectiveDate}}", effectiveDate)
     : template.decision.replace("{{effectiveDate}}", effectiveDate);
   const decision = type === "SUMMARY_DISMISSAL"
     ? `Management determined that the conduct described below constitutes gross misconduct involving ${cause.label.toLowerCase()}. You are summarily dismissed with effect from ${effectiveDate}, without notice or pay in lieu of notice.`
@@ -141,6 +145,10 @@ export default function SummaryDismissalLetter({
   const printSource = useRef(null);
   const [reviewedLetter, setLetter] = useState(null);
   const [draftEvidence, setDraftEvidence] = useState(null);
+  const [signatureFile, setSignatureFile] = useState(null);
+  const [signaturePreview, setSignaturePreview] = useState("");
+  const [checkingSignature, setCheckingSignature] = useState(false);
+  const signatureRequest = useRef(0);
   const [needsEvidence, setNeedsEvidence] = useState(false);
   const [workflow, setWorkflow] = useState(null);
   const [signatorySearch, setSignatorySearch] = useState("");
@@ -196,8 +204,12 @@ export default function SummaryDismissalLetter({
       const matches = suggestedProvisions(findings);
       generated.policy = addReferences(prefill?.policyReference, [...matches.map(pair => pair[0]), ...generated.policy.split("; ")]);
       generated.offer = addReferences(generated.offer, matches.map(pair => pair[1]));
+      if (generated.type === "TERMINATION" && causeType === "MISCONDUCT" && matches.some(([policy]) => policy.startsWith("Section 7.5"))) {
+        generated.cause = findings + "\n\nYour conduct constitutes a breach of the standards of professional conduct, confidentiality and data protection expected of employees of the Company.";
+      }
     }
     setDraft(generated);
+    clearSignature();
     setNeedsEvidence(generated.type === "SUMMARY_DISMISSAL");
     setDraftEvidence(null);
     setLetter(null);
@@ -234,22 +246,64 @@ export default function SummaryDismissalLetter({
     setLetter({ ...fields, type: summary ? "SUMMARY_DISMISSAL" : draft.type });
   }
 
+  function clearSignature() {
+    signatureRequest.current++;
+    setSignatureFile(null);
+    setSignaturePreview("");
+    setCheckingSignature(false);
+  }
+
+  async function selectSignature(event) {
+    clearSignature();
+    setError("");
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 512 * 1024) {
+      event.target.value = "";
+      setError("Upload a PNG or JPEG signature image no larger than 512 KB.");
+      return;
+    }
+    const request = signatureRequest.current;
+    setCheckingSignature(true);
+    try {
+      const url = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (request !== signatureRequest.current) return;
+      setSignatureFile(file);
+      setSignaturePreview(url);
+    } catch {
+      if (request === signatureRequest.current) setError("The selected signature could not be read as an image.");
+    } finally {
+      if (request === signatureRequest.current) setCheckingSignature(false);
+    }
+  }
+
   async function submit(action) {
-    if (saving) return;
+    if (saving || checkingSignature) return;
     setError("");
     setSaving(true);
     try {
       let body = action === "approve"
         ? { revision: workflow.revision, confirmed: true, ...(editingSubmitted ? { letter: reviewedLetter } : {}) }
         : { letter: reviewedLetter, evidenceNote: draftEvidence?.note, confirmed: true };
-      if (action === "submit" && draftEvidence?.file) {
+      if ((action === "submit" && draftEvidence?.file) || signatureFile) {
         const multipart = new FormData();
         multipart.set("letterData", JSON.stringify(body));
-        multipart.set("evidenceFile", draftEvidence.file);
+        if (action === "submit" && draftEvidence?.file) multipart.set("evidenceFile", draftEvidence.file);
+        if (signatureFile) multipart.set("signatureFile", signatureFile);
         body = multipart;
       }
       const result = await apiRequest(endpoint + "/" + action, { method: "POST", body });
       setWorkflow(result.data);
+      clearSignature();
       setEditingSubmitted(false);
       setDraft(null);
       setDraftEvidence(null);
@@ -466,6 +520,7 @@ export default function SummaryDismissalLetter({
       {workflow?.status === "PENDING" && workflow.canApprove && (
         <button type="button" disabled={saving} onClick={() => {
           setEditingSubmitted(!editingSubmitted);
+          clearSignature();
           setLetter(null);
           setError("");
           if (editingSubmitted) {
@@ -496,15 +551,26 @@ export default function SummaryDismissalLetter({
       {error && <p role="alert">{error}</p>}
       {letter && (
         <>
+          {workflow?.canApprove && workflow.status !== "APPROVED" && (
+            <fieldset className="summary-dismissal-signature-upload">
+              <legend>Head of HR signature upload</legend>
+              <label>Signature image (PNG or JPEG, up to 512 KB)
+                <input type="file" accept="image/png,image/jpeg" onChange={selectSignature} disabled={saving} />
+              </label>
+              {checkingSignature && <p role="status">Checking signature image…</p>}
+              {signatureFile && <><p>{signatureFile.name}</p><button type="button" onClick={clearSignature} disabled={saving}>Remove signature</button></>}
+              <p>Only Head HR can attach a signature to this letter. It is saved with the approved revision and included in its PDF. Upload only your own signature and verify the signatory name.</p>
+            </fieldset>
+          )}
           <div className="summary-dismissal-toolbar">
             <strong>Letter preview</strong>
             {editable && reviewedLetter && (
-              <button type="button" disabled={saving} onClick={() => submit("submit")}>
+              <button type="button" disabled={saving || checkingSignature} onClick={() => submit("submit")}>
                 {workflow.canApprove ? "Approve for issuance" : "Submit to Head HR"}
               </button>
             )}
             {workflow?.status === "PENDING" && workflow.canApprove && (
-              <button type="button" disabled={saving} onClick={() => submit("approve")}>{editingSubmitted ? "Approve edited letter for issuance" : "Approve submitted letter for issuance"}</button>
+              <button type="button" disabled={saving || checkingSignature} onClick={() => submit("approve")}>{editingSubmitted ? "Approve edited letter for issuance" : "Approve submitted letter for issuance"}</button>
             )}
             {workflow?.status === "APPROVED" && (
               <div className="summary-dismissal-output-actions">
@@ -523,15 +589,17 @@ export default function SummaryDismissalLetter({
             <h2 className="separation-subject">{subjectFor(letter)}</h2>
             <p>Dear {employeeName},</p>
             <p className="summary-dismissal-findings">{letter.decision}</p>
-            <p><strong>Effective date</strong> {effective}</p>
+            {!letter.decision.includes(effective) && <p><strong>Effective date</strong> {effective}</p>}
             <p className="summary-dismissal-findings">{letter.cause}</p>
-            <p><strong>HR policy</strong> {letter.policyReference}<br /><strong>Offer letter</strong> {letter.offerReference}
+            <p><strong>HR Policy and Employee Handbook</strong><br />{letter.policyReference}<br /><br /><strong>Offer Letter</strong><br />{letter.offerReference}
               {letter.relatedOfferReference && <><br /><strong>CHRiS offer reference</strong> {letter.relatedOfferReference}</>}
             </p>
             {letter.terms && <p className="summary-dismissal-findings">{letter.terms}</p>}
             <p className="summary-dismissal-findings">{letter.closing ?? handover}</p>
             <div className="summary-dismissal-signature">
-              For {company}
+              Yours faithfully,<br />For: {company}
+              {(workflow?.status === "APPROVED" ? workflow.signatureImage : signaturePreview) && <img
+                className="separation-signature-image" src={workflow?.status === "APPROVED" ? workflow.signatureImage : signaturePreview} alt="Head of HR signature" />}
               <strong>{letter.signatory}</strong>
               {letter.title}
             </div>
@@ -542,3 +610,4 @@ export default function SummaryDismissalLetter({
     </section>
   );
 }
+

@@ -11,7 +11,7 @@ test("separation-letter routes call their approval service and use letter-specif
     router[method] = (url, ...chain) => handlers.set(method + " " + url, chain.at(-1));
   }
   const noop = (_req, _res, next) => next();
-  const multer = Object.assign(() => ({ single: () => noop, array: () => noop }), {
+  const multer = Object.assign(() => ({ single: () => noop, array: () => noop, fields: () => noop }), {
     diskStorage: () => ({}), memoryStorage: () => ({}),
   });
   const deps = {
@@ -50,3 +50,4 @@ test("separation-letter routes call their approval service and use letter-specif
   assert.equal(failure.status, 500);
   assert.equal(failure.data.code, "SEPARATION_LETTER_OPERATION_FAILED");
 });
+

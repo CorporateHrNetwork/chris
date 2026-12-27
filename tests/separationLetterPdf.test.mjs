@@ -13,7 +13,7 @@ function element(tagName, children = [], className = "") {
   return node;
 }
 
-function fixture({ long = false, missingLogo = false } = {}) {
+function fixture({ long = false, missingLogo = false, signed = false } = {}) {
   const logo = missingLogo ? null : { naturalWidth: 160, naturalHeight: 80, decode: async () => {} };
   const header = element("HEADER", [element("DIV", [text("TEST BRANCH")])]);
   const source = {
@@ -30,9 +30,12 @@ function fixture({ long = false, missingLogo = false } = {}) {
     querySelector: selector => selector === "header img" ? logo : header,
   };
   const drawn = [];
+  const drawnImages = [];
+  const signature = { naturalWidth: 300, naturalHeight: 100, decode: async () => {} };
+  if (signed) source.children.find(node => node.classList.contains("summary-dismissal-signature")).querySelector = selector => selector === "img.separation-signature-image" ? signature : { textContent: "Authorized Signatory" };
   const context = {
     scale() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
-    drawImage() {}, measureText: value => ({ width: value.length * 8 }),
+    drawImage: (...args) => drawnImages.push(args), measureText: value => ({ width: value.length * 8 }),
     fillText: (value, x, y) => drawn.push({ value, x, y }),
   };
   const documentRef = { createElement: () => ({ getContext: () => context, toDataURL: () => "data:image/png;base64,test" }) };
@@ -43,7 +46,7 @@ function fixture({ long = false, missingLogo = false } = {}) {
     addImage: () => { images++; },
     output: () => new Blob(["%PDF-test"], { type: "application/pdf" }),
   };
-  return { source, documentRef, createPdf: async () => pdf, drawn, pages: () => pages, images: () => images };
+  return { source, documentRef, createPdf: async () => pdf, drawn, drawnImages, signature, pages: () => pages, images: () => images };
 }
 
 test("letter wraps long references without losing characters or clipping", () => {
@@ -86,4 +89,14 @@ test("both output actions are approval-gated and do not rely on iframe printing"
   assert.ok(component.includes('outputPdf("print")'));
   assert.ok(component.includes('outputPdf("download")'));
   assert.ok(!component.includes('createElement("iframe")'));
+});
+
+
+test("approved PDF draws the signature image before the signatory name", async () => {
+  const f = fixture({ signed: true });
+  await buildSeparationLetterPdf(f.source, "Signed test letter", f);
+  const image = f.drawnImages.find(args => args[0] === f.signature);
+  assert.ok(image, "signature is rendered");
+  const name = f.drawn.find(item => item.value === "Authorized Signatory");
+  assert.ok(name.y > image[2] + image[4]);
 });
