@@ -194,6 +194,27 @@ async function getLetterPrefill(db, req, exit) {
   };
 }
 
+async function recordSignature(db, organizationId, exitId, file) {
+  if (!file) return null;
+  if (file.buffer?.length > 512 * 1024) fail("The signature image must be no larger than 512 KB.", 400);
+  const attachment = evidenceFile(file);
+  if (!["image/png", "image/jpeg"].includes(attachment.mime)) fail("Upload a PNG or JPEG signature image.", 400);
+  const id = randomUUID();
+  await db.$executeRawUnsafe(
+    `INSERT INTO separation_letter_evidence
+      (id, "organizationId", "exitProcessId", note, "fileName", "contentType", content)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    id, organizationId, exitId, null, attachment.name, attachment.mime, attachment.data
+  );
+  return id;
+}
+
+async function readSignature(db, organizationId, exitId, signatureId) {
+  const signature = await readEvidence(db, organizationId, exitId, signatureId, true);
+  if (!signature?.content || !["image/png", "image/jpeg"].includes(signature.contentType)) return null;
+  return `data:${signature.contentType};base64,${Buffer.from(signature.content).toString("base64")}`;
+}
+
 async function getSeparationLetter(db, req, id) {
   const userRole = role(req);
   if (!userRole) fail("Only authorized HR officers can access separation letters.", 403);
@@ -203,12 +224,14 @@ async function getSeparationLetter(db, req, id) {
   const evidence = await readEvidence(db, req.auth.organizationId, id, event?.newValue?.evidenceId);
   if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !evidence) current.status = "OUTDATED";
   const prefill = ["DRAFT", "OUTDATED"].includes(current.status) ? await getLetterPrefill(db, req, exit) : null;
-  return { ...current, evidence, prefill };
+  const signatureImage = current.status === "APPROVED" ? await readSignature(db, req.auth.organizationId, id, event?.newValue?.signatureId) : null;
+  return { ...current, evidence, prefill, signatureImage };
 }
 
-async function changeSeparationLetter(db, req, id, input, approveExisting = false, file = null) {
+async function changeSeparationLetter(db, req, id, input, approveExisting = false, file = null, signatureFile = null) {
   const userRole = role(req);
   if (!userRole || (approveExisting && userRole !== "HEAD_HR")) fail("Only Head HR can approve a separation letter.", 403);
+  if (signatureFile && userRole !== "HEAD_HR") fail("Only Head HR can upload a signature.", 403);
   if (input?.confirmed !== true) fail("Confirm the reviewed separation letter before continuing.", 400);
   const { organizationId, userId } = req.auth;
   return db.$transaction(async tx => {
@@ -233,6 +256,13 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
     const evidence = await readEvidence(tx, organizationId, id, evidenceId);
     if (summary && !evidence) fail("Summary dismissal requires recorded evidence before approval.", 409);
     const approved = userRole === "HEAD_HR";
+    if (signatureFile) {
+      const { defaultSignatory } = await getLetterPrefill(tx, req, exit);
+      if (!defaultSignatory || defaultSignatory.id !== userId || letter.signatory !== defaultSignatory.name) {
+        fail("The signature must match your own authorized Head HR signatory name.", 400);
+      }
+    }
+    const signatureId = signatureFile ? await recordSignature(tx, organizationId, id, signatureFile) : null;
     const saved = await tx.organizationAudit.create({
       data: {
         organizationId, actorUserId: userId, entityType, entityId: id,
@@ -240,13 +270,14 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
         action: approved ? actions.approved : actions.pending,
         newValue: {
           exitDate: new Date(exit.lastWorkingDay).toISOString(),
-          letter, ...(evidenceId ? { evidenceId } : {}), submittedBy: approveExisting ? event.newValue.submittedBy : userId,
+          letter, ...(evidenceId ? { evidenceId } : {}), ...(signatureId ? { signatureId } : {}), submittedBy: approveExisting ? event.newValue.submittedBy : userId,
           ...(approved ? { approvedBy: userId } : {}),
           ...(approveExisting ? { submittedRevision: event.id } : {}),
         },
       },
     });
-    return { ...snapshot(exit, saved, userRole), evidence };
+    const signatureImage = approved ? await readSignature(tx, organizationId, id, signatureId) : null;
+    return { ...snapshot(exit, saved, userRole), evidence, signatureImage };
   });
 }
 
@@ -275,3 +306,4 @@ async function pendingSeparationLetters(db, req) {
 }
 
 module.exports = { getSeparationLetter, getSeparationLetterEvidence, changeSeparationLetter, pendingSeparationLetters };
+

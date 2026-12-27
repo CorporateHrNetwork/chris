@@ -135,7 +135,23 @@ export async function buildSeparationLetterPdf(source, title, dependencies = {})
     } else if (element.classList.contains("summary-dismissal-meta")) {
       block(value, { color: muted, keepTogether: true });
     } else if (element.classList.contains("summary-dismissal-signature")) {
-      block(value, { keepTogether: true });
+      const signature = element.querySelector?.("img.separation-signature-image");
+      if (signature) {
+        if (signature.decode) await signature.decode();
+        if (!signature.naturalWidth || !signature.naturalHeight) throw new Error("The approved signature image has not loaded.");
+        const ratio = Math.min(160 / signature.naturalWidth, 55 / signature.naturalHeight);
+        const width = signature.naturalWidth * ratio;
+        const height = signature.naturalHeight * ratio;
+        const name = element.querySelector("strong");
+        const lines = value.split("\n");
+        const before = lines.slice(0, -2).join("\n");
+        const after = [name?.textContent || lines.at(-2), lines.at(-1)].join("\n");
+        if (y + 120 + height > bottom) { finishPage(); beginPage(); }
+        block(before, { gap: 4, keepTogether: true });
+        context.drawImage(signature, margin, y, width, height);
+        y += height + 6;
+        block(after, { keepTogether: true });
+      } else block(value, { keepTogether: true });
     } else {
       block(value);
     }
@@ -156,3 +172,4 @@ export function downloadSeparationLetterPdf(blob, employeeNumber) {
   // The browser needs time to resolve the download URL.
   window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+

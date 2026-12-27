@@ -995,8 +995,8 @@ router.get("/:id/separation-letter", requirePermission("employees.update"), asyn
 
 const separationEvidenceUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 1, fieldSize: 65536 },
-}).single("evidenceFile");
+  limits: { fileSize: 5 * 1024 * 1024, files: 2, fields: 1, fieldSize: 65536 },
+}).fields([{ name: "evidenceFile", maxCount: 1 }, { name: "signatureFile", maxCount: 1 }]);
 
 router.get("/:id/separation-letter/evidence", requirePermission("employees.update"), async (req, res) => {
   try {
@@ -1019,12 +1019,24 @@ router.post("/:id/separation-letter/submit", requirePermission("employees.update
       try { input = JSON.parse(req.body?.letterData || ""); }
       catch { return res.status(400).json({ status: "error", message: "The separation letter submission is invalid." }); }
     }
-    return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, input, false, req.file) });
+    return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, input, false, req.files?.evidenceFile?.[0], req.files?.signatureFile?.[0]) });
   } catch (error) { return separationLetterError(res, error); }
 });
 
-router.post("/:id/separation-letter/approve", requirePermission("employees.update"), async (req, res) => {
-  try { return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, req.body, true) }); }
+router.post("/:id/separation-letter/approve", requirePermission("employees.update"), (req, res, next) => {
+  separationEvidenceUpload(req, res, error => {
+    if (error || req.files?.evidenceFile?.length) return res.status(400).json({ status: "error", message: "Upload only a PNG or JPEG signature image for approval." });
+    return next();
+  });
+}, async (req, res) => {
+  try {
+    let input = req.body;
+    if (req.is("multipart/form-data")) {
+      try { input = JSON.parse(req.body?.letterData || ""); }
+      catch { return res.status(400).json({ status: "error", message: "The separation letter approval is invalid." }); }
+    }
+    return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, input, true, null, req.files?.signatureFile?.[0]) });
+  }
   catch (error) { return separationLetterError(res, error); }
 });
 
@@ -1098,3 +1110,4 @@ router.post("/:id/settlement/waive", requirePermission("payroll.manage"), async 
 });
 
 module.exports = router;
+
