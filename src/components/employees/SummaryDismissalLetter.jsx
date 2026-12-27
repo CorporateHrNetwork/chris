@@ -6,6 +6,7 @@ import { apiDownload, apiRequest, saveDownloadedBlob } from "../../services/api"
 const company = "Zermatt Liquor Limited";
 const handover = "Please return all Company property in your possession to the Branch HR & Admin Officer and complete the required handover.";
 const terminationHandover = "You are required to return all Company property in your possession to the Branch HR & Admin Officer and complete all outstanding handover and exit clearance requirements.";
+const jobAbandonmentAppeal = "You may appeal this decision in writing to HR within five working days of the decision.";
 const appeal = "You may appeal this decision in writing to HR within five working days of the decision under Section 10.5 of the Handbook.";
 
 const letterTemplates = {
@@ -23,7 +24,7 @@ const letterTemplates = {
     offer: "Clause 7 (Absence from Duty)",
     decision: "Following a review of the circumstances set out below, Management has determined that your unauthorized absence constitutes job abandonment. Your employment with Zermatt Liquor Limited is terminated with effect from {{effectiveDate}}.",
     terms: "HR and Accounts will issue a final settlement statement showing any amounts payable and any lawful adjustments under the applicable employment terms and Company policy.",
-    closing: handover + "\n\n" + appeal,
+    closing: handover + "\n\n" + jobAbandonmentAppeal,
   },
   SUMMARY_DISMISSAL: {
     title: "Summary Dismissal for Gross Misconduct",
