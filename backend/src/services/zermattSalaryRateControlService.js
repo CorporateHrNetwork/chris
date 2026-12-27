@@ -306,9 +306,20 @@ async function createEffectiveDatedSalaryRevision({
       throw controlError("SALARY_REVISION_APPROVED_MAIN_PAYROLL_LOCKED",
         "Choose an effective month after the latest approved Main Payroll period.",409,mainHistory);
     }
+    const employee = await tx.employee.findFirst({
+      where:{id:existing.employeeId,organizationId},
+      select:{employmentType:true,hireDate:true,employeeNumber:true},
+    });
+    if (!employee?.hireDate || !employee?.employmentType) {
+      throw controlError("SALARY_SPLIT_EMPLOYEE_DATA_REQUIRED","Employment type and hire date are required.",422);
+    }
+    const allocation = splitSalary({
+      fullMonthlyGross:amount,employmentType:employee.employmentType,
+      hireDate:employee.hireDate,periodMonth:from.slice(0,7),
+    });
     // Permit a same-month increase only against a fully paid employee snapshot.
     // Later runs and unsettled approvals still block the transition.
-    const tspHistory = await tx.$queryRawUnsafe(
+    const protectedTspRuns = await tx.$queryRawUnsafe(
       `SELECT r.id,r."periodMonth",r.status,l.id AS "lineId",l.snapshot,l."actualPaid"
         FROM public.zermatt_midmonth_runs r
         LEFT JOIN public.zermatt_midmonth_lines l ON l."organizationId"=r."organizationId"
@@ -317,6 +328,11 @@ async function createEffectiveDatedSalaryRevision({
           AND r.status NOT IN ('DRAFT','REJECTED')
         ORDER BY r."periodMonth" DESC FOR UPDATE OF r`, organizationId,existing.employeeId,from
     );
+    // A non-TSP salary revision cannot rewrite a protected run in which the
+    // employee has no line. Keep all actual employee snapshots protected, and
+    // continue blocking missing lines for full-time salary allocations.
+    const tspHistory = protectedTspRuns.filter(run =>
+      run.lineId != null || allocation.normalMidMonth > 0);
     let paidTransition=null;
     if(tspHistory.length){
       const paid=tspHistory[0];
@@ -338,17 +354,6 @@ async function createEffectiveDatedSalaryRevision({
         "The next TSP run already exists. Review its reconciliation before changing salary.",409);
       paidTransition=paid;
     }
-    const employee = await tx.employee.findFirst({
-      where:{id:existing.employeeId,organizationId},
-      select:{employmentType:true,hireDate:true,employeeNumber:true},
-    });
-    if (!employee?.hireDate || !employee?.employmentType) {
-      throw controlError("SALARY_SPLIT_EMPLOYEE_DATA_REQUIRED","Employment type and hire date are required.",422);
-    }
-    const allocation = splitSalary({
-      fullMonthlyGross:amount,employmentType:employee.employmentType,
-      hireDate:employee.hireDate,periodMonth:from.slice(0,7),
-    });
     const futureRows = await tx.$queryRawUnsafe(
       `SELECT id FROM public.payroll_salary_rates
         WHERE "organizationId"=$1 AND "employeeId"=$2 AND id<>$3
