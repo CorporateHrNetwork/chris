@@ -1,3 +1,4 @@
+const { separationAuthorities } = require("./separationAuthorities");
 const REASON_CLASSES = ["MISCONDUCT", "PERFORMANCE", "REDUNDANCY", "END_OF_CONTRACT", "OTHER"];
 const PERFORMANCE_STEPS = [
   ["PERFORMANCE_CONCERN", "DEFICIENT_RATING"],
@@ -16,7 +17,7 @@ function hasEvent(events, alternatives) {
   return events.some((event) => alternatives.includes(String(event.eventType || "").trim().toUpperCase()));
 }
 async function assessTerminationReadiness(prisma, input) {
-  const employee = await prisma.employee.findFirst({ where: { id: input.employeeId, organizationId: input.organizationId }, select: { id: true, employeeNumber: true, status: true, hireDate: true } });
+  const employee = await prisma.employee.findFirst({ where: { id: input.employeeId, organizationId: input.organizationId }, select: { id: true, employeeNumber: true, status: true, hireDate: true, locationId: true } });
   if (!employee) throw governanceError("Employee not found.", 404, "EMPLOYEE_NOT_FOUND");
   const blockers = [];
   const reasonClass = String(input.reasonClass || "").trim().toUpperCase();
@@ -25,7 +26,10 @@ async function assessTerminationReadiness(prisma, input) {
   if (!effectiveDate) blockers.push("A valid termination effective date is required.");
   if (effectiveDate && employee.hireDate && effectiveDate < employee.hireDate) blockers.push("Termination date cannot precede the employee hire date.");
   if (["TERMINATED","RESIGNED","RETIRED","INACTIVE"].includes(employee.status)) blockers.push("Employee is already in a terminal employment status.");
-  const authority = input.authorityUserId ? await prisma.user.findFirst({
+  const authority = input.authorityEmployeeId
+    ? (await separationAuthorities(prisma, input.organizationId, employee.locationId))
+      .find(a => a.employeeId === input.authorityEmployeeId && (!input.authorityUserId || a.userId === input.authorityUserId))
+    : input.authorityUserId ? await prisma.user.findFirst({
     where: { id: input.authorityUserId, organizationId: input.organizationId, isActive: true, accessSuspendedAt: null }, select: { id: true },
   }) : null;
   if (!authority) blockers.push("An active termination authority in this organization is required.");
@@ -56,7 +60,7 @@ async function assessTerminationReadiness(prisma, input) {
     }
     if (effectiveDate && disciplinaryCase.decidedAt && effectiveDate < disciplinaryCase.decidedAt) blockers.push("Termination date cannot precede the linked case decision.");
   }
-  return { ready: blockers.length === 0, employeeNumber: employee.employeeNumber, reasonClass, effectiveDate, authorityUserId: authority?.id || null, disciplinaryCaseId: disciplinaryCase?.id || null, blockers };
+  return { ready: blockers.length === 0, employeeNumber: employee.employeeNumber, reasonClass, effectiveDate, authorityUserId: input.authorityEmployeeId ? authority?.userId || null : authority?.id || null, disciplinaryCaseId: disciplinaryCase?.id || null, blockers };
 }
 async function assertTerminationReady(prisma, input) {
   const assessment = await assessTerminationReadiness(prisma, input);
