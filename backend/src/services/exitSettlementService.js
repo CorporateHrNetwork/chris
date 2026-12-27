@@ -971,6 +971,12 @@ async function assertCurrentSettlementBenefits(tx, organizationId, settlement) {
     prismaClient: tx,
   });
   assertSettlementSalaryDays(current);
+  if (Number(current.hrInputs.entitledNoticeDays) !== Number(snapshot.hrInputs.entitledNoticeDays) ||
+      Number(current.hrInputs.noticeDeficiencyDays) !== Number(snapshot.hrInputs.noticeDeficiencyDays) ||
+      money(current.debits.noticeDeduction) !== money(snapshot.debitItems?.noticeDeduction?.amount) ||
+      money(current.credits.noticePay) !== money(snapshot.creditItems?.noticePay?.amount)) {
+    throw settlementError("SETTLEMENT_NOTICE_RECALCULATION_REQUIRED", "The saved notice calculation differs from the current exit record. Recalculate before approval.");
+  }
   if (money(current.debits.componentDeductions) !== money(snapshot.debitItems?.componentDeductions?.amount)) {
     throw settlementError("SETTLEMENT_DEDUCTIONS_RECALCULATION_REQUIRED", "Deduction components changed. Recalculate before approval.");
   }
