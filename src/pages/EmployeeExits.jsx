@@ -220,15 +220,27 @@ export default function EmployeeExits() {
   const [exitForm, setExitForm] = useState(EMPTY_EXIT);
   const [terminationOptions, setTerminationOptions] = useState(null);
   const [terminationOptionsReload, setTerminationOptionsReload] = useState(0);
-  const noticePreview = useMemo(
-    () => calculateNoticePreview(exitForm),
-    [
-      exitForm.noticeDate,
-      exitForm.lastWorkingDay,
-      exitForm.entitledNoticeDays,
-      exitForm.noticeStatus,
-    ]
-  );
+  const autoNotice = profile?.organization?.slug === "zermatt-liquor-limited" &&
+    ["RESIGNATION", "TERMINATION"].includes(exitForm.exitType);
+  const [noticeResult, setNoticeResult] = useState(null);
+  const noticeUrl = autoNotice && canUpdate && selectedEmployeeRecord?.id && (exitForm.noticeDate || exitForm.lastWorkingDay)
+    ? "/api/exits/notice-entitlement/" + encodeURIComponent(selectedEmployeeRecord.id) + "?" +
+      new URLSearchParams({ noticeDate: exitForm.noticeDate, lastWorkingDay: exitForm.lastWorkingDay })
+    : null;
+  useEffect(() => {
+    if (!noticeUrl) { setNoticeResult(null); return; }
+    let current = true;
+    apiRequest(noticeUrl).then(({ data }) => {
+      if (current) setNoticeResult({ url: noticeUrl, ...data });
+    }).catch(error => {
+      if (current) setNoticeResult({ url: noticeUrl, error: error.message || "Unable to load notice entitlement." });
+    });
+    return () => { current = false; };
+  }, [noticeUrl]);
+  const terms = noticeResult?.url === noticeUrl ? noticeResult : null;
+  const requiredNotice = autoNotice ? terms?.days ?? "" : exitForm.entitledNoticeDays;
+  const waitingForNotice = autoNotice && !requiredNotice;
+  const noticePreview = calculateNoticePreview({ ...exitForm, entitledNoticeDays: requiredNotice });
   const [rehireForm, setRehireForm] = useState(EMPTY_REHIRE);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -655,6 +667,7 @@ export default function EmployeeExits() {
         method: "POST",
         body: {
           ...exitForm,
+          entitledNoticeDays: requiredNotice,
           employeeId: selectedEmployee.id,
         },
       });
@@ -1662,12 +1675,18 @@ export default function EmployeeExits() {
                         type="number"
                         min="0"
                         step="1"
-                        value={exitForm.entitledNoticeDays}
+                        value={requiredNotice}
+                        readOnly={autoNotice}
                         onChange={(e) => setExitField("entitledNoticeDays", e.target.value)}
                         style={input}
                         required={!["WAIVED", "NOT_REQUIRED"].includes(String(exitForm.noticeStatus || "").toUpperCase())}
-                        placeholder="e.g. 30"
+                        placeholder={autoNotice ? "Calculated from service" : "e.g. 30"}
                       />
+                      {autoNotice && <small style={muted} aria-live="polite">
+                        {terms?.error || (terms?.days
+                          ? `Standard offer · ${terms.band} · Service from ${terms.start} to ${terms.asOf}`
+                          : noticeUrl ? "Calculating…" : "Enter the notice date or last working day.")}
+                      </small>}
                     </Field>
 
                     <div style={full}>
@@ -1677,7 +1696,7 @@ export default function EmployeeExits() {
                             <div style={eyebrow}>NOTICE PERIOD ANALYSIS</div>
                             <strong>Automatic Notice Position</strong>
                           </div>
-                          <span style={noticePreview.waived ? noticeStateNeutral : (Number(noticePreview.deficiencyDays || 0) > 0 ? noticeStateWarning : noticeStateGood)}>
+                          {!waitingForNotice && <span style={noticePreview.waived ? noticeStateNeutral : (Number(noticePreview.deficiencyDays || 0) > 0 ? noticeStateWarning : noticeStateGood)}>
                             {noticePreview.waived
                               ? "Deduction Waived"
                               : noticePreview.daysGiven == null
@@ -1685,18 +1704,18 @@ export default function EmployeeExits() {
                                 : Number(noticePreview.deficiencyDays || 0) > 0
                                   ? (companyNotice ? "Company owes notice pay" : "Employee notice shortfall")
                                   : "Notice Satisfied"}
-                          </span>
+                          </span>}
                         </div>
 
-                        <div style={exitNoticePreviewGrid}>
+                        {!waitingForNotice && <div style={exitNoticePreviewGrid}>
                           <div><span>Notice Responsibility</span><strong>{exitForm.exitType === "TERMINATION" ? "Company" : exitForm.exitType === "RESIGNATION" ? "Outgoing employee" : "Review notice terms"}</strong></div>
                           <div><span>Notice Date</span><strong>{exitForm.noticeDate ? dateText(exitForm.noticeDate) : "—"}</strong></div>
                           <div><span>Last Working Day</span><strong>{exitForm.lastWorkingDay ? dateText(exitForm.lastWorkingDay) : "—"}</strong></div>
-                          <div><span>Entitled Notice</span><strong>{Number(exitForm.entitledNoticeDays || 0)} days</strong></div>
+                          <div><span>Entitled Notice</span><strong>{Number(requiredNotice || 0)} days</strong></div>
                           <div><span>Notice Days Given</span><strong>{noticePreview.daysGiven == null ? "—" : `${noticePreview.daysGiven} days`}</strong></div>
                           <div><span>{companyNotice ? "Days payable by company" : "Notice shortfall days"}</span><strong>{noticePreview.deficiencyDays == null ? "—" : `${noticePreview.deficiencyDays} days`}</strong></div>
                           <div><span>Excess</span><strong>{noticePreview.excessDays == null ? "—" : `${noticePreview.excessDays} days`}</strong></div>
-                        </div>
+                        </div>}
 
                         <div style={noticePreviewHelp}>
                           {companyNotice
@@ -1733,7 +1752,7 @@ export default function EmployeeExits() {
                       <span style={muted}>
                         Initiating the exit does not remove the employee. Complete clearance below before final exit.
                       </span>
-                      <button type="submit" disabled={busy || !canUpdate} style={primaryButton}>
+                      <button type="submit" disabled={busy || !canUpdate || waitingForNotice} style={primaryButton}>
                         <FaSignOutAlt /> {busy ? "Saving..." : "Initiate Exit"}
                       </button>
                     </div>

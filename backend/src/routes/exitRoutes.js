@@ -1,3 +1,4 @@
+const { employeeNotice } = require("../services/zermattNotice");
 const { separationAuthorities } = require("../services/separationAuthorities");
 const express = require("express");
 const fs = require("fs");
@@ -390,6 +391,15 @@ router.get(
   }
 );
 
+router.get("/notice-entitlement/:employeeId", requirePermission("employees.update"), async (req, res, next) => {
+  if (!usesSeparateExitWorkflow(req)) return res.sendStatus(404);
+  try {
+    const data = await employeeNotice(prisma, req.auth, req.params.employeeId, req.query);
+    if (data.error) return res.status(400).json({ status: "error", message: data.error });
+    return res.json({ status: "success", data });
+  } catch (error) { return next(error); }
+});
+
 router.get("/termination-options/:employeeId", requirePermission("employees.update"), async (req, res) => {
   const { organizationId, activeLocationId, locationScope, availableLocations = [] } = req.auth;
   const locationFilter = activeLocationId
@@ -431,7 +441,7 @@ router.post(
       const lastWorkingDay = date(req.body?.lastWorkingDay);
       const noticeStatus = text(req.body?.noticeStatus) || "IN_PROGRESS";
       const entitledNoticeDaysRaw = req.body?.entitledNoticeDays;
-      const entitledNoticeDays =
+      let entitledNoticeDays =
         entitledNoticeDaysRaw === "" || entitledNoticeDaysRaw == null
           ? null
           : Number(entitledNoticeDaysRaw);
@@ -451,6 +461,15 @@ router.post(
 
       if (!lastWorkingDay) {
         return res.status(400).json({ status: "error", message: "Enter the last working day." });
+      }
+
+      if (usesSeparateExitWorkflow(req) && ["RESIGNATION", "TERMINATION"].includes(exitType)) {
+        const terms = await employeeNotice(prisma, req.auth, employeeId, req.body);
+        if (terms.error) return res.status(400).json({ status: "error", message: terms.error });
+        if (entitledNoticeDays != null && entitledNoticeDays !== terms.days) {
+          return res.status(409).json({ status: "error", message: "Notice entitlement changed. Refresh and review before submitting." });
+        }
+        entitledNoticeDays = terms.days;
       }
 
       if (
