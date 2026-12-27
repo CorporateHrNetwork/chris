@@ -273,6 +273,7 @@ export default function EmployeeExits() {
   const [correctedStatus, setCorrectedStatus] = useState("");
   const [noticePeriodDays, setNoticePeriodDays] = useState("");
   const [noticePeriodReason, setNoticePeriodReason] = useState("");
+  const [noticeSaveMessage, setNoticeSaveMessage] = useState(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -315,6 +316,7 @@ export default function EmployeeExits() {
     setSettlementConfirmedUnpaid(false);
     setNoticePeriodEditing(false);
     setNoticePeriodReason("");
+    setNoticeSaveMessage(null);
     apiRequest(`/api/exits/${encodeURIComponent(settlementExitId)}/settlement`)
       .then((result) => {
         if (!active) return;
@@ -342,7 +344,7 @@ export default function EmployeeExits() {
 
   useEffect(() => {
     if (!settlementExitId) return undefined;
-    if (settlement && !["DRAFT", "CALCULATED", "DISPUTED", "PENDING_APPROVAL"].includes(settlement.status)) return undefined;
+    if (busy || (settlement && !["DRAFT", "CALCULATED", "DISPUTED", "PENDING_APPROVAL"].includes(settlement.status))) return undefined;
 
     let active = true;
     const timer = window.setTimeout(() => {
@@ -376,6 +378,7 @@ export default function EmployeeExits() {
   }, [
     settlementExitId,
     settlement?.status,
+    busy,
     settlementForm.unusedAnnualLeaveDays,
     settlementForm.bonusGift,
     settlementForm.noticePayDays,
@@ -969,31 +972,52 @@ export default function EmployeeExits() {
   }
 
 
+  function settlementCalculationBody() {
+    const body = { ...settlementForm };
+    for (const key of ["unusedAnnualLeaveDays", "bonusGift", "noticePayDays", "previousSalaryShortPaid", "unreturnedUniform", "previousSalaryOverpaid"]) body[key] = Number(body[key] || 0);
+    return body;
+  }
+
   async function saveNoticePeriod(event) {
     event.preventDefault();
-    if (!settlementExitId) return;
+    if (!settlementExitId || busy) return;
+    const requestedDays = Number(noticePeriodDays);
+    if (!noticePeriodReason.trim() || noticePeriodDays === "" || !Number.isSafeInteger(requestedDays) || requestedDays < 0) {
+      setNoticeSaveMessage({ error: true, text: "Enter a whole notice period of zero or more days and a correction reason." });
+      return;
+    }
     setBusy(true);
+    ++settlementPreviewRequestId.current;
+    setNoticeSaveMessage(null);
     setFeedback("");
+    let saved = false;
     try {
       const result = await apiRequest(
         `/api/exits/${encodeURIComponent(settlementExitId)}/settlement/notice-period`,
-        { method: "PATCH", body: { entitledNoticeDays: noticePeriodDays, noticeDate: correctedDate || null, noticeStatus: correctedStatus, reason: noticePeriodReason } }
+        { method: "PATCH", body: { entitledNoticeDays: requestedDays, noticeDate: correctedDate || null, noticeStatus: correctedStatus, reason: noticePeriodReason } }
       );
-      setSettlement(result?.data?.settlement || null);
+      if (result?.data?.exitProcess?.entitledNoticeDays !== requestedDays) throw new Error("The server did not confirm the corrected notice period. Please retry.");
+      saved = true;
+      setSettlement(result.data.settlement || null);
+      setSettlementPreview(null);
       setNoticePeriodEditing(false);
       setNoticePeriodReason("");
-      setFeedback("Notice period saved. Recalculate the Exit Settlement Account and approve it again before payout.");
-      const params = new URLSearchParams();
-      for (const key of ["unusedAnnualLeaveDays", "bonusGift", "noticePayDays", "previousSalaryShortPaid", "unreturnedUniform", "previousSalaryOverpaid"]) {
-        params.set(key, String(settlementForm[key] || 0));
-      }
-      params.set("componentDeductions", previewComponentDeductions(settlementForm.componentDeductions));
-      const preview = await apiRequest(`/api/exits/${encodeURIComponent(settlementExitId)}/settlement/preview?${params.toString()}`);
-      setSettlementPreview(preview?.data || null);
-      setSettlementPreviewError("");
+      setNoticeSaveMessage({ error: false, text: `Notice period saved as ${requestedDays} day(s). Recalculating settlement…` });
+      const calculated = await apiRequest(
+        `/api/exits/${encodeURIComponent(settlementExitId)}/settlement/calculate`,
+        { method: "POST", body: settlementCalculationBody() }
+      );
+      const record = calculated?.data;
+      if (!record || record.calculationSnapshot?.hrInputs?.entitledNoticeDays !== requestedDays) throw new Error("The saved calculation did not use the corrected notice period. Recalculate again before approval.");
+      setSettlement(record);
+      setSettlementForm(settlementFormFromRecord(record));
+      setNoticeSaveMessage({ error: false, text: `Notice period corrected to ${requestedDays} day(s). Settlement recalculated and saved. Fresh approval is required before payout.` });
+      setFeedback("Notice correction and settlement recalculation saved successfully.");
       await loadData();
     } catch (error) {
-      setFeedback(error?.message || "Unable to update the notice period.");
+      const message = error?.message || "Unable to save the notice correction.";
+      setNoticeSaveMessage({ error: true, text: saved ? `Notice period saved as ${requestedDays} day(s), but recalculation needs attention: ${message}` : `Notice correction not saved: ${message}` });
+      if (saved) setSettlementPreview(null);
     } finally {
       setBusy(false);
     }
@@ -1001,17 +1025,11 @@ export default function EmployeeExits() {
 
   function calculateExitSettlement(event) {
     event.preventDefault();
-    const amountFields = [
-      "unusedAnnualLeaveDays",
-      "bonusGift",
-      "noticePayDays",
-      "previousSalaryShortPaid",
-      "unreturnedUniform",
-      "previousSalaryOverpaid",
-    ];
-    const body = { ...settlementForm };
-    for (const key of amountFields) body[key] = Number(body[key] || 0);
-    runSettlementAction("calculate", body);
+    if (noticePeriodEditing) {
+      setNoticeSaveMessage({ error: true, text: "Save the notice period correction before recalculating the settlement." });
+      return;
+    }
+    runSettlementAction("calculate", settlementCalculationBody());
   }
 
   function supportsSeparationLetter(exit) {
@@ -1222,6 +1240,7 @@ export default function EmployeeExits() {
               <section id="exit-notice-period-editor" style={{ ...panel, margin: "16px 0" }}>
                 <h3 style={sectionTitle}>Entitled Notice Period</h3>
                 <p style={muted}>Required notice: <strong>{settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? "—"} days</strong>. CHRiS calculates notice given and any deficient days from the recorded dates.</p>
+                {noticeSaveMessage && <div role={noticeSaveMessage.error ? "alert" : "status"} style={noticeSaveMessage.error ? warning : feedbackStyle}>{noticeSaveMessage.text}</div>}
                 <p>Notice date <strong>{dateText(savedNotice)}</strong> · Last working day <strong>{dateText(lastDay)}</strong> · {titleCase(noticeExit?.noticeStatus || "UNKNOWN")}</p>
                 {lastDay && savedNotice > lastDay && <p role="alert" style={warning}>Notice was recorded after the last working day. Verify the original notice before relying on the deduction.</p>}
                 {noticePeriodEditing ? (
@@ -1246,7 +1265,7 @@ export default function EmployeeExits() {
                     </Field>
                     <div style={footer}>
                       <button type="submit" style={primaryButton} disabled={busy || !canUpdate || !settlementCanRecalculate || !noticePeriodReason.trim() || noticePeriodDays === ""}>
-                        {busy ? "Saving..." : "Save Notice Period"}
+                        {busy ? "Saving and recalculating..." : "Save Notice Period & Recalculate"}
                       </button>
                       <button type="button" style={secondaryButton} disabled={busy} onClick={() => setNoticePeriodEditing(false)}>Cancel</button>
                     </div>
@@ -1257,6 +1276,7 @@ export default function EmployeeExits() {
                     setCorrectedStatus(noticeExit?.noticeStatus || "");
                     setNoticePeriodDays(String(settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? ""));
                     setNoticePeriodReason("");
+                    setNoticeSaveMessage(null);
                     setNoticePeriodEditing(true);
                   }}>Edit Notice Period</button>}
                 {!settlementCanRecalculate ? <p style={muted}>Reopen an approved, unpaid settlement above before editing its notice period. Paid records require reconciliation with Accounts.</p> : null}
@@ -1340,7 +1360,7 @@ export default function EmployeeExits() {
                       />
                     </Field>
                   </div>
-                  <div style={footer}><span style={muted}>System-derived items are locked and pulled from CHRiS source accounts/rules. Only HR-designated settlement inputs are editable.</span><button type="submit" style={primaryButton} disabled={!canUpdate || busy || !settlementPreview}>{busy ? "Calculating..." : settlement ? "Recalculate Exit Settlement Account" : "Calculate Exit Settlement Account"}</button></div>
+                  <div style={footer}><span style={muted}>System-derived items are locked and pulled from CHRiS source accounts/rules. Only HR-designated settlement inputs are editable.</span><button type="submit" style={primaryButton} disabled={!canUpdate || busy || !settlementPreview || noticePeriodEditing}>{busy ? "Calculating..." : settlement ? "Recalculate Exit Settlement Account" : "Calculate Exit Settlement Account"}</button></div>
                 </form>
               ) : null}
 
@@ -1443,7 +1463,7 @@ export default function EmployeeExits() {
                   {["CALCULATED", "PENDING_APPROVAL"].includes(settlement.status) ? (
                     <div style={settlementAction}>
                       <Field label="Head HR Approval Notes"><textarea value={settlementDecisionNotes} onChange={(event) => setSettlementDecisionNotes(event.target.value)} style={textarea} /></Field>
-                      <button type="button" style={primaryButton} disabled={!canManagePayroll || busy || benefitsNeedRecalculation || settlementHasUnsavedChanges} onClick={approveHeadHrSettlement}>Approve & Prepare for Print</button>
+                      <button type="button" style={primaryButton} disabled={!canManagePayroll || busy || benefitsNeedRecalculation || settlementHasUnsavedChanges || noticePeriodEditing} onClick={approveHeadHrSettlement}>Approve & Prepare for Print</button>
                       {settlement.status === "PENDING_APPROVAL" ? <button type="button" style={dangerButton} disabled={!canManagePayroll || busy || !settlementDecisionNotes.trim()} onClick={() => runSettlementAction("waive", { reason: settlementDecisionNotes })}>Waive with Reason</button> : null}
                     </div>
                   ) : null}
