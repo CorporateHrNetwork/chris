@@ -8,7 +8,7 @@ const {
 const entityType = "SeparationLetter";
 const actions = { pending: "SUBMITTED_FOR_HEAD_HR", approved: "APPROVED_FOR_ISSUANCE" };
 const exitTypes = ["TERMINATION", "JOB_ABANDONMENT"];
-const validStatuses = ["IN_PROGRESS", "COMPLETED"];
+const validStatuses = ["IN_PROGRESS", "READY_TO_COMPLETE", "COMPLETED"];
 
 function fail(message, statusCode) {
   throw Object.assign(new Error(message), { statusCode });
@@ -264,7 +264,7 @@ async function pendingSeparationLetters(db, req) {
             AND action IN ('SUBMITTED_FOR_HEAD_HR','APPROVED_FOR_ISSUANCE')
           ORDER BY "createdAt" DESC, id DESC LIMIT 1
        ) a ON true
-      WHERE x."organizationId"=$1 AND x.status IN ('IN_PROGRESS','COMPLETED')
+      WHERE x."organizationId"=$1 AND x.status IN ('IN_PROGRESS','READY_TO_COMPLETE','COMPLETED')
         AND x."exitType" IN ('TERMINATION','JOB_ABANDONMENT')
         AND a.action='SUBMITTED_FOR_HEAD_HR'
         AND (a."newValue"->>'exitDate')::timestamp = x."lastWorkingDay"
