@@ -101,6 +101,7 @@ test('exit settlements prorate current Basic for completed service months and ex
     './zermattLeaveAllowanceService': service,
     './newHirePayrollProrationService': require('../src/services/newHirePayrollProrationService'),
     './exitPayrollCoverageService': require('../src/services/exitPayrollCoverageService'),
+    './exitSettlementDeductionComponents': require('../src/services/exitSettlementDeductionComponents'),
     './nigeriaPayrollComplianceService': { getActivePolicy: async () => ({ salaryStructure: structure }) },
   }, '\nmodule.exports.deriveForTest = deriveSystemItems;');
   let verifiedDays = 8;
@@ -108,6 +109,7 @@ test('exit settlements prorate current Basic for completed service months and ex
     organization: { findUnique: async () => ({ slug: 'zermatt-liquor-limited' }) },
     attendancePayrollInput: { findFirst: async () => ({ workedDays: verifiedDays }) },
     $queryRawUnsafe: async (sql) => {
+      if (sql.includes('FROM "payroll_variable_components"')) return [{ code: 'DED-BBSB', name: 'Beer Barn Sales Bill' }];
       if (sql.includes('FROM "payroll_salary_rates"')) return [{ id: 'rate', amount: 200000 }];
       if (sql.includes('FROM "payroll_periods"')) return [{ id: 'period', status: 'OPEN', periodStart: new Date('2026-10-01'), periodEnd: new Date('2026-10-31') }];
       if (sql.includes('SUM(')) return [{ amount: 0 }];
@@ -132,7 +134,7 @@ test('exit settlements prorate current Basic for completed service months and ex
   assert.equal(underYear.credits.gratuityEosb.amount, 0);
   assert.equal(underYear.credits.outstandingSalary.daysEntitled, verifiedDays);
   const preview = await exitService.getSettlementPreview({
-    organizationId: 'zermatt', exitProcessId: 'exit', input: { unusedAnnualLeaveDays: 3 },
+    organizationId: 'zermatt', exitProcessId: 'exit', input: { unusedAnnualLeaveDays: 3, componentDeductions: [{ componentCode: 'DED-BBSB', amount: 1525.25, reference: 'Bill #1', confirmed: true }] },
     prismaClient: { ...client, employeeExitProcess: { findFirst: async () => ({
       id: 'exit', organization: { slug: 'zermatt-liquor-limited' }, employeeId: 'employee',
       lastWorkingDay: '2026-10-15',
@@ -141,6 +143,10 @@ test('exit settlements prorate current Basic for completed service months and ex
   });
   assert.equal(preview.credits.unusedAnnualLeavePay, 23076.93);
   assert.equal(preview.hrInputs.unusedAnnualLeaveDays, 3);
+  assert.equal(preview.debits.componentDeductions, 1525.25);
+  assert.equal(preview.totals.totalDebits, 1525.25);
+  assert.equal(preview.totals.netSettlement, Math.round((preview.totals.totalCredits - 1525.25) * 100) / 100);
+  assert.equal(preview.hrInputs.componentDeductions[0].name, 'Beer Barn Sales Bill');
   assert.equal(preview.credits.gratuityEosb, 0);
   assert.ok(preview.credits.outstandingSalary > 0);
   const anniversary = exitService.exitBenefitEligibility;
