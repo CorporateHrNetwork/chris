@@ -241,6 +241,34 @@ async function readSignature(db, organizationId, exitId, signatureId) {
   return `data:${signature.contentType};base64,${Buffer.from(signature.content).toString("base64")}`;
 }
 
+function mayAttachDefaultSignature(current, event, req, configured) {
+  return Boolean(current.status === "APPROVED" && configured && !event?.newValue?.signatureId &&
+    event.actorUserId === req.auth.userId && event.newValue?.approvedBy === req.auth.userId &&
+    current.letter?.signatory === configured.name && !isSummaryDismissal(current.letter));
+}
+
+// Sign an already-approved, unsigned revision only upon an explicit action by its original approving Head HR.
+async function attachDefaultSignatureToApprovedLetter(db, req, id, input, exit, event, current) {
+  const configured = await defaultTerminationSignature(db, req, exit);
+  if (current.revision !== input.revision || !mayAttachDefaultSignature(current, event, req, configured)) {
+    fail("Only the original Head HR approver can attach the saved signature to this unsigned, current approved letter.", 409);
+  }
+  const { organizationId, userId } = req.auth;
+  const signatureId = await recordSignature(db, organizationId, id, configured.file);
+  const saved = await db.organizationAudit.create({
+    data: {
+      organizationId, actorUserId: userId, entityType, entityId: id,
+      createdAt: new Date(), action: actions.approved,
+      newValue: { ...event.newValue, signatureId, signatureSource: "HEAD_HR_DEFAULT",
+        signatureCorrectionOf: event.id, originalApprovalAt: event.createdAt.toISOString() },
+    },
+  });
+  const signatureImage = await readSignature(db, organizationId, id, signatureId);
+  if (!signatureImage) fail("Unable to save the default signature. Please try again.", 500);
+  const evidence = await readEvidence(db, organizationId, id, saved.newValue.evidenceId);
+  return { ...snapshot(exit, saved, "HEAD_HR"), evidence, signatureImage, canAttachDefaultSignature: false };
+}
+
 async function getSeparationLetter(db, req, id) {
   const userRole = role(req);
   if (!userRole) fail("Only authorized HR officers can access separation letters.", 403);
@@ -251,9 +279,10 @@ async function getSeparationLetter(db, req, id) {
   if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !evidence) current.status = "OUTDATED";
   const prefill = ["DRAFT", "OUTDATED"].includes(current.status) ? await getLetterPrefill(db, req, exit) : null;
   const signatureImage = current.status === "APPROVED" ? await readSignature(db, req.auth.organizationId, id, event?.newValue?.signatureId) : null;
-  const defaultSignature = current.status !== "APPROVED" && !isSummaryDismissal(current.letter)
+  const defaultSignature = !isSummaryDismissal(current.letter) && (current.status !== "APPROVED" || !event?.newValue?.signatureId)
     ? await defaultTerminationSignature(db, req, exit) : null;
-  return { ...current, evidence, prefill, signatureImage, defaultSignatureSignatory: defaultSignature?.name || null };
+  return { ...current, evidence, prefill, signatureImage, defaultSignatureSignatory: current.status !== "APPROVED" ? defaultSignature?.name || null : null,
+    canAttachDefaultSignature: mayAttachDefaultSignature(current, event, req, defaultSignature) };
 }
 
 async function changeSeparationLetter(db, req, id, input, approveExisting = false, file = null, signatureFile = null) {
@@ -267,6 +296,10 @@ async function changeSeparationLetter(db, req, id, input, approveExisting = fals
     const event = await latest(tx, organizationId, id);
     const current = snapshot(exit, event, userRole);
     if (["PENDING", "APPROVED"].includes(current.status) && isSummaryDismissal(current.letter) && !event.newValue?.evidenceId) current.status = "OUTDATED";
+    if (input.attachDefaultSignature === true) {
+      if (!approveExisting || signatureFile || file || input.letter !== undefined) fail("Use the signature correction action without changing the approved letter.", 400);
+      return attachDefaultSignatureToApprovedLetter(tx, req, id, input, exit, event, current);
+    }
     if (approveExisting ? current.status !== "PENDING" || current.revision !== input.revision
       : current.status !== "DRAFT" && current.status !== "OUTDATED") {
       fail("The separation letter has changed. Refresh it before continuing.", 409);
