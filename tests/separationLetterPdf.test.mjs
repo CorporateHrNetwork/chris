@@ -109,3 +109,13 @@ test("policy reference is optional and its entire heading is omitted when blank"
   assert.ok(source.includes("fields.cause = cleanDraftingInstruction(fields.cause)"));
   assert.ok(source.includes("const findings = cleanDraftingInstruction(reason)"));
 });
+
+test("job abandonment omits the Handbook appeal citation while summary dismissal retains its own wording", () => {
+  const component = readFileSync(new URL("../src/components/employees/SummaryDismissalLetter.jsx", import.meta.url), "utf8");
+  const job = component.slice(component.indexOf("  JOB_ABANDONMENT: {"), component.indexOf("  SUMMARY_DISMISSAL: {"));
+  const summary = component.slice(component.indexOf("  SUMMARY_DISMISSAL: {"), component.indexOf("const separationCauses"));
+  assert.ok(job.includes('closing: handover + "\\n\\n" + jobAbandonmentAppeal'));
+  assert.ok(component.includes('const jobAbandonmentAppeal = "You may appeal this decision in writing to HR within five working days of the decision.";'));
+  assert.ok(summary.includes('closing: handover + "\\n\\n" + appeal'));
+  assert.ok(component.includes("under Section 10.5 of the Handbook."));
+});
