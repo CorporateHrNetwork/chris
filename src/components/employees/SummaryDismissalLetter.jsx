@@ -169,7 +169,7 @@ export default function SummaryDismissalLetter({
   const letter = editingSubmitted ? reviewedLetter
     : ["APPROVED", "PENDING"].includes(workflow?.status) ? workflow.letter : reviewedLetter;
   const editable = ["DRAFT", "OUTDATED"].includes(workflow?.status);
-  const hasDefaultSignature = Boolean(workflow?.canApprove && workflow?.defaultSignatureSignatory && letter?.signatory === workflow.defaultSignatureSignatory && letter?.type === "TERMINATION");
+  const hasDefaultSignature = Boolean(workflow?.canApprove && workflow?.defaultSignatureSignatory && letter?.signatory === workflow.defaultSignatureSignatory && ["TERMINATION", "JOB_ABANDONMENT"].includes(letter?.type));
   const prefill = workflow?.prefill;
   const issueDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Lagos", dateStyle: "short" }).format(new Date());
   const signatoryOptions = (prefill?.signatories || []).map(person => ({
