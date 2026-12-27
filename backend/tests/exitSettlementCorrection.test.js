@@ -7,7 +7,7 @@ const { Prisma } = require("@prisma/client");
 const auditFields = new Set(Prisma.dmmf.datamodel.models.find((model) => model.name === "OrganizationAudit").fields.map((field) => field.name));
 
 const source = fs.readFileSync(path.join(__dirname, "../src/services/exitSettlementService.js"), "utf8");
-const sandbox = { module: { exports: {} }, require: (id) => id === "./exitPayrollCoverageService" ? { lockExitPayroll: async () => {} } : ({}), console, Date };
+const sandbox = { module: { exports: {} }, require: (id) => id === "./exitPayrollCoverageService" ? { lockExitPayroll: async () => {} } : id === "./exitSettlementDeductionComponents" ? require("../src/services/exitSettlementDeductionComponents") : ({}), console, Date };
 vm.runInNewContext(source, sandbox, { filename: "exitSettlementService.js" });
 const service = sandbox.module.exports;
 const org = "organization-a";
