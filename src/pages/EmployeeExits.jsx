@@ -1022,6 +1022,7 @@ export default function EmployeeExits() {
     if (!canUpdate || !supportsSeparationLetter(exit) || dismissalLetterExitId !== exit.id || !employee) return null;
     return <section key={exit.id} style={panel}>
       <SummaryDismissalLetter
+        useZermattProvisions={separateExitWorkflow}
         exitId={exit.id}
         employeeName={nameOf(employee)}
         employeeNumber={employee.employeeNumber}

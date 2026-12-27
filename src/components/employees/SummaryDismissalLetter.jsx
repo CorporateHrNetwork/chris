@@ -35,15 +35,54 @@ const letterTemplates = {
 
 const separationCauses = {
   JOB_ABANDONMENT: { label: "Job abandonment" },
-  THEFT: { label: "Theft", policy: "Section 10.2 (Gross Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
-  FRAUD: { label: "Fraud", policy: "Section 10.2 (Gross Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
-  DISHONESTY: { label: "Related dishonest conduct", policy: "Section 10.2 (Gross Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
+  THEFT: { label: "Theft", policy: "Section 10.2 (Levels of Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
+  FRAUD: { label: "Fraud", policy: "Section 10.2 (Levels of Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
+  DISHONESTY: { label: "Related dishonest conduct", policy: "Section 10.2 (Levels of Misconduct)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true, forfeiture: true },
   MISCONDUCT: { label: "Other misconduct", policy: "Sections 10.2 and 10.3 (Misconduct and Disciplinary Workflow)", offer: "Clause 5 (Misconduct and Summary Dismissal)", summary: true },
   ABSENCE: { label: "Unauthorized absence", policy: "Section 7.3 (Attendance and Punctuality)", offer: "Clause 7 (Absence from Duty)" },
   PERFORMANCE: { label: "Performance", policy: "Section 6.1 (Performance Appraisal)", offer: "Clause 14 (Job Responsibilities)" },
   PROBATION: { label: "Termination during probation", policy: "Section 2.7 (Probationary Period)", offer: "Clause 3 (Probationary Period)" },
   OTHER: { label: "Other documented cause" },
 };
+
+function suggestedProvisions(text) {
+  const value = String(text || "").toLowerCase();
+  const customerImage = /\b(customers?|guests?|clients?|patrons?)\b/.test(value) &&
+    /\b(photos?|photograph\w*|pictures?|images?|videos?|film(?:ing|ed)?|snapp(?:ing|ed)|recordings?)\b/.test(value);
+  const privacy = customerImage || /\b(confidential\w*|privacy|data (?:protection|leak\w*|breach\w*)|(?:personal|customer|employee|guest) (?:information|data|details|records))\b/.test(value);
+  const matches = [];
+  if (privacy) matches.push(["Section 7.5 (Confidentiality and Data Protection)", "Clause 10 (Confidentiality and Conduct)"]);
+  if (/\b(posted|posting|published|publishing|uploaded|shared)\b/.test(value) &&
+      /\b(social media|online|instagram|facebook|tiktok)\b/.test(value)) {
+    matches.push(["Section 7.9 (Social Media and Media Publication Guidelines)", "Clause 10 (Confidentiality and Conduct)"]);
+  }
+  if (/\b(absenteeism|lateness|late arrival|unauthori[sz]ed absence|absent without|absence without)\b/.test(value)) {
+    matches.push(["Section 7.3 (Attendance and Punctuality)", "Clause 7 (Absence from Duty)"]);
+  }
+  if (/\b(theft|fraud|stealing|misappropriation|bribery|fighting|gross insubordination)\b/.test(value)) {
+    matches.push(["Section 10.2 (Levels of Misconduct)", "Clause 5 (Misconduct and Summary Dismissal)"]);
+  }
+  if (/\b(underperformance|poor performance|unsatisfactory performance|failure to meet targets)\b/.test(value)) {
+    matches.push(["Section 6.1 (Performance Appraisal Policy)", "Clause 14 (Job Responsibilities)"]);
+  }
+  return matches;
+}
+
+function addReferences(existing, suggestions) {
+  let result = existing || "";
+  for (const item of suggestions) {
+    const number = item.split(" (")[0];
+    if (result.split(/;\s*/).some(ref => ref === number || ref.startsWith(number + " "))) continue;
+    const next = [result, item].filter(Boolean).join("; ");
+    if (next.length <= 200) result = next;
+  }
+  return result;
+}
+
+function subjectFor(letter) {
+  const heading = letter.heading?.trim().replace(/^subject\s*:\s*/i, "");
+  return "Subject: " + (heading || letterTemplates[letter.type]?.title || "Separation from Employment");
+}
 
 function buildLetterDraft({ exitType, causeType, summaryDismissal, effectiveDate, findings }) {
   const cause = separationCauses[causeType];
@@ -82,8 +121,10 @@ function formatDate(value) {
 }
 
 export default function SummaryDismissalLetter({
-  employeeName, employeeNumber, branchName, effectiveDate, onClose, exitId, exitType, recordedCause, terminationReasonClass,
+  useZermattProvisions, employeeName, employeeNumber, branchName, effectiveDate, onClose, exitId, exitType, recordedCause, terminationReasonClass,
 }) {
+  const [reviewCause, setReviewCause] = useState("");
+  const suggestions = useZermattProvisions ? suggestedProvisions(reviewCause) : [];
   const [reason, setReason] = useState(recordedCause || "");
   const [causeType, setCauseType] = useState(exitType === "JOB_ABANDONMENT" ? "JOB_ABANDONMENT"
     : terminationReasonClass === "PERFORMANCE" ? "PERFORMANCE" : terminationReasonClass === "MISCONDUCT" ? "MISCONDUCT" : "");
@@ -150,6 +191,12 @@ export default function SummaryDismissalLetter({
     }
     const generated = buildLetterDraft({ exitType, causeType, summaryDismissal: canChooseSummary && summaryDismissal, effectiveDate: effective, findings });
     setError("");
+    setReviewCause(findings);
+    if (useZermattProvisions) {
+      const matches = suggestedProvisions(findings);
+      generated.policy = addReferences(prefill?.policyReference, [...matches.map(pair => pair[0]), ...generated.policy.split("; ")]);
+      generated.offer = addReferences(generated.offer, matches.map(pair => pair[1]));
+    }
     setDraft(generated);
     setNeedsEvidence(generated.type === "SUMMARY_DISMISSAL");
     setDraftEvidence(null);
@@ -325,6 +372,7 @@ export default function SummaryDismissalLetter({
         <p>CHRiS selected <strong>{draft.title}</strong>. Confirm the prefilled references against the employee’s signed offer and applicable handbook before approval.</p>
         <form onSubmit={generate} onChange={event => {
           const fields = event.currentTarget.elements;
+          if (event.target.name !== "confirmed") fields.namedItem("confirmed").checked = false;
           setNeedsEvidence(draft.type === "SUMMARY_DISMISSAL" ||
             /\b(summary dismissal|summarily dismiss(?:ed)?)\b/i.test(fields.heading.value + " " + fields.decision.value));
           setLetter(null);
@@ -333,11 +381,26 @@ export default function SummaryDismissalLetter({
           <div className="summary-dismissal-fields">
             <label>Issue date<input name="issueDate" type="date" defaultValue={submittedLetter?.issueDate ?? issueDay} required /></label>
             <label>Letter or case reference<input name="reference" defaultValue={submittedLetter?.reference ?? prefill?.caseReference ?? ""} maxLength={100} /></label>
-            <label>Letter heading
+            <label>Subject
               <input name="heading" defaultValue={submittedLetter?.heading ?? draft.title} maxLength={200} required />
             </label>
+            {suggestions.length > 0 && <div className="summary-dismissal-wide" aria-live="polite">
+              <strong>Suggested references from the findings</strong>
+              {suggestions.map(([policy, offer]) => <p key={policy}>{policy} · {offer}</p>)}
+              <p>Verify applicability against the signed offer and handbook. A match does not establish misconduct or determine the sanction. Review both fields after any edits. Each fits 200 characters.</p>
+              <button type="button" onClick={event => {
+                const form = event.currentTarget.form;
+                for (const [index, name] of ["policyReference", "offerReference"].entries()) {
+                  const field = form.elements.namedItem(name);
+                  field.value = addReferences(field.value, suggestions.map(pair => pair[index]));
+                }
+                form.elements.namedItem("confirmed").checked = false;
+                setLetter(null);
+                setError("");
+              }}>Add suggested references</button>
+            </div>}
             <label>HR policy clause reference
-              <input name="policyReference" defaultValue={submittedLetter?.policyReference ?? (prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy)} maxLength={200} required />
+              <input name="policyReference" defaultValue={submittedLetter?.policyReference ?? (useZermattProvisions ? draft.policy : prefill?.policyReference ? [...new Set([draft.policy, prefill.policyReference])].join("; ").slice(0, 200) : draft.policy)} maxLength={200} required />
             </label>
             <label>Signed offer letter clause reference
               <input name="offerReference" defaultValue={submittedLetter?.offerReference ?? draft.offer ?? ""} maxLength={200} required />
@@ -346,7 +409,7 @@ export default function SummaryDismissalLetter({
               <input name="relatedOfferReference" defaultValue={submittedLetter?.relatedOfferReference ?? prefill?.offerReference} maxLength={100} />
             </label>}
             <label className="summary-dismissal-wide">Cause and established findings
-              <textarea name="cause" defaultValue={draft.cause} rows={5} maxLength={2500} required />
+              <textarea name="cause" defaultValue={draft.cause} onChange={event => setReviewCause(event.target.value)} rows={5} maxLength={2500} required />
             </label>
             <label className="summary-dismissal-wide">Decision wording
               <textarea name="decision" defaultValue={draft.decision} rows={3} maxLength={2500} required />
@@ -410,6 +473,7 @@ export default function SummaryDismissalLetter({
             return;
           }
           const submitted = workflow.letter;
+          setReviewCause(submitted.cause);
           setDraft({ ...submitted, title: submitted.heading });
           setSignatoryName(submitted.signatory);
           setSignatoryTitle(submitted.title);
@@ -456,7 +520,7 @@ export default function SummaryDismissalLetter({
             </header>
             <p className="summary-dismissal-meta">Private and confidential<br />{formatDate(letter.issueDate)}{letter.reference && <><br />Reference {letter.reference}</>}</p>
             <p><strong>{employeeName}</strong><br />Employee No. {employeeNumber}</p>
-            <h2>{letter.heading}</h2>
+            <h2 className="separation-subject">{subjectFor(letter)}</h2>
             <p>Dear {employeeName},</p>
             <p className="summary-dismissal-findings">{letter.decision}</p>
             <p><strong>Effective date</strong> {effective}</p>

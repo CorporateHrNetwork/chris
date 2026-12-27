@@ -20,3 +20,13 @@
 .summary-dismissal-signature strong { display: block; margin-top: 18px; }
 .summary-dismissal-paper footer { margin-top: 18px; border-top: 1px solid #ddd; padding-top: 6px; font-size: 9pt; }
 .summary-dismissal-output-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.summary-dismissal .summary-dismissal-paper h2.separation-subject {
+  display: block !important;
+  color: #154833 !important;
+  -webkit-text-fill-color: #154833 !important;
+  background: transparent !important;
+  font: bold 15pt/1.35 Arial, sans-serif;
+  text-align: center;
+  break-after: avoid;
+}
