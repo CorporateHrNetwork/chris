@@ -112,3 +112,31 @@ test('private default signature applies at approval only for the verified Zermat
     assert.equal((await service.changeSeparationLetter(other.db,head,'exit',{confirmed:true,letter})).signatureImage,null);
   } finally { delete env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG; }
 });
+
+test('original Head HR explicitly signs an older approved unsigned letter without changing its contents', async () => {
+  const {db, attachments, latest} = fixture();
+  const unsigned = await service.changeSeparationLetter(db,head,'exit',{confirmed:true,letter});
+  const original = JSON.parse(JSON.stringify(latest().newValue.letter));
+  env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG = Buffer.from([0xff,0xd8,0xff,0]).toString('base64');
+  db.user.findFirst = async ({where}) => where.id === 'head' ? {id:'head',firstName:'Test',lastName:'Head'} : null;
+  try {
+    const approved = await service.getSeparationLetter(db,head,'exit');
+    assert.equal(approved.canAttachDefaultSignature,true);
+    assert.equal((await service.getSeparationLetter(db,branch,'exit')).canAttachDefaultSignature,false);
+    const action = { confirmed:true, revision:unsigned.revision, attachDefaultSignature:true };
+    await assert.rejects(service.changeSeparationLetter(db,branch,'exit',action,true), {statusCode:403});
+    await assert.rejects(service.changeSeparationLetter(db,head,'exit',{...action,revision:'stale'},true), {statusCode:409});
+    await assert.rejects(service.changeSeparationLetter(db,head,'exit',{...action,letter:{...letter,cause:'changed'}},true), {statusCode:400});
+    assert.equal(attachments.size,0);
+    const corrected = await service.changeSeparationLetter(db,head,'exit',action,true);
+    assert.equal(corrected.status,'APPROVED');
+    assert.equal(corrected.canAttachDefaultSignature,false);
+    assert.deepEqual(JSON.parse(JSON.stringify(corrected.letter)),original);
+    assert.equal(latest().newValue.signatureCorrectionOf,unsigned.revision);
+    assert.ok(latest().newValue.originalApprovalAt);
+    assert.match(corrected.signatureImage,/^data:image\/jpeg;base64,/);
+    assert.equal((await service.getSeparationLetter(db,head,'exit')).signatureImage,corrected.signatureImage);
+    await assert.rejects(service.changeSeparationLetter(db,head,'exit',action,true), {statusCode:409});
+    assert.equal(attachments.size,1);
+  } finally { delete env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG; }
+});
