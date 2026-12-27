@@ -14,7 +14,7 @@ const letterTemplates = {
     policy: "Section 11.2 (Termination by Employer)",
     offer: "Clause 6 (Termination of Employment After Probation)",
     decision: "Following a review of your case, Management has decided to terminate your employment with Zermatt Liquor Limited, with effect from {{effectiveDate}}, on the grounds set out below.",
-    terms: "Any applicable notice entitlement, payment in lieu of notice and outstanding employment benefits shall be determined and administered in accordance with your contractual terms of employment, the Company’s HR policy and applicable law.",
+    terms: "Any applicable notice entitlement, payment in lieu of notice and outstanding employment benefits shall be determined and administered in accordance with your contractual terms of employment.",
     closing: terminationHandover,
   },
   JOB_ABANDONMENT: {
