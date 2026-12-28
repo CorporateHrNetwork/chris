@@ -78,3 +78,27 @@ test("unused annual leave days use the settlement day rate as a separate credit"
   assert.equal(settlement.netSettlement, 8086.43);
   assert.equal(calculateAccount(system, {}).netSettlement, 5000);
 });
+
+test("part-time employee-side notice is exempt across locations, with no stale notice deduction or manual notice credit", async () => {
+  const { employeeNotice, isPartTimeExitNoticeExempt } = require("../src/services/zermattNotice");
+  for (const type of ["Part-time","PART_TIME","part time"]) assert.equal(isPartTimeExitNoticeExempt(type,"RESIGNATION"),true);
+  assert.equal(isPartTimeExitNoticeExempt("Full-time","RESIGNATION"),false);
+  assert.equal(isPartTimeExitNoticeExempt("Part-time","TERMINATION"),false);
+  for (const location of ["abj","lag","phc",null]) {
+    const auth={organizationId:"synthetic",activeLocationId:location,locationScope:"ALL_LOCATIONS"};
+    const db={employee:{findFirst:async ({where})=>{assert.equal(where.organizationId,"synthetic");if(location)assert.equal(where.locationId,location);return {employmentType:"Part-time",hireDate:new Date("2026-01-01")};}},
+      employeeEmploymentEpisode:{findFirst:async ()=>({startDate:new Date("2026-01-01")})}};
+    const result=await employeeNotice(db,auth,"employee",{exitType:"RESIGNATION",lastWorkingDay:"2026-12-25"});
+    assert.equal(result.days,0);assert.equal(result.noticeStatus,"NOT_REQUIRED");assert.equal(result.exempt,true);
+    const termination=await employeeNotice(db,auth,"employee",{exitType:"TERMINATION",lastWorkingDay:"2026-12-25"});
+    assert.equal(termination.days,7);assert.equal(termination.exempt,undefined);
+  }
+  const zero={amount:0};
+  const system={salary:{dayRate:1923.08},credits:{gratuityEosb:zero,annualLeaveAllowance:zero,outstandingSalary:zero,publicHolidayDays:zero,extraDayOvertime:zero,extraHoursOvertime:zero},debits:{loanBalance:zero,salaryAdvance:zero},
+    notice:{employeeNoticeExempt:true,entitledNoticeDays:14,noticeStatus:"IN_PROGRESS",responsibleParty:"EMPLOYEE",lastWorkingDay:"2026-12-25"}};
+  const exempt=calculateAccount(system,{noticePayDays:14});
+  assert.equal(exempt.noticePosition.entitledNoticeDays,0);assert.equal(exempt.noticePosition.noticeStatus,"NOT_REQUIRED");assert.equal(exempt.noticePosition.noticeDeficiencyDays,0);
+  assert.equal(exempt.debits.noticeDeduction,0);assert.equal(exempt.credits.noticePay,0);assert.equal(exempt.netSettlement,0);
+  system.notice.employeeNoticeExempt=false;
+  assert.equal(calculateAccount(system,{}).debits.noticeDeduction,26923.12);
+});
