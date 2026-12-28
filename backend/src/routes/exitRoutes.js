@@ -1,4 +1,4 @@
-const { employeeNotice } = require("../services/zermattNotice");
+const { employeeNotice, isPartTimeExitNoticeExempt } = require("../services/zermattNotice");
 const { separationAuthorities } = require("../services/separationAuthorities");
 const express = require("express");
 const fs = require("fs");
@@ -440,7 +440,7 @@ router.post(
       const employeeId = text(req.body?.employeeId);
       const exitType = String(req.body?.exitType || "").trim().toUpperCase();
       const lastWorkingDay = date(req.body?.lastWorkingDay);
-      const noticeStatus = text(req.body?.noticeStatus) || "IN_PROGRESS";
+      let noticeStatus = text(req.body?.noticeStatus) || "IN_PROGRESS";
       const entitledNoticeDaysRaw = req.body?.entitledNoticeDays;
       let entitledNoticeDays =
         entitledNoticeDaysRaw === "" || entitledNoticeDaysRaw == null
@@ -464,13 +464,26 @@ router.post(
         return res.status(400).json({ status: "error", message: "Enter the last working day." });
       }
 
-      if (usesSeparateExitWorkflow(req) && ["RESIGNATION", "TERMINATION"].includes(exitType)) {
-        const terms = await employeeNotice(prisma, req.auth, employeeId, req.body);
+      const employee = await prisma.employee.findFirst({
+        where: { id: employeeId, organizationId },
+      });
+
+      if (!employee) {
+        return res.status(404).json({ status: "error", message: "Employee not found." });
+      }
+
+      if (usesSeparateExitWorkflow(req) && (["RESIGNATION", "TERMINATION"].includes(exitType) || isPartTimeExitNoticeExempt(employee.employmentType, exitType))) {
+        const terms = await employeeNotice(prisma, req.auth, employeeId, { ...req.body, exitType });
         if (terms.error) return res.status(400).json({ status: "error", message: terms.error });
-        if (entitledNoticeDays != null && entitledNoticeDays !== terms.days) {
-          return res.status(409).json({ status: "error", message: "Notice entitlement changed. Refresh and review before submitting." });
+        if (terms.exempt) {
+          entitledNoticeDays = 0;
+          noticeStatus = "NOT_REQUIRED";
+        } else {
+          if (entitledNoticeDays != null && entitledNoticeDays !== terms.days) {
+            return res.status(409).json({ status: "error", message: "Notice entitlement changed. Refresh and review before submitting." });
+          }
+          entitledNoticeDays = terms.days;
         }
-        entitledNoticeDays = terms.days;
       }
 
       if (
@@ -498,14 +511,6 @@ router.post(
       }
       if (EXIT_TYPES[exitType] === "TERMINATED" && (!terminationReasonClass || !terminationAuthorityUserId)) {
         return res.status(400).json({ status: "error", code: "TERMINATION_GOVERNANCE_INPUT_REQUIRED", message: "Termination reason class and approving authority are required." });
-      }
-
-      const employee = await prisma.employee.findFirst({
-        where: { id: employeeId, organizationId },
-      });
-
-      if (!employee) {
-        return res.status(404).json({ status: "error", message: "Employee not found." });
       }
 
       let authorityEmployeeId = null;
