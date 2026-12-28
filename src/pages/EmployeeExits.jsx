@@ -1,7 +1,7 @@
 import EmployeeStatusBadge from "../components/common/StatusBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { FaArrowLeft, FaCheckCircle, FaPrint, FaRedo, FaSignOutAlt } from "react-icons/fa";
+import { FaArrowLeft, FaCheckCircle, FaChevronUp, FaEllipsisH, FaPrint, FaRedo, FaSearch, FaSignOutAlt } from "react-icons/fa";
 import { apiRequest } from "../services/api";
 import SearchableRegistrySelect from "../components/common/SearchableRegistrySelect";
 import useAuthorization from "../hooks/useAuthorization";
@@ -219,6 +219,8 @@ export default function EmployeeExits() {
   const [rehireEmployeeRecord,setRehireEmployeeRecord] = useState(null);
   const [exits, setExits] = useState([]);
   const [exitRegister, setExitRegister] = useState([]);
+  const [exitRegisterQuery, setExitRegisterQuery] = useState("");
+  const [expandedExitAction, setExpandedExitAction] = useState(null);
   const [dismissalLetterExitId, setDismissalLetterExitId] = useState(searchParams.get("letter"));
   const [departments, setDepartments] = useState([]);
   const [designations, setDesignations] = useState([]);
@@ -588,6 +590,7 @@ export default function EmployeeExits() {
   }, [settlementExitId, loadExitDocuments]);
 
   const exitedEmployees = exitRegister;
+  const filteredExitedEmployees = useMemo(() => filterExitedEmployees(exitedEmployees, exitRegisterQuery), [exitedEmployees, exitRegisterQuery]);
 
   const settlementExit = useMemo(
     () => exitedEmployees.find((employee) => employee.exitProcess?.id === settlementExitId) || null,
@@ -2040,6 +2043,9 @@ export default function EmployeeExits() {
 
   const settlementEmployees = exitedEmployees.filter((employee) => employee.exitProcess?.id);
   const letterEmployees = exitedEmployees.filter(employee => supportsSeparationLetter(employee.exitProcess));
+  const toggleExitAction = (key) => setExpandedExitAction(current => current === key ? null : key);
+  const closeExitAction = () => setExpandedExitAction(null);
+  const updateExitRegisterQuery = (value) => { setExitRegisterQuery(value); closeExitAction(); };
 
   return (
     <div>
@@ -2055,13 +2061,13 @@ export default function EmployeeExits() {
         <button
           type="button"
           style={exitSection === "register" ? exitWorkspaceTabActive : exitWorkspaceTab}
-          onClick={() => navigate("/employees/exits")}
+          onClick={() => { closeExitAction(); navigate("/employees/exits"); }}
         >
           Exit Register
         </button>
         {separateExitWorkflow && (
           <button type="button" style={exitSection === "letters" ? exitWorkspaceTabActive : exitWorkspaceTab}
-            onClick={() => navigate("/employees/exits?section=letters")}>
+            onClick={() => { closeExitAction(); navigate("/employees/exits?section=letters"); }}>
             Separation Letters
             <span style={tabCountBadge}>{letterEmployees.length}</span>
           </button>
@@ -2069,7 +2075,7 @@ export default function EmployeeExits() {
         <button
           type="button"
           style={exitSection === "settlements" ? exitWorkspaceTabActive : exitWorkspaceTab}
-          onClick={() => navigate("/employees/exits?section=settlements")}
+          onClick={() => { closeExitAction(); navigate("/employees/exits?section=settlements"); }}
         >
           Exit Settlement Account
           <span style={tabCountBadge}>{settlementEmployees.length}</span>
@@ -2123,8 +2129,19 @@ export default function EmployeeExits() {
                   </tr>
                 </thead>
                 <tbody>
-                  {settlementEmployees.map((employee) => (
-                    <tr key={employee.exitProcess?.id || employee.employeeId}>
+                  {settlementEmployees.map((employee) => {
+                    const key = `settlements-${employee.exitProcess?.id || employee.employeeId}`;
+                    return (
+                    <ExpandableExitRow key={key} rowId={key} employeeName={nameOf(employee)} columnCount={7}
+                      expanded={expandedExitAction === key} onToggle={() => toggleExitAction(key)} onClose={closeExitAction}
+                      actions={<><button
+                          type="button"
+                          onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)}
+                          style={primaryButton}
+                        >
+                          Open Settlement Account
+                        </button>
+                        {separationLetterAction(employee.exitProcess, rehireButton)}</>}>
                       <td style={td}>
                         <strong style={{ color: "#F7FAF8" }}>{nameOf(employee)}</strong>
                         <div style={muted}>{employee.employeeNumber}</div>
@@ -2138,18 +2155,9 @@ export default function EmployeeExits() {
                           ? moneyText(employee.exitProcess.settlement.netSettlement, employee.exitProcess.settlement.currency)
                           : "Not calculated"}
                       </td>
-                      <td style={td}>
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)}
-                          style={primaryButton}
-                        >
-                          Open Settlement Account
-                        </button>{" "}
-                        {separationLetterAction(employee.exitProcess, rehireButton)}
-                      </td>
-                    </tr>
-                  ))}
+                    </ExpandableExitRow>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2165,14 +2173,27 @@ export default function EmployeeExits() {
             <h2 style={sectionTitle}>Exited Employee Records</h2>
             {separateExitWorkflow && <div style={muted}>Separation letters are available for recorded Termination and Job Abandonment exits.</div>}
           </div>
-          <span style={countBadge}>
-            {loading ? "..." : exitedEmployees.length} record{exitedEmployees.length === 1 ? "" : "s"}
+          <span style={countBadge} role="status" aria-live="polite">
+            {loading ? "Loading..." : exitRegisterQuery.trim()
+              ? `${filteredExitedEmployees.length} of ${exitedEmployees.length} records`
+              : `${exitedEmployees.length} record${exitedEmployees.length === 1 ? "" : "s"}`}
           </span>
+        </div>
+        <div style={exitRegisterSearchRow}>
+          <label style={{ ...field, flex: "1 1 260px", maxWidth: 440 }}>
+            <span style={fieldLabel}>Search employee</span>
+            <span style={{ position: "relative", display: "block" }}>
+              <FaSearch aria-hidden="true" style={exitRegisterSearchIcon} />
+              <input type="search" value={exitRegisterQuery} onChange={event => updateExitRegisterQuery(event.target.value)}
+                placeholder="Search by employee name or number" style={{ ...input, paddingLeft: 36 }} />
+            </span>
+          </label>
+          {exitRegisterQuery && <button type="button" style={secondaryButton} onClick={() => updateExitRegisterQuery("")}>Clear search</button>}
         </div>
 
         {loading ? (
           <div style={empty}>Loading exited employees...</div>
-        ) : exitedEmployees.length ? (
+        ) : filteredExitedEmployees.length ? (
           <div style={tableWrap}>
             <table style={table}>
               <thead>
@@ -2189,8 +2210,15 @@ export default function EmployeeExits() {
                 </tr>
               </thead>
               <tbody>
-                {exitedEmployees.map((employee) => (
-                  <tr key={employee.exitProcess?.id || employee.employeeId}>
+                {filteredExitedEmployees.map((employee) => {
+                  const key = `register-${employee.exitProcess?.id || employee.employeeId}`;
+                  return (
+                  <ExpandableExitRow key={key} rowId={key} employeeName={nameOf(employee)} columnCount={9}
+                    expanded={expandedExitAction === key} onToggle={() => toggleExitAction(key)} onClose={closeExitAction}
+                    actions={<>{separationLetterAction(employee.exitProcess, rehireButton)}
+                        {employee.exitProcess?.id ? <button type="button" onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)} style={rehireButton}>Settlement</button> : null}
+                        {canUpdate && canManagePayroll && employee.exitProcess?.status==="COMPLETED" && employee.canRehire && <button type="button" style={rehireButton} disabled={busy} onClick={()=>restoreCompletedExit(employee)}>Cancel Exit &amp; Restore</button>}
+                        <button type="button" onClick={() => navigate(`/employees/exits?rehire=${encodeURIComponent(employee.employeeNumber)}`)} style={rehireButton} disabled={!canUpdate || !employee.canRehire}><FaRedo /> Rehire</button></>}>
                     <td style={td}>
                       <strong style={{ color: "#F7FAF8" }}>{nameOf(employee)}</strong>
                       <div style={muted}>{employee.employeeNumber}</div>
@@ -2208,26 +2236,55 @@ export default function EmployeeExits() {
                       <strong>{titleCase(employee.exitProcess?.financialStatus || "NOT_STARTED")}</strong>
                       {employee.exitProcess?.settlement ? <div style={muted}>{moneyText(employee.exitProcess.settlement.netSettlement, employee.exitProcess.settlement.currency)} net</div> : null}
                     </td>
-                    <td style={td}>
-                      <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                        {separationLetterAction(employee.exitProcess, rehireButton)}
-                        {employee.exitProcess?.id ? <button type="button" onClick={() => navigate(`/employees/exits?settlement=${encodeURIComponent(employee.exitProcess.id)}`)} style={rehireButton}>Settlement</button> : null}
-                        {canUpdate && canManagePayroll && employee.exitProcess?.status==="COMPLETED" && employee.canRehire && <button type="button" style={rehireButton} disabled={busy} onClick={()=>restoreCompletedExit(employee)}>Cancel Exit &amp; Restore</button>}
-                        <button type="button" onClick={() => navigate(`/employees/exits?rehire=${encodeURIComponent(employee.employeeNumber)}`)} style={rehireButton} disabled={!canUpdate || !employee.canRehire}><FaRedo /> Rehire</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                  </ExpandableExitRow>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         ) : (
-          <div style={empty}>No exited employee records yet.</div>
+          <div style={empty}>{exitRegisterQuery.trim() && exitedEmployees.length ? "No employees match your search." : "No exited employee records yet."}</div>
         )}
       </section>
       )}
     </div>
   );
+}
+
+function filterExitedEmployees(employees, query) {
+  const terms = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return employees;
+  return employees.filter(employee => {
+    const searchable = `${nameOf(employee)} ${employee.employeeNumber || ""}`.toLowerCase();
+    return terms.every(term => searchable.includes(term));
+  });
+}
+
+function ExpandableExitRow({ rowId, employeeName, columnCount, expanded, onToggle, onClose, actions, children }) {
+  const triggerRef = useRef(null);
+  const actionId = `exit-actions-${rowId}`;
+  return <>
+    <tr>
+      {children}
+      <td style={{ ...td, width: 52, textAlign: "center" }}>
+        <button ref={triggerRef} type="button" style={expanded ? { ...exitActionIcon, background: "rgba(212,175,55,.20)" } : exitActionIcon}
+          aria-label={`${expanded ? "Hide" : "Show"} actions for ${employeeName}`} aria-expanded={expanded}
+          aria-controls={expanded ? actionId : undefined} title={expanded ? "Hide actions" : "Show actions"} onClick={onToggle}
+          onKeyDown={event => { if (expanded && event.key === "Escape") { event.preventDefault(); onClose(); } }}>
+          {expanded ? <FaChevronUp aria-hidden="true" /> : <FaEllipsisH aria-hidden="true" />}
+        </button>
+      </td>
+    </tr>
+    {expanded && <tr>
+      <td colSpan={columnCount} style={exitExpandedActionCell}>
+        <div id={actionId} role="group" aria-label={`Actions for ${employeeName}`} style={exitExpandedActionRow}
+          onClick={event => { if (event.target.closest("button:not(:disabled)")) onClose(); }}
+          onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); onClose(); triggerRef.current?.focus(); } }}>
+          {actions}
+        </div>
+      </td>
+    </tr>}
+  </>;
 }
 
 function PageHero({ eyebrow: kicker, title, subtitle, action }) {
@@ -3124,6 +3181,11 @@ const table = { width: "100%", borderCollapse: "collapse", minWidth: 900 };
 const th = { padding: "12px 14px", textAlign: "left", borderBottom: "1px solid rgba(212,175,55,.20)", background: "rgba(255,255,255,.025)", color: "#AFC0B7", fontSize: 10, fontWeight: 900, textTransform: "uppercase" };
 const td = { padding: "13px 14px", borderBottom: "1px solid rgba(255,255,255,.045)", color: "#E5ECE8", fontSize: 12 };
 const rehireButton = { minHeight: 34, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 11px", border: "1px solid rgba(212,175,55,.45)", borderRadius: 8, background: "rgba(212,175,55,.07)", color: "var(--chris-gold)", fontWeight: 850, cursor: "pointer" };
+const exitRegisterSearchRow = { display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: 9, marginBottom: 14 };
+const exitRegisterSearchIcon = { position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#AFC0B7", pointerEvents: "none", fontSize: 13 };
+const exitActionIcon = { ...rehireButton, minHeight: 36, width: 36, padding: 0, justifyContent: "center", fontSize: 14 };
+const exitExpandedActionCell = { ...td, padding: "9px 14px", background: "rgba(212,175,55,.045)" };
+const exitExpandedActionRow = { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexWrap: "wrap" };
 const empty = { minHeight: 150, display: "grid", placeItems: "center", color: "#9FB0A7", fontSize: 13 };
 const settlementSummary = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12, padding: 15, border: "1px solid rgba(212,175,55,.18)", borderRadius: 12, background: "rgba(255,255,255,.015)" };
 const settlementAction = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", alignItems: "end", gap: 10, marginTop: 16 };
