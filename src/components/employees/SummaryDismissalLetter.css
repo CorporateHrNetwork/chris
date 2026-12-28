@@ -36,3 +36,39 @@
 .summary-dismissal-signature-upload label { display: grid; gap: 6px; }
 .separation-signature-image { display: block; max-width: 160px; max-height: 55px; object-fit: contain; margin: 6px 0; }
 .summary-dismissal-signature:has(.separation-signature-image) strong { margin-top: 4px; }
+
+/* Letter paper is light even when the surrounding CHRiS workspace is dark.
+   Override shared dashboard table styles only for this document. */
+.summary-dismissal .summary-dismissal-paper table.pension-registration-details {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font: 11pt/1.45 Arial, sans-serif;
+  margin: 0 0 14px;
+}
+.summary-dismissal .summary-dismissal-paper .pension-registration-details :is(th, td) {
+  padding: 7px 9px;
+  border: 1px solid #b7c6bd !important;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.summary-dismissal .summary-dismissal-paper .pension-registration-details thead th {
+  background: #154833 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  font-weight: 700;
+}
+.summary-dismissal .summary-dismissal-paper .pension-registration-details thead th:first-child {
+  width: 46%;
+}
+.summary-dismissal .summary-dismissal-paper .pension-registration-details tbody :is(th, td) {
+  background: #fffdf8 !important;
+  color: #181818 !important;
+  -webkit-text-fill-color: #181818 !important;
+  font-weight: 400;
+}
+.summary-dismissal .summary-dismissal-paper .pension-registration-details tbody th {
+  font-weight: 600;
+}

@@ -120,15 +120,37 @@ test("job abandonment omits the Handbook appeal citation while summary dismissal
   assert.ok(component.includes("under Section 10.5 of the Handbook."));
 });
 
-test("pension particulars render separately with RSA PIN and approved signature", async () => {
-  const f=fixture({signed:true});
-  const table=element("TABLE");
-  const row=element("TR");
-  row.children=[element("TD",[text("Retirement Savings Account PIN")]),element("TD",[text("PEN000000001")])];
-  row.parentElement={tagName:"TBODY"};
-  table.querySelectorAll=()=>[row];
+test("all six pension particulars render with the RSA PIN and approved signature", async () => {
+  const f = fixture({signed:true});
+  const table = element("TABLE");
+  const particulars = [
+    ["Employee Name", "Test Employee"],
+    ["Employee Number", "TEST001"],
+    ["Pension Fund Administrator", "Example PFA"],
+    ["Retirement Savings Account PIN", "PEN000000001"],
+    ["Employment Commencement Date", "11 August 2025"],
+    ["Effective Exit Date", "15 December 2026"],
+  ];
+  table.querySelectorAll = () => particulars.map(([name,value]) => {
+    const row = element("TR");
+    row.children = [element("TH", [text(name)]), element("TD", [text(value)])];
+    row.parentElement = {tagName:"TBODY"};
+    return row;
+  });
   f.source.children.splice(5,0,table);
   await buildSeparationLetterPdf(f.source,"Pension letter",f);
-  assert.match(f.drawn.map(i=>i.value).join("\n"),/Retirement Savings Account PIN — PEN000000001/);
-  assert.ok(f.drawnImages.some(args=>args[0]===f.signature));
+  const drawn = f.drawn.map(i => i.value).join("\n");
+  for (const [name,value] of particulars) assert.ok(drawn.includes(name + " — " + value), name);
+  assert.ok(f.drawnImages.some(args => args[0] === f.signature));
+});
+
+test("pension registration paper isolates table text from the dark dashboard theme", () => {
+  const component = readFileSync(new URL("../src/components/employees/AdditionalExitLetter.jsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/components/employees/SummaryDismissalLetter.css", import.meta.url), "utf8");
+  assert.ok(component.includes('<table className="pension-registration-details">'));
+  assert.ok(component.includes('<th scope="row">{name}</th><td>{value || "Not recorded"}</td>'));
+  const rule = css.match(/\.summary-dismissal \.summary-dismissal-paper \.pension-registration-details tbody :is\(th, td\)\s*\{([^}]+)\}/)?.[1];
+  assert.ok(rule?.includes("background: #fffdf8 !important;"));
+  assert.ok(rule?.includes("color: #181818 !important;"));
+  assert.ok(rule?.includes("-webkit-text-fill-color: #181818 !important;"));
 });
