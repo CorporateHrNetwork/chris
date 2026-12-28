@@ -5,6 +5,7 @@ const { listSettlementDeductionComponents, resolveSettlementDeductionComponents 
 const { getEosbStatement } = require("./eosbService");
 const { calculateLeaveAllowance, ZERMATT_SLUG, ELIGIBLE_EMPLOYMENT_TYPE } = require("./zermattLeaveAllowanceService");
 const { getActivePolicy } = require("./nigeriaPayrollComplianceService");
+const { isPartTimeExitNoticeExempt } = require("./zermattNotice");
 
 const SYSTEM_VARIABLE_CODES = {
   publicHolidayDays: { code: "ALW-PH", name: "Public Holiday Days", calculationType: "GROSS_DIV_26_X2" },
@@ -93,9 +94,9 @@ function noticeDaysBetween(noticeDate, lastWorkingDay) {
   return Math.max(0, Math.floor((endUtc - startUtc) / UTC_DAY));
 }
 
-function resolveNoticePosition({ noticeDate, lastWorkingDay, noticeStatus, entitledNoticeDays }) {
-  const requiredDays = quantity(entitledNoticeDays, "Entitled Notice Period");
-  const normalizedStatus = String(noticeStatus || "").trim().toUpperCase();
+function resolveNoticePosition({ noticeDate, lastWorkingDay, noticeStatus, entitledNoticeDays, employeeNoticeExempt = false }) {
+  const requiredDays = employeeNoticeExempt ? 0 : quantity(entitledNoticeDays, "Entitled Notice Period");
+  const normalizedStatus = employeeNoticeExempt ? "NOT_REQUIRED" : String(noticeStatus || "").trim().toUpperCase();
   const daysGiven = noticeDaysBetween(noticeDate, lastWorkingDay);
   const waived = ["WAIVED", "NOT_REQUIRED"].includes(normalizedStatus);
   const deficiencyDays = waived ? 0 : Math.max(0, round4(requiredDays - daysGiven));
@@ -104,7 +105,7 @@ function resolveNoticePosition({ noticeDate, lastWorkingDay, noticeStatus, entit
     entitledNoticeDays: requiredDays,
     noticeDaysGiven: daysGiven,
     noticeDeficiencyDays: deficiencyDays,
-    noticeExcessDays: Math.max(0, round4(daysGiven - requiredDays)),
+    noticeExcessDays: employeeNoticeExempt ? 0 : Math.max(0, round4(daysGiven - requiredDays)),
     noticeStatus: normalizedStatus || null,
     noticeDate: dateText(noticeDate),
     lastWorkingDay: dateText(lastWorkingDay),
@@ -288,6 +289,7 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
     client.organization.findUnique({ where: { id: organizationId }, select: { slug: true } }),
   ]);
 
+  const employeeNoticeExempt = organization?.slug === ZERMATT_SLUG && isPartTimeExitNoticeExempt(exit.employee.employmentType, exit.exitType);
   const [payrollLine, variableInputs] = await Promise.all([
     scheduledPayrollLine(client, organizationId, exit.employeeId, lastWorkingDay, organization?.slug === ZERMATT_SLUG),
     exitPeriodVariableInputs(client, organizationId, exit.employeeId, period?.id),
@@ -432,8 +434,11 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
       responsibleParty: exit.organization?.slug === ZERMATT_SLUG && exit.exitType === "TERMINATION" ? "COMPANY" : "EMPLOYEE",
       noticeDate: dateText(exit.noticeDate),
       lastWorkingDay: dateText(exit.lastWorkingDay),
-      noticeStatus: exit.noticeStatus || null,
-      entitledNoticeDays: exit.entitledNoticeDays ?? null,
+      noticeStatus: employeeNoticeExempt ? "NOT_REQUIRED" : exit.noticeStatus || null,
+      entitledNoticeDays: employeeNoticeExempt ? 0 : exit.entitledNoticeDays ?? null,
+      employeeNoticeExempt,
+      recordedEntitledNoticeDays: exit.entitledNoticeDays ?? null,
+      recordedNoticeStatus: exit.noticeStatus || null,
     },
   };
 }
@@ -480,6 +485,7 @@ function calculateAccount(system, input, unusedAnnualLeaveDays = 0, componentDed
     noticeDate: system.notice?.noticeDate,
     lastWorkingDay: system.notice?.lastWorkingDay,
     noticeStatus: system.notice?.noticeStatus,
+    employeeNoticeExempt: system.notice?.employeeNoticeExempt === true,
     entitledNoticeDays:
       system.notice?.entitledNoticeDays != null
         ? system.notice.entitledNoticeDays
@@ -487,7 +493,7 @@ function calculateAccount(system, input, unusedAnnualLeaveDays = 0, componentDed
   });
 
   const companyNotice = system.notice?.responsibleParty === "COMPANY";
-  const noticePayDays = companyNotice ? noticePosition.noticeDeficiencyDays : quantity(input.noticePayDays, "In Lieu of Notice Pay days");
+  const noticePayDays = system.notice?.employeeNoticeExempt ? 0 : companyNotice ? noticePosition.noticeDeficiencyDays : quantity(input.noticePayDays, "In Lieu of Notice Pay days");
   const credits = {
     gratuityEosb: money(system.credits.gratuityEosb.amount),
     annualLeaveAllowance: money(system.credits.annualLeaveAllowance.amount),
@@ -607,7 +613,7 @@ function buildCalculationNote(preview) {
   push(
     "In Lieu of Notice Deduction",
     preview.debits.noticeDeduction,
-    `Gross ÷ 26 × ${preview.hrInputs.noticeDeficiencyDays} deficient notice day(s); entitled ${preview.hrInputs.entitledNoticeDays} day(s), notice given ${preview.hrInputs.noticeDaysGiven} day(s)`
+    preview.hrInputs.employeeNoticeExempt ? "Part-time employment — employee notice not required" : `Gross ÷ 26 × ${preview.hrInputs.noticeDeficiencyDays} deficient notice day(s); entitled ${preview.hrInputs.entitledNoticeDays} day(s), notice given ${preview.hrInputs.noticeDaysGiven} day(s)`
   );
   push(
     "Unreturned Uniform",
@@ -691,7 +697,7 @@ async function getSettlementPreview({
       exitType: exit.exitType,
       reason: exit.reason,
       noticeDate: dateText(exit.noticeDate),
-      noticeStatus: exit.noticeStatus,
+      noticeStatus: system.notice.noticeStatus,
       lastWorkingDay: dateText(exit.lastWorkingDay),
       status: exit.status,
       financialStatus: exit.financialStatus,
@@ -706,6 +712,7 @@ async function getSettlementPreview({
       bonusGift: money(input.bonusGift),
       noticePayDays: account.noticePayDays,
       noticeResponsibleParty: system.notice.responsibleParty,
+      employeeNoticeExempt: system.notice.employeeNoticeExempt,
       previousSalaryShortPaid: money(input.previousSalaryShortPaid),
       entitledNoticeDays: account.noticePosition.entitledNoticeDays,
       noticeDaysGiven: account.noticePosition.noticeDaysGiven,
@@ -878,7 +885,7 @@ async function calculateSettlement({
           excessDays: preview.hrInputs.noticeExcessDays,
           deductionWaived: preview.hrInputs.noticeDeductionWaived,
           dailyRate: preview.salary.dayRate,
-          formula: "Gross ÷ 26 × system-calculated deficient notice days",
+          formula: preview.hrInputs.employeeNoticeExempt ? "Part-time employment — employee notice not required" : "Gross ÷ 26 × system-calculated deficient notice days",
           entryMode: "HR_ENTITLEMENT_SYSTEM_CALCULATION",
         },
         unreturnedUniform: {
@@ -935,10 +942,13 @@ async function calculateSettlement({
       },
     });
 
+    const notice = preview.systemItems.notice;
+    const correctPartTimeNotice = notice.employeeNoticeExempt && (notice.recordedEntitledNoticeDays !== 0 || notice.recordedNoticeStatus !== "NOT_REQUIRED");
     await tx.employeeExitProcess.update({
       where: { id: exitProcessId },
-      data: { financialStatus: "PENDING", finalClosureAt: null },
+      data: { financialStatus: "PENDING", finalClosureAt: null, ...(correctPartTimeNotice ? { entitledNoticeDays: 0, noticeStatus: "NOT_REQUIRED" } : {}) },
     });
+    if (correctPartTimeNotice) await tx.organizationAudit.create({ data: { organizationId, actorUserId, entityType: "EmployeeExitProcess", entityId: exitProcessId, action: "EXIT_NOTICE_PERIOD_CORRECTED", reason: "Zermatt part-time employee notice exemption", previousValue: { entitledNoticeDays: notice.recordedEntitledNoticeDays, noticeStatus: notice.recordedNoticeStatus }, newValue: { entitledNoticeDays: 0, noticeStatus: "NOT_REQUIRED" } } });
 
     await tx.organizationAudit.create({
       data: {
@@ -1005,8 +1015,10 @@ async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, 
   }
   return prismaClient.$transaction(async (tx) => {
     await assertActor(tx, organizationId, actorUserId);
-    const exit = await tx.employeeExitProcess.findFirst({ where: { id: exitProcessId, organizationId } });
+    const exit = await tx.employeeExitProcess.findFirst({ where: { id: exitProcessId, organizationId }, include: { employee: { select: { employmentType: true } }, organization: { select: { slug: true } } } });
     if (!exit) throw settlementError("EXIT_PROCESS_NOT_FOUND", "Exit process not found.", 404);
+    const employeeNoticeExempt = exit.organization?.slug === ZERMATT_SLUG && isPartTimeExitNoticeExempt(exit.employee?.employmentType, exit.exitType);
+    if (employeeNoticeExempt && days !== 0) throw settlementError("PART_TIME_NOTICE_NOT_REQUIRED", "Part-time employees do not owe exit notice. Set the entitled period to zero.", 400);
     if (exit.status === "CANCELLED") throw settlementError("EXIT_CANCELLED", "Cancelled exit records cannot be changed.");
     const existing = await tx.exitSettlement.findFirst({ where: { exitProcessId, organizationId } });
     if (existing && (!["DRAFT", "CALCULATED", "DISPUTED", "PENDING_APPROVAL"].includes(existing.status) ||
@@ -1018,8 +1030,8 @@ async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, 
     });
     if (proof) throw settlementError("SETTLEMENT_PAYMENT_PROOF_EXISTS", "Payment proof is attached. Reconcile the payout with Accounts before changing the notice period.");
     const correction = {};
-    if (noticeDate !== undefined || noticeStatus !== undefined) {
-      const status = noticeStatus ?? exit.noticeStatus;
+    if (employeeNoticeExempt || noticeDate !== undefined || noticeStatus !== undefined) {
+      const status = employeeNoticeExempt ? "NOT_REQUIRED" : noticeStatus ?? exit.noticeStatus;
       const date = noticeDate === undefined ? dateText(exit.noticeDate) : noticeDate;
       if (!["IN_PROGRESS","SERVED","WAIVED","NOT_REQUIRED"].includes(status)) {
         throw settlementError("INVALID_NOTICE_STATUS", "Select a valid notice status.", 400);
@@ -1160,6 +1172,11 @@ async function recordSettlementPayment({ organizationId, actorUserId, exitProces
     const settlement = await tx.exitSettlement.findFirst({ where: { exitProcessId, organizationId } });
     if (!settlement || !["PAYMENT_PENDING", "PARTIALLY_PAID"].includes(settlement.status)) {
       throw settlementError("SETTLEMENT_NOT_PAYABLE", "Settlement is not awaiting payment.");
+    }
+    const saved = settlement.calculationSnapshot || {};
+    if (isPartTimeExitNoticeExempt(saved.employee?.employmentType, saved.exit?.exitType) && money(saved.debitItems?.noticeDeduction?.amount) > 0) {
+      const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { slug: true } });
+      if (org?.slug === ZERMATT_SLUG) throw settlementError("SETTLEMENT_NOTICE_RECALCULATION_REQUIRED", "This settlement contains a part-time employee notice deduction. Reopen an unpaid settlement or reconcile any recorded recovery with Accounts before proceeding.");
     }
     const paid = money(amount);
     const amountPaid = money(Number(settlement.amountPaid) + paid);
