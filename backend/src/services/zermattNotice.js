@@ -23,17 +23,25 @@ function noticeTerms(start, noticeDate, lastWorkingDay) {
     : [(addMonths(at, 1) - at) / 86400000, "5 years or more · 1 calendar month"];
   return { days, band, start: from.toISOString().slice(0, 10), asOf: at.toISOString().slice(0, 10) };
 }
+// Employee-side notice only; company-initiated termination notice remains a separate obligation.
+function isPartTimeExitNoticeExempt(employmentType, exitType) {
+  return String(employmentType || "").toLowerCase().replace(/[^a-z]/g, "") === "parttime" &&
+    String(exitType || "RESIGNATION").trim().toUpperCase() !== "TERMINATION";
+}
 async function employeeNotice(db, auth, employeeId, dates) {
   const { organizationId, activeLocationId, locationScope, availableLocations = [] } = auth;
   const scope = activeLocationId ? { locationId: activeLocationId }
     : locationScope === "ALL_LOCATIONS" ? {} : { locationId: { in: availableLocations.map(l => l.id) } };
   const employee = await db.employee.findFirst({
-    where: { organizationId, id: employeeId, ...scope }, select: { hireDate: true },
+    where: { organizationId, id: employeeId, ...scope }, select: { hireDate: true, employmentType: true },
   });
   if (!employee) return { error: "Employee unavailable in this location." };
+  if (isPartTimeExitNoticeExempt(employee.employmentType, dates.exitType)) {
+    return { days: 0, band: "Part-time employees — notice not required", exempt: true, noticeStatus: "NOT_REQUIRED" };
+  }
   const episode = await db.employeeEmploymentEpisode.findFirst({
     where: { organizationId, employeeId, endDate: null }, orderBy: { sequenceNumber: "desc" }, select: { startDate: true },
   });
   return noticeTerms(episode?.startDate || employee.hireDate, dates.noticeDate, dates.lastWorkingDay);
 }
-module.exports = { employeeNotice, noticeTerms };
+module.exports = { employeeNotice, noticeTerms, isPartTimeExitNoticeExempt };
