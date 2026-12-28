@@ -224,6 +224,7 @@ export default function EmployeeExits() {
   const [expandedExitAction, setExpandedExitAction] = useState(null);
   const [dismissalLetterExitId, setDismissalLetterExitId] = useState(searchParams.get("letter"));
   const [additionalExitLetter, setAdditionalExitLetter] = useState(null);
+  const [additionalPending, setAdditionalPending] = useState({visible:false,rows:[]});
   const [departments, setDepartments] = useState([]);
   const [designations, setDesignations] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -278,6 +279,14 @@ export default function EmployeeExits() {
   const [noticePeriodDays, setNoticePeriodDays] = useState("");
   const [noticePeriodReason, setNoticePeriodReason] = useState("");
   const [noticeSaveMessage, setNoticeSaveMessage] = useState(null);
+
+  const loadPendingAdditionalLetters = useCallback(async () => {
+    try { const result = await apiRequest("/api/exits/additional-letters/pending"); setAdditionalPending(result.data || {visible:false,rows:[]}); }
+    catch (error) { setAdditionalPending({visible:false,rows:[],error:error?.message || "Unable to load pending exit letters."}); }
+  }, []);
+  useEffect(() => {
+    if (exitSection === "letters" && profile?.organization?.slug === "zermatt-liquor-limited") loadPendingAdditionalLetters();
+  }, [exitSection, profile?.organization?.slug, loadPendingAdditionalLetters]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -2102,11 +2111,13 @@ export default function EmployeeExits() {
       {feedback ? <div style={feedbackStyle}>{feedback}</div> : null}
 
       {renderSeparationLetter(registerLetterEmployee, registerLetterEmployee?.exitProcess)}
-      {additionalExitLetter && canUpdate && <section style={panel}><AdditionalExitLetter key={`${additionalExitLetter.exitId}:${additionalExitLetter.kind}`} {...additionalExitLetter} onClose={() => setAdditionalExitLetter(null)} /></section>}
+      {additionalExitLetter && canUpdate && <section style={panel}><AdditionalExitLetter key={`${additionalExitLetter.exitId}:${additionalExitLetter.kind}`} {...additionalExitLetter} onClose={() => { setAdditionalExitLetter(null); if (exitSection === "letters") loadPendingAdditionalLetters(); }} /></section>}
 
       {exitSection === "letters" ? (
         <section style={panel}>
           <h2 style={sectionTitle}>Separation Letters</h2>
+          {additionalPending.error && <p role="alert" style={muted}>{additionalPending.error}</p>}
+          {additionalPending.visible && <section style={{...panel,marginTop:14,marginBottom:14}}><h3 style={sectionTitle}>Pending Head HR approval · {additionalPending.rows.length}</h3>{additionalPending.rows.length ? <ul>{additionalPending.rows.map(row => <li key={`${row.exitId}-${row.kind}`} style={{marginBottom:10}}><strong>{row.employeeName}</strong> · {row.employeeNumber} · {row.kind === "resignation-acceptance" ? "Resignation Acceptance" : "Pension Non-Indebtedness"}{" "}<button type="button" style={rehireButton} disabled={!canUpdate} onClick={() => {setDismissalLetterExitId(null);setAdditionalExitLetter({exitId:row.exitId,kind:row.kind});}}>Review letter</button></li>)}</ul> : <p style={muted}>No additional letters awaiting approval.</p>}</section>}
           {!canUpdate && <p style={muted}>Employee update permission is required to open letters.</p>}
           {loading ? <p>Loading eligible exits…</p> : letterEmployees.length ? (
             <ul>
