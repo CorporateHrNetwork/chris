@@ -58,6 +58,7 @@ function harness(status='DRAFT'){
   if(id==='../middleware/authMiddleware')return authSandbox.module.exports;
   if(id==='../services/branchAccountantPayrollAccessService')return access;
   if(id==='../services/payrollOperationsService')return {listRuns:async({organizationId})=>organizationId==='tenant'?[run]:[],listRunLines:async()=>lines,operationalError:(code,message,statusCode)=>Object.assign(new Error(message),{code,statusCode})};
+  if(id==='../services/payrollMonthlyHrReports')return require('../src/services/payrollMonthlyHrReports');
   if(id==='../services/payrollReportIncidentService')return require('../src/services/payrollReportIncidentService');
   if(id==='../services/payrollSupplementaryReportService')return require('../src/services/payrollSupplementaryReportService');
   if(id==='../services/excelNativeChartService')return {...require('../src/services/excelNativeChartService'),addNativeExcelCharts:b=>b};

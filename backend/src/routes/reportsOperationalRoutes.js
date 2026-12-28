@@ -564,10 +564,19 @@ router.get(
       appendSheet(workbook, (data.allocation?.details || []).map(row => {
         const line = lineMap.get(row.employeeNumber) || {};
         const attendance = line.details?.attendance || {};
-        return { ...row, expectedDays: attendance.standardDays ?? "", workedDays: attendance.payableDays ?? "", daysDifference: attendance.standardDays != null && attendance.payableDays != null ? Number(attendance.payableDays) - Number(attendance.standardDays) : "", payrollNotes: payrollIncidents.summaryFor(incidents, line.employeeId) };
+        const { costCentreCode, costCentre, email, bank, bankName, accountName, ...registerRow } = row;
+        return { ...registerRow, branch: require("../services/payrollMonthlyHrReports").branchName(row.branch, row.branchCode), expectedDays: attendance.standardDays ?? "", workedDays: attendance.payableDays ?? "", daysDifference: attendance.standardDays != null && attendance.payableDays != null ? Number(attendance.payableDays) - Number(attendance.standardDays) : "", payrollNotes: payrollIncidents.summaryFor(incidents, line.employeeId) };
       }), "Payroll Detail");
       payrollIncidents.appendIncidentSheets(workbook, incidents);
       if (data.latest) await supplementaryReports.appendForLines(prisma, req.auth.organizationId, workbook, data.latest, incidentLines, req.auth.activeLocationId || null);
+      if (data.latest) {
+        const org = await prisma.organization.findUnique({where:{id:req.auth.organizationId},select:{slug:true}});
+        if(org?.slug==="zermatt-liquor-limited") {
+          const monthly=require("../services/payrollMonthlyHrReports");
+          const monthlyData=await monthly.loadMonthly(prisma,req.auth.organizationId,data.latest,req.auth.activeLocationId?[req.auth.activeLocationId]:null);
+          monthly.appendMonthly(workbook,monthlyData,incidentLines,incidentMeta);
+        }
+      }
       await auditExport(
         req,
         "payroll",
