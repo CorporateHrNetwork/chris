@@ -1,3 +1,4 @@
+const { reportSheetCatalog, selectReportSheets } = require("../services/payrollReportSheetSelection");
 const accountantAccess = require('../services/branchAccountantPayrollAccessService');
 const supplementaryReports = require("../services/payrollSupplementaryReportService");
 const payrollIncidents = require("../services/payrollReportIncidentService");
@@ -2182,24 +2183,29 @@ function appendWorkforceSheets(workbook, workforceComparison, workforceScopeRest
   }
 }
 
-function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage, incidentSources = {}, workforceComparison, workforceScopeRestricted = false, monthlyHr, previousPayroll }) {
+function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage, incidentSources = {}, workforceComparison, workforceScopeRestricted = false, monthlyHr, previousPayroll, listSheets = false, sheetSelection = null }) {
   const workbook = XLSX.utils.book_new();
   workbook.Workbook = workbook.Workbook || {};
   workbook.Workbook.CalcPr = { calcMode: "auto", fullCalcOnLoad: true, forceFullCalc: true };
   const isApproved = stage === "APPROVED_PAYOUT";
   const isGMReview = stage === "GM_REVIEW";
-  const isAccountantReview = stage === "ACCOUNTANT_REVIEW";
+  const isCustomReport = stage === "CUSTOM_REPORT";
+  const isAccountantReview = stage === "ACCOUNTANT_REVIEW" || isCustomReport;
   const organizationName = String(
     organization.legalName || organization.name || "Organisation"
   ).replace(/\s*[—-]\s*SYNTHETIC STAGING ACCEPTANCE\s*$/i, "").trim();
-  const title = isAccountantReview
+  const title = isCustomReport
+    ? `${organizationName} Payroll — Selected Report Copy`
+    : isAccountantReview
     ? `${organizationName} Payroll — Accountant Review Copy`
     : isApproved
     ? `${organizationName} Approved Payroll — External Approval & Payout Pack`
     : isGMReview
       ? `${organizationName} Auditor-Approved Payroll — GM Private External Review Pack`
       : `${organizationName} Draft Payroll — External HR Review Pack`;
-  const controlLabel = isAccountantReview
+  const controlLabel = isCustomReport
+    ? `${run.status} — REPORT COPY — NOT A PAYOUT INSTRUCTION`
+    : isAccountantReview
     ? `${run.status} — ACCOUNTANT REVIEW COPY — NOT A PAYOUT INSTRUCTION`
     : isApproved
     ? "APPROVED IN CHRiS — EXTERNAL APPROVAL / PAYOUT HANDOFF"
@@ -2659,7 +2665,7 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
     [],
     ["Purpose"],
     [isAccountantReview
-      ? `Read-only accountant payroll report for ${run.reportScope || "the authorized payroll scope"}. This export does not approve, pay or lock payroll.`
+      ? `Read-only payroll report for ${run.reportScope || "the authorized payroll scope"}. This export does not approve, pay or lock payroll.`
       : isApproved
       ? "Final CHRiS-approved payroll export for external auditor/management approval evidence and Accounts & Finance payout processing outside CHRiS."
       : "Pre-approval payroll export for external HR Head investigation, verification, exception review and correction feedback before CHRiS approval, including employee bank/account and statutory details for verification."],
@@ -2803,6 +2809,14 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
     Name:x.name,Ref:"'Dashboard Lists'!$"+XLSX.utils.encode_col(i)+"$1:$"+XLSX.utils.encode_col(i)+"$"+selectorValues[i].length
   }))];
   workbook.Workbook.Sheets = workbook.SheetNames.map((name,i)=>({...workbook.Workbook.Sheets?.[i],name,Hidden:name===selectorSheet?1:(workbook.Workbook.Sheets?.[i]?.Hidden || 0)}));
+  if (listSheets) return reportSheetCatalog(workbook);
+  if (sheetSelection) {
+    const selection = selectReportSheets(workbook, sheetSelection.sheets, sheetSelection.schema);
+    sheetSelection.included = selection.included;
+    if (!workbook.SheetNames.includes("Payroll Dashboard")) {
+      return XLSX.write(workbook, { type: "buffer", bookType: "xlsx", cellFormula: true });
+    }
+  }
   const workbookBuffer = addDashboardListValidation(XLSX.write(workbook, {
     type: "buffer",
     bookType: "xlsx",
@@ -2964,20 +2978,30 @@ router.get('/accountant/runs/:id', requirePermission('payroll.view'), async (req
     return res.json({status:'success',data:{run:context.run,lines:context.lines,scope:{id:scope.id,name:scope.name}}});
   } catch(error) { return sendError(res,error,'Unable to view accountant payroll.'); }
 });
+router.get('/accountant/runs/:id/export-sheets', requirePermission('payroll.view','reports.export'), async (req,res) => {
+  try {
+    const scope=accountantAccess.resolve(req);
+    const context=await payrollExportContext(req.auth.organizationId,req.params.id,{includePaymentDetails:true,locationIds:scope.locationIds});
+    context.run={...context.run,reportScope:scope.name};
+    return res.json({status:'success',data:payrollExternalWorkbook({...context,stage:'ACCOUNTANT_REVIEW',listSheets:true})});
+  } catch(error) { return sendError(res,error,'Unable to load available accountant report sheets.'); }
+});
 router.get('/accountant/runs/:id/export.xlsx', requirePermission('payroll.view','reports.export'), async (req,res) => {
   try {
     const scope=accountantAccess.resolve(req);
     const context=await payrollExportContext(req.auth.organizationId,req.params.id,{includePaymentDetails:true,locationIds:scope.locationIds});
     context.run={...context.run,reportScope:scope.name};
-    const buffer=payrollExternalWorkbook({...context,stage:'ACCOUNTANT_REVIEW'});
+    const sheetSelection = req.query.sheets !== undefined || req.query.schema !== undefined
+      ? { sheets: req.query.sheets, schema: req.query.schema } : null;
+    const buffer=payrollExternalWorkbook({...context,stage:'ACCOUNTANT_REVIEW',sheetSelection});
     await prisma.organizationAudit.create({data:{organizationId:req.auth.organizationId,actorUserId:req.auth.userId,
       entityType:'PayrollRun',entityId:context.run.id,action:'ACCOUNTANT_PAYROLL_EXPORTED',
-      newValue:{exportStage:'ACCOUNTANT_REVIEW',scope:scope.id,scopeName:scope.name,employeeCount:context.lines.length,status:context.run.status},
+      newValue:{exportStage:'ACCOUNTANT_REVIEW',scope:scope.id,scopeName:scope.name,employeeCount:context.lines.length,status:context.run.status,...(sheetSelection ? {selectedSheets:sheetSelection.included} : {})},
       reason:'Read-only accountant payroll copy exported within authorized payroll scope; no approval, recovery or payout transition.'}});
     res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     const period=String(context.run.periodCode || 'Payroll').replace(/[^A-Za-z0-9_-]/g,'_');
     const label=scope.name.replace(/[^A-Za-z0-9_-]/g,'_');
-    res.setHeader('Content-Disposition',`attachment; filename="CHRiS_${period}_${label}_Accountant_Review.xlsx"`);
+    res.setHeader('Content-Disposition',`attachment; filename="CHRiS_${period}_${label}_${sheetSelection ? "Selected_Reports" : "Accountant_Review"}.xlsx"`);
     return res.send(buffer);
   } catch(error) { return sendError(res,error,'Unable to export accountant payroll.'); }
 });
@@ -3006,6 +3030,26 @@ const registerExportPermission = [requirePermission("payroll.view", "reports.exp
   if(!isZermatt(req)||isHeadHr(req)||isPayrollAuditor(req)||isGeneralManager(req)||isChiefAccountant(req))return next();
   return res.status(403).json({status:'error',message:'An assigned payroll workflow role is required to export this register.'});
 }];
+router.get('/runs/:id/report-sheets', ...registerExportPermission, async(req,res)=>{
+  try {
+    const context=await payrollExportContext(req.auth.organizationId,req.params.id,{includePaymentDetails:true});
+    return res.json({status:'success',data:payrollExternalWorkbook({...context,stage:'CUSTOM_REPORT',listSheets:true})});
+  } catch(error) { return sendError(res,error,'Unable to load available payroll report sheets.'); }
+});
+router.get('/runs/:id/report-export.xlsx', ...registerExportPermission, async(req,res)=>{
+  try {
+    const context=await payrollExportContext(req.auth.organizationId,req.params.id,{includePaymentDetails:true});
+    const sheetSelection={sheets:req.query.sheets,schema:req.query.schema};
+    const buffer=payrollExternalWorkbook({...context,stage:'CUSTOM_REPORT',sheetSelection});
+    await prisma.organizationAudit.create({data:{organizationId:req.auth.organizationId,actorUserId:req.auth.userId,
+      entityType:'PayrollRun',entityId:context.run.id,action:'PAYROLL_SELECTED_SHEETS_EXPORTED',
+      newValue:{selectedSheets:sheetSelection.included,status:context.run.status},
+      reason:'Read-only selected report worksheets; approval and payout state unchanged.'}});
+    const period=String(context.run.periodCode || 'Payroll').replace(/[^A-Za-z0-9_-]/g,'_');
+    res.setHeader('Content-Disposition',`attachment; filename="CHRiS_${period}_Selected_Reports.xlsx"`);
+    return res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buffer);
+  } catch(error) { return sendError(res,error,'Unable to export selected payroll report sheets.'); }
+});
 router.get('/runs/:id/export-columns', ...registerExportPermission, async(req,res)=>{
  try {
   const context=await payrollExportContext(req.auth.organizationId,req.params.id,{includePaymentDetails:true});
