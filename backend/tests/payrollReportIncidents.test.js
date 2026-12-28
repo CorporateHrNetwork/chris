@@ -3,7 +3,7 @@ const I=require('../src/services/payrollReportIncidentService');
 const run={id:'run',periodId:'period',periodCode:'2026-10',status:'DRAFT'};
 function line(id,days=24){return {employeeId:id,employeeNumber:'ZLL'+id,employeeName:'Synthetic '+id,baseSalary:57000,allowances:43000,deductions:3000,advanceRecovery:2000,loanRecovery:1000,grossPay:100000,netPreview:94000,details:{attendance:{standardDays:26,payableDays:days,notes:'Verified absence',source:'ATTENDANCE_PAYROLL_INPUT'},organizationSnapshot:{locationName:id==='1'?'Abuja':'Lagos'},structuredGross:days/26*100000,scheduledMonthlyGross:100000,salaryStructure:{basic:57000},customAllowances:[{code:'OT',name:'Overtime',value:5000,quantity:2,remarks:'Approved extra shift',reference:'HR-01'}],customDeductions:[{code:'DED',name:'Deduction',value:3000,remarks:'Approved incident deduction'}],leaveAllowance:{amount:4000},payrollNoteSalaryOverride:{noteId:'override',monthlyGross:100000}}};}
 function workbookHarness(){const router={use(){},get(){},post(){},put(){},patch(){},delete(){}};const multer=()=>({single:()=>()=>{}});multer.memoryStorage=()=>({});const sandbox={module:{exports:{}},Buffer,process,console,require:id=>{
- if(id==='express')return {Router:()=>router};if(id==='multer')return multer;if(id==='xlsx')return XLSX;if(id==='../services/payrollReportIncidentService')return I;if(id==='../services/payrollSupplementaryReportService')return require('../src/services/payrollSupplementaryReportService');if(id==='../services/excelNativeChartService')return {...require('../src/services/excelNativeChartService'),addNativeExcelCharts:b=>b};if(id==='../middleware/authMiddleware')return {requireAuth:()=>{},requirePermission:()=>()=>{}};return {};
+ if(id==='express')return {Router:()=>router};if(id==='multer')return multer;if(id==='xlsx')return XLSX;if(id==='../services/payrollReportIncidentService')return I;if(id==='../services/payrollMonthlyHrReports')return require('../src/services/payrollMonthlyHrReports');if(id==='../services/payrollSupplementaryReportService')return require('../src/services/payrollSupplementaryReportService');if(id==='../services/excelNativeChartService')return {...require('../src/services/excelNativeChartService'),addNativeExcelCharts:b=>b};if(id==='../middleware/authMiddleware')return {requireAuth:()=>{},requirePermission:()=>()=>{}};return {};
  }};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/routes/payrollRoutes.js'),'utf8')+'\nmodule.exports.testWorkbook=payrollExternalWorkbook;',sandbox);return sandbox.module.exports.testWorkbook;}
 test('fewer and more worked days include expected, actual, difference, recorded reason and gross effect',()=>{
  const rows=I.buildIncidents({run,lines:[line('1',24),line('2',28)]});const fewer=rows.find(i=>i.category==='FEWER WORKED DAYS'),more=rows.find(i=>i.category==='MORE WORKED DAYS');assert.equal(fewer.difference,-2);assert.equal(more.difference,2);assert.equal(fewer.reason,'Verified absence');assert.equal(fewer.expectedDays,26);assert.equal(more.workedDays,28);assert.ok(fewer.amount<0);assert.ok(more.amount>0);
@@ -37,4 +37,27 @@ test('missing legacy attendance stays unknown; formula-like notes are text, and 
 test('operational and payroll-notes dashboard exports share the incident append path; bulk audit uses actual Prisma field',()=>{
  for(const filename of ['reportsOperationalRoutes.js','chrisAutomationRoutes.js']){const s=fs.readFileSync(path.join(__dirname,'../src/routes/',filename),'utf8');assert.match(s,/payrollIncidents\.loadSources/);assert.match(s,/payrollIncidents\.appendIncidentSheets/);}
  const schema=fs.readFileSync(path.join(__dirname,'../prisma/schema.prisma'),'utf8');const audit=schema.match(/model OrganizationAudit \{([\s\S]*?)\n\}/)[1];const code=fs.readFileSync(path.join(__dirname,'../src/services/workedDaysBulkService.js'),'utf8');assert.match(audit,/previousValue\s+Json/);assert.match(code,/previousValue:before/);assert.ok(!code.includes('oldValue:before'));
+});
+
+test('standard payroll register retains branch and account next to net pay, without redundant identity columns',()=>{
+ const build=workbookHarness(),meta=new Map([['1',{branch:'PHC BRANCH',branchCode:'PHC',accountNumber:'0123456789',bankName:'Zenith Bank',accountName:''}]]);
+ const item=line('1');item.details.organizationSnapshot.locationName='PHC BRANCH';item.details.organizationSnapshot.locationCode='PHC';
+ const wb=XLSX.read(build({organization:{name:'Synthetic Organization'},run,lines:[item],employeeMeta:meta,stage:'DRAFT_REVIEW'}),{type:'buffer'});
+ const sheet=wb.Sheets['Payroll Register'],[headers,values]=XLSX.utils.sheet_to_json(sheet,{header:1});
+ for(const h of ['Cost Centre Code','Cost Centre / Operating Unit','Email','Bank','Account Name'])assert.ok(!headers.includes(h),h);
+ assert.ok(headers.includes('Branch'));assert.equal(headers.indexOf('Account Number'),headers.indexOf('Net Pay')+1);
+ assert.equal(values[headers.indexOf('Account Number')],'0123456789');
+ assert.equal(values[headers.indexOf('Branch')],'Port Harcourt');
+ assert.equal(XLSX.utils.sheet_to_json(wb.Sheets['Account Exceptions']).length,0);
+});
+test('monthly reports identify actual employment events and exclude approved leave and foreign branches',()=>{
+ const M=require('../src/services/payrollMonthlyHrReports'),wb=XLSX.utils.book_new();
+ assert.equal(M.bankName('Zenith bank PLC'),'Zenith Bank');assert.equal(M.branchName('PHC BRANCH','PHC'),'Port Harcourt');
+ const p={from:'2026-12-01',to:'2026-12-31',asOf:'2026-12-28'};
+ const e=(id,start,end,loc)=>({employeeId:id,employeeNumber:id,employeeName:id,sequenceNumber:1,startDate:start,endDate:end,startLocationId:loc,endLocationId:loc,locationId:loc});
+ const a=(id,status,approvedLeave,loc)=>({employeeId:id,employeeNumber:id,employeeName:id,attendanceDate:'2026-12-06',status,approvedLeave,locationId:loc});
+ M.appendMonthly(wb,{period:p,scope:['lag'],locations:[{id:'lag',name:'LAGOS',code:'LAG'}],episodes:[e('hire','2026-12-02',null,'lag'),e('exit','2026-01-01','2026-12-08','lag'),e('foreign','2026-12-02',null,'abj')],attendance:[a('hire','ABSENT',false,'lag'),a('exit','PRESENT',false,'lag'),a('leave','ABSENT',true,'lag'),a('foreign','ABSENT',false,'abj')]});
+ const rows=name=>XLSX.utils.sheet_to_json(wb.Sheets[name]);
+ assert.equal(rows('New Hires in the Month').length,1);assert.equal(rows('Exits in the Month').length,1);assert.equal(rows('Absence Records').length,1);
+ const k=rows('Monthly Workforce KPIs');assert.equal(k.length,1);assert.equal(k[0].Scope,'Lagos');assert.equal(k[0]['Labour Turnover (%)'],100);assert.equal(k[0]['Recorded Absence Rate (%)'],50);
 });
