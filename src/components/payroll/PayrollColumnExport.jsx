@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import PayrollSheetExport from './PayrollSheetExport';
 import {apiRequest,apiDownload,saveDownloadedBlob} from '../../services/api';
 export default function PayrollColumnExport({runId}) {
  const [expanded,setExpanded]=useState(false);
@@ -12,7 +13,7 @@ export default function PayrollColumnExport({runId}) {
   saveDownloadedBlob(await apiDownload(`/api/payroll/runs/${runId}/register-export.xlsx?${query}`));
  }catch(e){setError(e.message||'Unable to download register.');}finally{setBusy(false);}}
  if(!runId)return null;
- return <details onToggle={e=>setExpanded(e.currentTarget.open)} style={{margin:'14px 0',padding:12,border:'1px solid #806b23',borderRadius:8}}>
+ return <><PayrollSheetExport key={runId} runId={runId}/><details onToggle={e=>setExpanded(e.currentTarget.open)} style={{margin:'14px 0',padding:12,border:'1px solid #806b23',borderRadius:8}}>
   <summary>Choose columns to download · Master roll and branch sheets</summary>
   <p>Abuja, Lagos and Port Harcourt appear in that order, with separate branch sheets. This register copy does not approve or lock payroll. Use the workflow export for the full approval/payout pack.</p>
   {error&&<p role="alert">{error}</p>}
@@ -20,5 +21,5 @@ export default function PayrollColumnExport({runId}) {
   <button type="button" disabled={busy} onClick={()=>setSelected([])}>Clear selection</button>
   <div style={{display:'flex',gap:14,flexWrap:'wrap',margin:'12px 0'}}>{columns.map(({index,label})=><label key={index}><input type="checkbox" disabled={busy} checked={selected.includes(index)} onChange={e=>setSelected(s=>e.target.checked?[...s,index]:s.filter(i=>i!==index))}/>{label}</label>)}</div>
   <button type="button" disabled={busy||!selected.length} onClick={download}>{busy?'Exporting…':'Download Selected Columns'}</button>
- </details>;
+ </details></>;
 }
