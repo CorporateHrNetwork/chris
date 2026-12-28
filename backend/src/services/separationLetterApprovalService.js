@@ -201,8 +201,8 @@ async function getLetterPrefill(db, req, exit) {
 }
 
 // Default signature is private deployment configuration, never a frontend asset.
-async function defaultSeparationSignature(db, req, exit) {
-  if (role(req) !== "HEAD_HR" || !exitTypes.includes(exit.exitType)) return null;
+async function defaultSeparationSignature(db, req, exit, additional = false) {
+  if (role(req) !== "HEAD_HR" || (!additional && !exitTypes.includes(exit.exitType))) return null;
   const encoded = typeof process !== "undefined" ? process.env.CHRIS_ZERMATT_HEAD_HR_SIGNATURE_JPEG : null;
   if (!encoded) return null;
   const user = await db.user.findFirst({
@@ -372,5 +372,5 @@ async function pendingSeparationLetters(db, req) {
   return { visible: true, rows };
 }
 
-module.exports = { getSeparationLetter, getSeparationLetterEvidence, changeSeparationLetter, pendingSeparationLetters };
+module.exports = { getSeparationLetter, getSeparationLetterEvidence, changeSeparationLetter, pendingSeparationLetters, defaultSeparationSignature, recordSignature, readSignature, getLetterPrefill };
 
