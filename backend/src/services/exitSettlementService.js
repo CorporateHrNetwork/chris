@@ -289,7 +289,7 @@ async function deriveSystemItems({ client, organizationId, exit, input }) {
     client.organization.findUnique({ where: { id: organizationId }, select: { slug: true } }),
   ]);
 
-  const employeeNoticeExempt = organization?.slug === ZERMATT_SLUG && isPartTimeExitNoticeExempt(exit.employee.employmentType, exit.exitType);
+  const employeeNoticeExempt = Boolean(organization?.slug) && organization.slug === ZERMATT_SLUG && isPartTimeExitNoticeExempt(exit.employee.employmentType, exit.exitType);
   const [payrollLine, variableInputs] = await Promise.all([
     scheduledPayrollLine(client, organizationId, exit.employeeId, lastWorkingDay, organization?.slug === ZERMATT_SLUG),
     exitPeriodVariableInputs(client, organizationId, exit.employeeId, period?.id),
@@ -1017,7 +1017,7 @@ async function updateNoticePeriod({ organizationId, actorUserId, exitProcessId, 
     await assertActor(tx, organizationId, actorUserId);
     const exit = await tx.employeeExitProcess.findFirst({ where: { id: exitProcessId, organizationId }, include: { employee: { select: { employmentType: true } }, organization: { select: { slug: true } } } });
     if (!exit) throw settlementError("EXIT_PROCESS_NOT_FOUND", "Exit process not found.", 404);
-    const employeeNoticeExempt = exit.organization?.slug === ZERMATT_SLUG && isPartTimeExitNoticeExempt(exit.employee?.employmentType, exit.exitType);
+    const employeeNoticeExempt = Boolean(exit.organization?.slug) && exit.organization.slug === ZERMATT_SLUG && isPartTimeExitNoticeExempt(exit.employee?.employmentType, exit.exitType);
     if (employeeNoticeExempt && days !== 0) throw settlementError("PART_TIME_NOTICE_NOT_REQUIRED", "Part-time employees do not owe exit notice. Set the entitled period to zero.", 400);
     if (exit.status === "CANCELLED") throw settlementError("EXIT_CANCELLED", "Cancelled exit records cannot be changed.");
     const existing = await tx.exitSettlement.findFirst({ where: { exitProcessId, organizationId } });
@@ -1174,7 +1174,7 @@ async function recordSettlementPayment({ organizationId, actorUserId, exitProces
       throw settlementError("SETTLEMENT_NOT_PAYABLE", "Settlement is not awaiting payment.");
     }
     const saved = settlement.calculationSnapshot || {};
-    if (isPartTimeExitNoticeExempt(saved.employee?.employmentType, saved.exit?.exitType) && money(saved.debitItems?.noticeDeduction?.amount) > 0) {
+    if (saved.employee?.employmentType && money(saved.debitItems?.noticeDeduction?.amount) > 0 && isPartTimeExitNoticeExempt(saved.employee.employmentType, saved.exit?.exitType)) {
       const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { slug: true } });
       if (org?.slug === ZERMATT_SLUG) throw settlementError("SETTLEMENT_NOTICE_RECALCULATION_REQUIRED", "This settlement contains a part-time employee notice deduction. Reopen an unpaid settlement or reconcile any recorded recovery with Accounts before proceeding.");
     }
