@@ -49,7 +49,7 @@ export default function AdditionalExitLetter({ exitId, kind, onClose }) {
       const result = await apiRequest(endpoint);
       if (result.data.status !== "APPROVED" || result.data.revision !== workflow.revision || !result.data.signatureImage) throw new Error("The approved letter has changed. Reopen it before printing.");
       const { buildSeparationLetterPdf } = await import("../../utils/separationLetterPdf.js");
-      const blob = await buildSeparationLetterPdf(paper.current, workflow.letter.heading);
+      const blob = await buildSeparationLetterPdf(paper.current, workflow.letter.heading, { layout: pension ? "pension" : "standard" });
       const url = URL.createObjectURL(blob);
       if (popup) popup.location.href = url;
       else {
