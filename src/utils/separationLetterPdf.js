@@ -3,9 +3,6 @@
 // Canvas rendering keeps the browser's font fallback for employee names and other Unicode text.
 const pageWidth = 794;
 const pageHeight = 1123;
-const margin = 76;
-const contentWidth = pageWidth - 2 * margin;
-const bottom = pageHeight - margin - 28;
 const ink = "#181818";
 const green = "#17583b";
 const muted = "#4b5a50";
@@ -45,6 +42,12 @@ export function wrapLetterText(text, measure, width) {
 }
 
 export async function buildSeparationLetterPdf(source, title, dependencies = {}) {
+  const compact = dependencies.layout === "pension";
+  // Pension letters use compact A4 spacing to keep the particulars and authorization together.
+  // Other separation letters retain their existing spacing and safe multipage rendering.
+  const margin = compact ? 52 : 76;
+  const contentWidth = pageWidth - 2 * margin;
+  const bottom = pageHeight - margin - 28;
   const documentRef = dependencies.documentRef || document;
   const createPdf = dependencies.createPdf || (async () => {
     const { jsPDF } = await import("jspdf");
@@ -88,9 +91,9 @@ export async function buildSeparationLetterPdf(source, title, dependencies = {})
     if (page++) pdf.addPage("a4", "portrait");
     pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, 210, 297, undefined, "FAST");
   }
-  function block(value, { size = 16, weight = "normal", color = ink, gap = 12, keepTogether = false } = {}) {
+  function block(value, { size = 16, weight = "normal", color = ink, gap = compact ? 7 : 12, keepTogether = false } = {}) {
     const font = weight + " " + size + "px Arial, sans-serif";
-    const lineHeight = Math.ceil(size * 1.5);
+    const lineHeight = Math.ceil(size * (compact ? 1.25 : 1.5));
     context.font = font;
     const lines = wrapLetterText(value, line => context.measureText(line).width, contentWidth);
     const total = lines.length * lineHeight;
@@ -112,7 +115,7 @@ export async function buildSeparationLetterPdf(source, title, dependencies = {})
   }
 
   beginPage();
-  const fit = Math.min(115 / logo.naturalWidth, 65 / logo.naturalHeight);
+  const fit = Math.min(115 / logo.naturalWidth, (compact ? 55 : 65) / logo.naturalHeight);
   const logoWidth = logo.naturalWidth * fit;
   const logoHeight = logo.naturalHeight * fit;
   context.drawImage(logo, margin, y, logoWidth, logoHeight);
@@ -125,20 +128,20 @@ export async function buildSeparationLetterPdf(source, title, dependencies = {})
   context.moveTo(margin, y);
   context.lineTo(pageWidth - margin, y);
   context.stroke();
-  y += 17;
+  y += compact ? 10 : 17;
 
   for (const element of source.children) {
     if (element.tagName === "HEADER" || element.tagName === "FOOTER") continue;
     const value = articleText(element);
     if (element.tagName === "H2") {
-      block(value, { size: 21, weight: "bold", color: green, keepTogether: true });
+      block(value, { size: compact ? 19 : 21, weight: "bold", color: green, keepTogether: true });
     } else if (element.classList.contains("summary-dismissal-meta")) {
       block(value, { color: muted, keepTogether: true });
     } else if (element.tagName === "TABLE") {
       for (const row of element.querySelectorAll("tr")) {
-        block(Array.from(row.children, cell => articleText(cell)).join(" — "), { size: 15, weight: row.parentElement?.tagName === "THEAD" ? "bold" : "normal", gap: 3, keepTogether: true });
+        block(Array.from(row.children, cell => articleText(cell)).join(" — "), { size: 15, weight: row.parentElement?.tagName === "THEAD" ? "bold" : "normal", gap: compact ? 2 : 3, keepTogether: true });
       }
-      y += 8;
+      y += compact ? 4 : 8;
     } else if (element.classList.contains("summary-dismissal-signature")) {
       const signature = element.querySelector?.("img.separation-signature-image");
       if (signature) {
@@ -151,7 +154,16 @@ export async function buildSeparationLetterPdf(source, title, dependencies = {})
         const lines = value.split("\n");
         const before = lines.slice(0, -2).join("\n");
         const after = [name?.textContent || lines.at(-2), lines.at(-1)].join("\n");
-        if (y + 120 + height > bottom) { finishPage(); beginPage(); }
+        // Measure the actual signature text rather than reserving a fixed 120px.
+        // Keep the closing, image and signatory together without wasting page space.
+        context.font = "normal 16px Arial, sans-serif";
+        const signatureLineHeight = Math.ceil(16 * (compact ? 1.25 : 1.5));
+        const signatureLines = [before, after].reduce((count, text) =>
+          count + wrapLetterText(text, line => context.measureText(line).width, contentWidth).length, 0);
+        const signatureHeight = signatureLines * signatureLineHeight + 4 + height + 6;
+        if (y + (compact ? signatureHeight : Math.max(signatureHeight, 120 + height)) > bottom) {
+          finishPage(); beginPage();
+        }
         block(before, { gap: 4, keepTogether: true });
         context.drawImage(signature, margin, y, width, height);
         y += height + 6;
