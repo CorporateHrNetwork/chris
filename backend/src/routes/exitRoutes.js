@@ -1041,6 +1041,10 @@ router.post("/:id/separation-letter/approve", requirePermission("employees.updat
   catch (error) { return separationLetterError(res, error); }
 });
 
+router.get("/additional-letters/pending", requirePermission("employees.view"), async (req,res) => {
+  try { res.set("Cache-Control", "private, no-store"); return res.json({status:"success",data:await additionalExitLetters.pendingLetters(prisma,req)}); }
+  catch (error) { return separationLetterError(res,error); }
+});
 router.get("/:id/additional-letter/:kind", requirePermission("employees.update"), async (req, res) => {
   try {
     res.set("Cache-Control", "private, no-store");
