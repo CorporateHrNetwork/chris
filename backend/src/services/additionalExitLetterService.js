@@ -175,4 +175,20 @@ async function changeLetter(db, req, id, kind, input, approveExisting, signature
     return view(tx, req, id, kind, data, saved);
   });
 }
-module.exports = { getLetter, changeLetter, letterContent, mergeDraft, pronouns, statusFor, entityId };
+async function pendingLetters(db, req) {
+  if (!hasHeadHrRole(req)) return { visible: false, rows: [] };
+  const rows = await db.$queryRawUnsafe(
+    `SELECT x.id AS "exitId", a."newValue"->>'kind' AS kind, e."employeeNumber",
+      concat_ws(' ', e."firstName", e."middleName", e."lastName") AS "employeeName", a."createdAt" AS "submittedAt"
+      FROM (SELECT DISTINCT ON ("entityId") "entityId", "newValue", action, "createdAt"
+        FROM organization_audits WHERE "organizationId"=$1 AND "entityType"='AdditionalExitLetter'
+        AND action IN ('SUBMITTED_FOR_HEAD_HR','APPROVED_FOR_ISSUANCE') ORDER BY "entityId","createdAt" DESC,id DESC) a
+      JOIN employee_exit_processes x ON x.id=a."newValue"->>'exitProcessId' AND x."organizationId"=$1
+      JOIN employees e ON e.id=x."employeeId" AND e."organizationId"=$1
+      WHERE a.action='SUBMITTED_FOR_HEAD_HR' AND x.status='COMPLETED' AND x."cancelledAt" IS NULL
+      AND a."newValue"->>'kind' IN ('resignation-acceptance','pension-non-indebtedness')
+      AND (a."newValue"#>>'{record,exitDate}')=x."lastWorkingDay"::date::text
+      ORDER BY a."createdAt" DESC`, req.auth.organizationId);
+  return { visible: true, rows };
+}
+module.exports = { getLetter, changeLetter, pendingLetters, letterContent, mergeDraft, pronouns, statusFor, entityId };
