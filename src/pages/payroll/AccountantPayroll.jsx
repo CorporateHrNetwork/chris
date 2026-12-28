@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, Fragment } from 'react';
+import PayrollSheetExport from '../../components/payroll/PayrollSheetExport';
 import { apiRequest, apiDownload, saveDownloadedBlob } from '../../services/api';
 
 const money = value => new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN'}).format(Number(value || 0));
@@ -63,12 +64,12 @@ export default function AccountantPayroll() {
       <h2>{selected?.name || 'Payroll runs'}</h2>
       {loading?<p role="status">Loading payrolls…</p>:!runs.length?<p>No payroll runs are available for this scope.</p>:<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}>
         <thead><tr>{['Period','Status','Employees','Gross Salary','Leave Allowance','Total Net Payable','Reports'].map(h=><th key={h} style={cell}>{h}</th>)}</tr></thead>
-        <tbody>{runs.map(r=><tr key={r.id}>
+        <tbody>{runs.map(r=><Fragment key={r.id}><tr>
           <td style={cell}>{r.periodName || r.periodCode}</td><td style={cell}>{r.status}</td><td style={cell}>{r.employeeCount}</td>
           <td style={cell}>{money(r.grossTotal)}</td><td style={cell}>{money(r.leaveAllowanceTotal)}</td><td style={cell}>{money(r.netPreviewTotal)}</td>
           <td style={cell}><button style={button} disabled={Boolean(busy)} onClick={()=>view(r)}>View</button>{' '}
             {access?.canExport&&<button style={button} disabled={Boolean(busy)} onClick={()=>download(r)}>Export Excel</button>}</td>
-        </tr>)}</tbody>
+        </tr>{access?.canExport&&<tr><td colSpan={7} style={{...cell,whiteSpace:'normal'}}><PayrollSheetExport key={scope+':'+r.id} runId={r.id} accountantScope={scope}/></td></tr>}</Fragment>)}</tbody>
       </table></div>}
     </div>
     {detail&&<div style={panel}>
