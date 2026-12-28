@@ -1,4 +1,4 @@
-const { employeeNotice, isPartTimeExitNoticeExempt } = require("../services/zermattNotice");
+const { employeeNotice } = require("../services/zermattNotice");
 const { separationAuthorities } = require("../services/separationAuthorities");
 const express = require("express");
 const fs = require("fs");
@@ -472,7 +472,8 @@ router.post(
         return res.status(404).json({ status: "error", message: "Employee not found." });
       }
 
-      if (usesSeparateExitWorkflow(req) && (["RESIGNATION", "TERMINATION"].includes(exitType) || isPartTimeExitNoticeExempt(employee.employmentType, exitType))) {
+      // Apply the same service-length entitlement to every supported Zermatt exit type.
+      if (usesSeparateExitWorkflow(req)) {
         const terms = await employeeNotice(prisma, req.auth, employeeId, { ...req.body, exitType });
         if (terms.error) return res.status(400).json({ status: "error", message: terms.error });
         if (terms.exempt) {

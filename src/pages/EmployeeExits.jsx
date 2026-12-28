@@ -236,8 +236,8 @@ export default function EmployeeExits() {
   const [terminationOptions, setTerminationOptions] = useState(null);
   const [terminationOptionsReload, setTerminationOptionsReload] = useState(0);
   const partTimeInitiation = profile?.organization?.slug === "zermatt-liquor-limited" && partTimeEmployeeNoticeExempt(selectedEmployeeRecord?.employmentType, exitForm.exitType);
-  const autoNotice = profile?.organization?.slug === "zermatt-liquor-limited" &&
-    (partTimeInitiation || ["RESIGNATION", "TERMINATION"].includes(exitForm.exitType));
+  // Every Zermatt exit type uses the authoritative service-length calculation.
+  const autoNotice = profile?.organization?.slug === "zermatt-liquor-limited";
   const [noticeResult, setNoticeResult] = useState(null);
   const noticeUrl = autoNotice && canUpdate && selectedEmployeeRecord?.id && (exitForm.noticeDate || exitForm.lastWorkingDay)
     ? "/api/exits/notice-entitlement/" + encodeURIComponent(selectedEmployeeRecord.id) + "?" +
@@ -680,6 +680,7 @@ export default function EmployeeExits() {
   async function initiateExit(event) {
     event.preventDefault();
     if (!selectedEmployee) return;
+    if (waitingForNotice) { setFeedback(terms?.error || "Wait for CHRiS to calculate the entitled notice period."); return; }
     if (exitForm.exitType === "TERMINATION" && !currentTerminationOptions?.authorities?.some((user) => user.id === exitForm.terminationAuthorityUserId)) {
       setFeedback("Search for and select the approving authority before submitting the termination.");
       return;
