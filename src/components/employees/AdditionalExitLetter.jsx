@@ -121,7 +121,15 @@ export default function AdditionalExitLetter({ exitId, kind, onClose }) {
           <h2 className="separation-subject">Subject: {displayed.heading}</h2>
           {!pension && <p>{displayed.greeting}</p>}
           <p>{displayed.paragraphs[0]}</p>
-          {displayed.details.length > 0 && <><p>The employee's pension registration details are as follows:</p><table style={{width:"100%",borderCollapse:"collapse",fontSize:"11pt"}}><thead><tr><th style={{textAlign:"left",padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>Particulars</th><th style={{textAlign:"left",padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>Details</th></tr></thead><tbody>{displayed.details.map(([name,value]) => <tr key={name}><td style={{padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>{name}</td><td style={{padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>{value || "Not recorded"}</td></tr>)}</tbody></table></>}
+          {displayed.details.length > 0 && <>
+            <p>The employee's pension registration details are as follows:</p>
+            <table className="pension-registration-details">
+              <thead><tr><th scope="col">Particulars</th><th scope="col">Details</th></tr></thead>
+              <tbody>{displayed.details.map(([name,value]) => <tr key={name}>
+                <th scope="row">{name}</th><td>{value || "Not recorded"}</td>
+              </tr>)}</tbody>
+            </table>
+          </>}
           {displayed.paragraphs.slice(1).map((paragraph,index) => <p key={index}>{paragraph}</p>)}
           {displayed.closing && <p>{displayed.closing}</p>}
           <div className="summary-dismissal-signature">{displayed.salutation && <>{displayed.salutation}<br /></>}For: Zermatt Liquor Limited
