@@ -119,3 +119,16 @@ test("job abandonment omits the Handbook appeal citation while summary dismissal
   assert.ok(summary.includes('closing: handover + "\\n\\n" + appeal'));
   assert.ok(component.includes("under Section 10.5 of the Handbook."));
 });
+
+test("pension particulars render separately with RSA PIN and approved signature", async () => {
+  const f=fixture({signed:true});
+  const table=element("TABLE");
+  const row=element("TR");
+  row.children=[element("TD",[text("Retirement Savings Account PIN")]),element("TD",[text("PEN000000001")])];
+  row.parentElement={tagName:"TBODY"};
+  table.querySelectorAll=()=>[row];
+  f.source.children.splice(5,0,table);
+  await buildSeparationLetterPdf(f.source,"Pension letter",f);
+  assert.match(f.drawn.map(i=>i.value).join("\n"),/Retirement Savings Account PIN — PEN000000001/);
+  assert.ok(f.drawnImages.some(args=>args[0]===f.signature));
+});
