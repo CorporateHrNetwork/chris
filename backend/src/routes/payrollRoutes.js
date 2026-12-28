@@ -1958,7 +1958,7 @@ function payrollBranchLabel(meta = {}) {
   const upper = name.toUpperCase();
   if (code === "HO" || code === "ABJ" || upper.includes("ABUJA") || upper.includes("HEAD OFFICE")) return "Abuja";
   if (code === "LAG" || upper.includes("LAGOS")) return "Lagos";
-  if (code === "PHC" || upper.includes("PORT HARCOURT") || /(^|\s)PHC(\s|$)/.test(upper)) return "PHC";
+  if (code === "PHC" || upper.includes("PORT HARCOURT") || /(^|\s)PHC(\s|$)/.test(upper)) return "Port Harcourt";
   return name || code || "Unassigned";
 }
 
@@ -1966,7 +1966,7 @@ function payrollBranchRank(branch) {
   const value = String(branch || "").toUpperCase();
   if (value === "ABUJA") return 0;
   if (value === "LAGOS") return 1;
-  if (value === "PHC") return 2;
+  if (value === "PHC" || value === "PORT HARCOURT") return 2;
   return 3;
 }
 
@@ -2009,8 +2009,7 @@ function payrollWorkbookModel(lines, employeeMeta, incidents = []) {
 
   const headers = [
     "Employee No", "Employee Name", "Designation", "Employment Type",
-    "Department", "Cost Centre Code", "Cost Centre / Operating Unit", "Branch", "Email",
-    "Bank", "Account Name", "Account Number",
+    "Department", "Branch",
     "PFA", "Pension PIN", "TIN", "PAYE State",
     "Basic",
     ...structuredColumns.map((item) => item.label),
@@ -2019,7 +2018,7 @@ function payrollWorkbookModel(lines, employeeMeta, incidents = []) {
     "PAYE", "Employee Pension", "Employer Pension", "Total Pension", "NHF",
     "NSITF Employer", "ITF Employer",
     ...deductionColumns.map((item) => item.label),
-    "Payroll Deductions", "Salary Advance", "Loan Recovery", "Leave Allowance", "Net Pay",
+    "Payroll Deductions", "Salary Advance", "Loan Recovery", "Leave Allowance", "Net Pay", "Account Number",
     "Expected Days", "Worked Days", "Days Difference", "Payroll Notes",
   ];
 
@@ -2083,13 +2082,7 @@ function payrollWorkbookModel(lines, employeeMeta, incidents = []) {
         dimensionMeta.designation,
         dimensionMeta.employmentType,
         dimensionMeta.department,
-        dimensionMeta.costCentreCode,
-        dimensionMeta.costCentre,
         payrollBranchLabel(dimensionMeta),
-        meta.email || "",
-        meta.bankName || "",
-        meta.accountName || "",
-        meta.accountNumber || "",
         meta.pensionPfa || "",
         meta.pensionPin || "",
         meta.taxIdentificationNumber || "",
@@ -2112,6 +2105,7 @@ function payrollWorkbookModel(lines, employeeMeta, incidents = []) {
         Number(line.loanRecovery ?? details.loanRecoveryTotal ?? 0),
         details.leaveAllowance?.amount == null ? "" : Number(details.leaveAllowance.amount),
         Number(line.netPreview || 0),
+        String(meta.accountNumber || ""),
         details.attendance?.standardDays ?? "",
         details.attendance?.payableDays ?? "",
         details.attendance?.standardDays != null && details.attendance?.payableDays != null ? Number(details.attendance.payableDays) - Number(details.attendance.standardDays) : "",
@@ -2138,9 +2132,9 @@ function payrollAppendRegisterSheet(workbook, sheetName, headers, rows) {
 function appendAccountExceptions(workbook, model, selectedIndexes = null) {
   const accountIndex = model.headers.indexOf("Account Number");
   if (selectedIndexes && !selectedIndexes.includes(accountIndex)) return;
-  const identityHeaders = ["Employee No", "Employee Name", "Branch", "Bank", "Account Name", "Account Number"];
+  const identityHeaders = ["Employee No", "Employee Name", "Branch", "Account Number"];
   const indexes = identityHeaders.map(header => model.headers.indexOf(header))
-    .filter(index => !selectedIndexes || selectedIndexes.includes(index));
+    .filter(index => index >= 0 && (!selectedIndexes || selectedIndexes.includes(index)));
   const rows = [];
   for (const row of model.rows) {
     const account = row.meta.accountNumber || "";
@@ -2149,7 +2143,6 @@ function appendAccountExceptions(workbook, model, selectedIndexes = null) {
     else if (/^\d{1,9}$/.test(account)) issues.push("Account number under 10 digits");
     else if (!/^\d{10}$/.test(account)) issues.push("Account number must contain exactly 10 digits");
     if (!row.meta.bankName) issues.push("Missing bank");
-    if (!row.meta.accountName) issues.push("Missing account name");
     if (issues.length) rows.push({cells: [...indexes.map(index => row.cells[index]), issues.join(", ")]});
   }
   payrollAppendRegisterSheet(workbook, "Account Exceptions", [...indexes.map(index => model.headers[index]), "Issue"], rows);
@@ -2165,7 +2158,7 @@ function appendWorkforceSheets(workbook, workforceComparison, workforceScopeRest
     append("New Hires",headers,m.filter(x=>x.classification==="Hire candidate").map(cells));
     append("Employee Movements",headers,m.map(cells));
     const pct = x => x == null ? "Unavailable" : x*100;
-    append("Workforce KPIs",["Scope","Previous paid headcount","Current paid headcount","New hires / additions","Exits / removals","Retained payroll employees","Average paid headcount","Payroll-based labour turnover (%)","Payroll retention (%)","Headcount growth (%)","Previous gross","Current gross","Gross variance","Payroll growth (%)","Average current gross","Verified employment turnover (%)","Verified absenteeism (%)"],workforceComparison.summaries.map(x=>[x.label,x.opening,x.closing,x.additions,x.removals,x.opening-x.removals,x.averagePaidHeadcount,pct(x.payrollTurnoverRate),pct(x.payrollRetentionRate),pct(x.headcountGrowthRate),x.previousGross,x.currentGross,x.grossVariance,pct(x.payrollGrowthRate),x.averageCurrentGross,pct(x.labourTurnoverRate),pct(x.absenteeismRate)]));
+    append("Workforce KPIs",["Scope","Previous paid headcount","Current paid headcount","New hires / additions","Exits / removals","Retained payroll employees","Average paid headcount","Payroll-based labour turnover (%)","Payroll retention (%)","Headcount growth (%)","Previous gross","Current gross","Gross variance","Payroll growth (%)","Average current gross","Verified employment turnover (%) — see Monthly Workforce KPIs","Verified absenteeism (%) — see Monthly Workforce KPIs"],workforceComparison.summaries.map(x=>[x.label,x.opening,x.closing,x.additions,x.removals,x.opening-x.removals,x.averagePaidHeadcount,pct(x.payrollTurnoverRate),pct(x.payrollRetentionRate),pct(x.headcountGrowthRate),x.previousGross,x.currentGross,x.grossVariance,pct(x.payrollGrowthRate),x.averageCurrentGross,pct(x.labourTurnoverRate),pct(x.absenteeismRate)]));
     const a = workforceComparison.attendanceShortfalls;
     if (a) {
       append("Worked Day Analysis",["Employee No","Employee Name","Branch","Expected Days","Payable Days","Shortfall Days","Recorded absence deficit","Unclassified days","Excluded adjustment days","Estimated gross shortfall cost","Source","Notes"],a.records.map(x=>[x.employeeNumber,x.employeeName,x.branch,x.expected,x.payable,x.shortfall,x.confirmed,x.unclassified,x.excluded,x.shortfallCost,x.source,x.notes]));
@@ -2189,7 +2182,7 @@ function appendWorkforceSheets(workbook, workforceComparison, workforceScopeRest
   }
 }
 
-function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage, incidentSources = {}, workforceComparison, workforceScopeRestricted = false }) {
+function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage, incidentSources = {}, workforceComparison, workforceScopeRestricted = false, monthlyHr, previousPayroll }) {
   const workbook = XLSX.utils.book_new();
   workbook.Workbook = workbook.Workbook || {};
   workbook.Workbook.CalcPr = { calcMode: "auto", fullCalcOnLoad: true, forceFullCalc: true };
@@ -2257,7 +2250,7 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   const employeeNumberRange = payrollRange("Employee No");
   const branchRange = payrollRange("Branch");
   const departmentRange = payrollRange("Department");
-  const costCentreRange = payrollRange("Cost Centre / Operating Unit");
+  const costCentreRange = model.rows.length ? `\x27Dashboard Lists\x27!$D$1:$D${model.rows.length}` : null;
 
   const selectedCriteria = [
     [branchRange, "$B$9"],
@@ -2796,6 +2789,7 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   if (organization.slug === "zermatt-liquor-limited") appendAccountExceptions(workbook, model);
 
   appendWorkforceSheets(workbook, workforceComparison, workforceScopeRestricted);
+  if (monthlyHr) require("../services/payrollMonthlyHrReports").appendMonthly(workbook, monthlyHr, lines, employeeMeta, previousPayroll);
   const selectorLists = [
     {cell:"B9",name:"CHRiS_Branches",values:branches},
     {cell:"B10",name:"CHRiS_Departments",values:departments},
@@ -2803,7 +2797,7 @@ function payrollExternalWorkbook({ organization, run, lines, employeeMeta, stage
   ];
   const selectorSheet = "Dashboard Lists";
   const selectorValues = selectorLists.map(x=>["ALL",...new Set(x.values.filter(v=>v && v!=="ALL"))]);
-  const selectorRows = Array.from({length:Math.max(...selectorValues.map(x=>x.length))},(_,i)=>selectorValues.map(x=>x[i] ?? null));
+  const selectorRows = Array.from({length:Math.max(model.rows.length,...selectorValues.map(x=>x.length))},(_,i)=>[...selectorValues.map(x=>x[i] ?? null),model.rows[i]?.costCentre ?? null]);
   XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(selectorRows),selectorSheet);
   workbook.Workbook.Names = [...(workbook.Workbook.Names || []),...selectorLists.map((x,i)=>({
     Name:x.name,Ref:"'Dashboard Lists'!$"+XLSX.utils.encode_col(i)+"$1:$"+XLSX.utils.encode_col(i)+"$"+selectorValues[i].length
@@ -2895,7 +2889,7 @@ async function payrollExportContext(organizationId, runId, { includePaymentDetai
       branchCode: employee.location?.code || "",
       locationId: employee.location?.id || null,
       email: employee.email || "",
-      bankName: includePaymentDetails ? String(payment.bankName || "").trim() : "",
+      bankName: includePaymentDetails ? require("../services/payrollMonthlyHrReports").bankName(payment.bankName) : "",
       accountName: includePaymentDetails ? String(payment.accountName || "").trim() : "",
       accountNumber: includePaymentDetails ? String(payment.accountNumber || "").trim() : "",
       pensionPfa: String(statutory.pensionPfa || "").trim(),
@@ -2914,18 +2908,23 @@ async function payrollExportContext(organizationId, runId, { includePaymentDetai
   if (organization?.slug === "zermatt-liquor-limited") incidentSources.loans = await supplementaryReports.loadLoans(prisma, organizationId, [...employeeMeta.values()].map(m => m.locationId).filter(Boolean));
   if (!locationIds && organization?.slug === "zermatt-liquor-limited") incidentSources.decisions = await supplementaryReports.loadDecisions(prisma, organizationId, run.id);
   let workforceComparison = null;
+  let previousPayroll = null;
   const periodMatch = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(run.periodStart || run.periodCode || "").slice(0,7));
-  if (!locationIds && periodMatch) {
+  if (periodMatch) {
     const year = Number(periodMatch[1]), month = Number(periodMatch[2]);
     const prior = new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7);
     const candidates = runs.filter(x=>String(x.periodStart || x.periodCode || "").slice(0,7)===prior && x.status==="APPROVED");
     if (candidates.length===1) {
       const previous = await payroll.listRunLines({ organizationId, runId:candidates[0].id });
-      workforceComparison = require("../services/payrollWorkforceIntelligence").comparePayrollWorkforce(previous,lines);
-      for (const m of workforceComparison.movements) m.verification = "Payroll comparison only; employment status not independently verified";
+      previousPayroll = locationIds ? previous.filter(l=>locationIds.includes(l.details?.organizationSnapshot?.locationId)) : previous;
+      if (!locationIds) {
+        workforceComparison = require("../services/payrollWorkforceIntelligence").comparePayrollWorkforce(previous,lines);
+        for (const m of workforceComparison.movements) m.verification = "Payroll comparison only; employment status not independently verified";
+      }
     }
   }
-  return { run, lines, employeeMeta, incidentSources, organization: organization || {}, workforceComparison, workforceScopeRestricted: Boolean(locationIds) };
+  const monthlyHr = organization?.slug === "zermatt-liquor-limited" ? await require("../services/payrollMonthlyHrReports").loadMonthly(prisma, organizationId, run, locationIds) : null;
+  return { run, lines, employeeMeta, incidentSources, organization: organization || {}, workforceComparison, workforceScopeRestricted: Boolean(locationIds), monthlyHr, previousPayroll };
 }
 
 async function auditPayrollExport({ organizationId, actorUserId, run, action, stage }) {
@@ -3032,6 +3031,7 @@ router.get('/runs/:id/register-export.xlsx', ...registerExportPermission, async(
   const requiredAnalyticsColumns = ["Employee No","Employee Name","Branch","Department","Gross Pay"];
   if (indexes.length === model.headers.length && requiredAnalyticsColumns.every(label=>indexes.includes(model.headers.indexOf(label)))) {
     appendWorkforceSheets(workbook,context.workforceComparison,context.workforceScopeRestricted);
+    if(context.monthlyHr)require("../services/payrollMonthlyHrReports").appendMonthly(workbook,context.monthlyHr,context.lines,context.employeeMeta,context.previousPayroll);
   } else {
     XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([["Workforce report not included"],["Select all columns to include the full workforce analytics (including historical gross and attendance notes), or download the full authorized review pack."]]),"Workforce Report Status");
   }
