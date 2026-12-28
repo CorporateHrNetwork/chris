@@ -1,7 +1,7 @@
 "use strict";
 const XLSX = require("xlsx");
 const text = v => String(v ?? "").trim();
-const day = v => v ? new Date(v).toISOString().slice(0,10) : "";
+const day = v => { if(!v)return ""; const d=new Date(v);return Number.isNaN(d.getTime())?"":d.toISOString().slice(0,10); };
 const num = v => Number(v || 0);
 const pct = (n,d) => d>0 ? Math.round(n/d*10000)/100 : "Unavailable";
 function branchName(name,code) {
@@ -69,7 +69,7 @@ function appendMonthly(workbook,data,lines=[],meta=new Map(),previous=null) {
  append("Exits in the Month",["Employee No","Employee Name","Branch","Last Working Day","Exit Type","Evidence","Settlement Status","Net Settlement"],exits.map(e=>[e.employeeNumber,e.employeeName,label(e.endLocationId),day(e.endDate),e.exitType||e.endStatus||"Recorded end",e.exitType?"Completed exit":"Employment episode end",e.settlementStatus||"Not available",e.netSettlement==null?"":num(e.netSettlement)]));
  append("Absence Records",["Employee No","Employee Name","Branch","Attendance Date","Recorded Status"],recorded.filter(a=>a.status==="ABSENT").map(a=>[a.employeeNumber,a.employeeName,label(a.locationId),day(a.attendanceDate),a.status]));
  const lineBranch=l=>{const m=meta.get(l.employeeId)||{},s=l.details?.organizationSnapshot||{};return branchName(s.locationName||m.branch,s.locationCode||m.branchCode);};
- const groups=[...new Set([...labels.values(),...lines.map(lineBranch),...hires.map(e=>label(e.startLocationId)),...exits.map(e=>label(e.endLocationId))])].sort();
+ const groups=[...new Set([...labels.values(),...(!scope?lines.map(lineBranch):[]),...hires.map(e=>label(e.startLocationId)),...exits.map(e=>label(e.endLocationId))])].sort();
  const scopes=[...(!scope?[["Organization-wide",null]]:[]),...groups.map(b=>[b,b])];
  const kpis=[],insights=[],payroll=[],types=[];
  for(const [name,b] of scopes){
@@ -82,7 +82,7 @@ function appendMonthly(workbook,data,lines=[],meta=new Map(),previous=null) {
   const h=hires.filter(e=>matches(e.startLocationId)),x=exits.filter(e=>matches(e.endLocationId)),att=recorded.filter(a=>matches(a.locationId));
   const abs=att.filter(a=>a.status==="ABSENT").length,turn=pct(x.length,(opening+closing)/2),ar=pct(abs,att.length);
   kpis.push([name,opening,closing,h.filter(e=>e.sequenceNumber===1).length,h.filter(e=>e.sequenceNumber>1).length,x.length,turn,att.length,abs,ar,b==null?"Employment episode boundary count":"Indicative; branch transfer dates may be unavailable"]);
-  const cur=lines.filter(l=>b==null||lineBranch(l)===b),prior=previous?.filter(l=>b==null||lineBranch(l)===b);
+  const cur=lines.filter(l=>b==null|| (scope?branchName(meta.get(l.employeeId)?.branch,meta.get(l.employeeId)?.branchCode)===b:lineBranch(l)===b)),prior=previous?.filter(l=>b==null||lineBranch(l)===b);
   const sum=(items,fn)=>items.reduce((a,l)=>a+num(fn(l)),0),gross=sum(cur,l=>l.grossPay),net=sum(cur,l=>l.netPreview),priorGross=prior?sum(prior,l=>l.grossPay):null;
   const deduct=sum(cur,l=>num(l.deductions)+num(l.advanceRecovery)+num(l.loanRecovery)),stat=sum(cur,l=>{const s=l.details?.statutory||{};return num(s.employerPension)+num(s.nsitfEmployer)+num(s.itfEmployerAccrual);});
   const overtime=sum(cur,l=>(l.details?.allowanceItems||l.details?.customAllowances||[]).filter(i=>/overtime|extra day|extra hours/i.test([i.name,i.label,i.code].join(" "))).reduce((a,i)=>a+num(i.value??i.amount),0));
@@ -92,12 +92,13 @@ function appendMonthly(workbook,data,lines=[],meta=new Map(),previous=null) {
   insights.push([name,"Labour turnover",x.length?"Moderate":"Normal",x.length+" recorded exit(s); turnover "+turn+(typeof turn==="number"?"%":""),x.length?"Review exit reasons, retention and replacement needs.":"Monitor workforce movement."]);
   insights.push([name,"Absenteeism",!att.length?"High":abs?"Moderate":"Normal",!att.length?"No eligible daily attendance records; absence rate unavailable.":abs+" recorded absent day(s) across "+att.length+" eligible attendance records.","Reconcile rosters and approved exceptions; do not treat unrecorded days or payroll shortfalls as absence."]);
   insights.push([name,"Payroll variance",priorGross==null?"Moderate":gross!==priorGross?"Moderate":"Normal",priorGross==null?"Prior approved payroll unavailable for comparison.":"Gross change: "+(gross-priorGross).toFixed(2),"Reconcile headcount, salary revisions, allowances and deductions before submission."]);
+  const negative=cur.filter(l=>num(l.netPreview)<0).length;insights.push([name,"Negative net pay",negative?"Critical":"Normal",negative+" payroll line(s) with negative net pay.","Verify recovery amounts and obtain authorized resolution before payout."]);
   const unsettled=x.filter(e=>!["PAID","CLOSED","WAIVED"].includes(e.settlementStatus));insights.push([name,"Exit settlements",unsettled.length?"High":"Normal",unsettled.length+" recorded exits without a settled status.","Review settlement register and clearance; verify obligations with Accounts."]);
  }
  append("Monthly Workforce KPIs",["Scope","Opening Headcount","Closing Headcount (as of)","New Hires","Rehires","Exits","Labour Turnover (%)","Recorded Working Days","Recorded Absent Days","Recorded Absence Rate (%)","Evidence"],kpis);
  append("Payroll Metrics",["Scope","Payroll Headcount","Gross Pay","Net Pay","Deductions & Recoveries","Employer Statutory Cost","Overtime (configured items)","Prior Approved Gross","Gross Variance","Gross Growth (%)"],payroll);
  append("Employment Type Analysis",["Scope","Employment Type","Headcount","Gross Pay","Net Pay"],types);
  append("Management Recommendations",["Scope","Metric","Criticality","Interpretation","Recommendation"],insights);
- append("Monthly Report Basis",["Metric","Method"],[["Period",p.from+" through "+p.asOf+" (payroll period ends "+p.to+")"],["Hires/exits","Employment episode start/end dates; rehires reported separately; completed exit match shown where available."],["Headcount and turnover","Distinct employees in episodes at boundaries; exits / average opening and closing headcount. Branch allocation indicative where transfers are not effective-dated."],["Absenteeism","ABSENT / recorded PRESENT, LATE, HALF_DAY and ABSENT records; approved leave excluded. Not a roster-wide absence rate where attendance is incomplete."],["Payroll","Saved run values, not a new payroll calculation. Overtime includes configured matching allowance items."],["Criticality","Indicative review priorities, not approved company thresholds. High = missing attendance evidence or unsettled exits; Moderate = detected movements, variance or missing prior comparison; Normal = no issue observed."],["Scope","Branch event location and current attendance location; selected-scope reports omit organization-wide totals."]]);
+ append("Monthly Report Basis",["Metric","Method"],[["Period",p.from+" through "+p.asOf+" (payroll period ends "+p.to+")"],["Hires/exits","Employment episode start/end dates; rehires reported separately; completed exit match shown where available."],["Headcount and turnover","Distinct employees in episodes at boundaries; exits / average opening and closing headcount. Branch allocation indicative where transfers are not effective-dated."],["Absenteeism","ABSENT / recorded PRESENT, LATE, HALF_DAY and ABSENT records; approved leave excluded. Not a roster-wide absence rate where attendance is incomplete."],["Payroll","Saved run values, not a new payroll calculation. Overtime includes configured matching allowance items."],["Criticality","Indicative review priorities, not approved company thresholds. Critical = negative net pay; High = missing attendance evidence or unsettled exits; Moderate = detected movements, variance or missing prior comparison; Normal = no issue observed."],["Scope","Branch event location and current attendance location; selected-scope reports omit organization-wide totals."]]);
 }
 module.exports={branchName,bankName,reportPeriod,loadMonthly,appendMonthly};
