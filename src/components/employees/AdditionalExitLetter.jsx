@@ -78,7 +78,7 @@ export default function AdditionalExitLetter({ exitId, kind, onClose }) {
   }
   const displayed = approved ? letter : preview();
   return (
-    <section className="summary-dismissal-letter">
+    <section className="summary-dismissal">
       <div className="summary-dismissal-toolbar"><h2>{titles[kind]}</h2><button type="button" onClick={onClose}>Close</button></div>
       {error && <p role="alert">{error}</p>}
       {!workflow && !error && <p role="status">Loading letter...</p>}
@@ -98,15 +98,15 @@ export default function AdditionalExitLetter({ exitId, kind, onClose }) {
           {pension && <label className="summary-dismissal-wide">Closing wording<textarea value={draft.closing} onChange={e => update("closing",e.target.value)} rows={2} disabled={busy} /></label>}
           {workflow.canApprove && pension && <fieldset className="summary-dismissal-wide">
             <legend>Remittance confirmation</legend>
-            <label className="summary-dismissal-confirmation"><input type="checkbox" checked={remittanceConfirmed} onChange={e => setRemittanceConfirmed(e.target.checked)} disabled={busy} /> I have confirmed that all applicable contributions, including periods outside the displayed payroll records, were fully remitted through the employee's exit date.</label>
+            <label className="summary-dismissal-confirmation" style={{display:"flex",alignItems:"flex-start"}}><input style={{width:"auto"}} type="checkbox" checked={remittanceConfirmed} onChange={e => setRemittanceConfirmed(e.target.checked)} disabled={busy} /> I have confirmed that all applicable contributions, including periods outside the displayed payroll records, were fully remitted through the employee's exit date.</label>
             <label>Accounts/PFA confirmation reference<textarea rows={2} value={remittanceReference} onChange={e => setRemittanceReference(e.target.value)} disabled={busy} /></label>
           </fieldset>}
           {workflow.canApprove && <fieldset className="summary-dismissal-wide summary-dismissal-signature-upload">
             <legend>Authorized Head HR signature</legend>
-            {workflow.hasDefaultSignature && <label className="summary-dismissal-confirmation"><input type="checkbox" checked={useDefaultSignature} onChange={e => setUseDefaultSignature(e.target.checked)} disabled={busy} /> Use saved Head HR signature (default)</label>}
+            {workflow.hasDefaultSignature && <label className="summary-dismissal-confirmation" style={{display:"flex",alignItems:"flex-start"}}><input style={{width:"auto"}} type="checkbox" checked={useDefaultSignature} onChange={e => setUseDefaultSignature(e.target.checked)} disabled={busy} /> Use saved Head HR signature (default)</label>}
             <label>Upload PNG/JPEG signature (optional if saved signature is available)<input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file && (file.size > 512*1024 || !["image/png","image/jpeg"].includes(file.type))) { setError("Upload a PNG or JPEG signature up to 512 KB."); setSignatureFile(null); e.target.value=""; } else {setSignatureFile(file || null); setError("");} }} /></label>
           </fieldset>}
-          <label className="summary-dismissal-wide summary-dismissal-confirmation"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy} /> I confirm the reviewed letter and employee details are correct.</label>
+          <label className="summary-dismissal-wide summary-dismissal-confirmation" style={{display:"flex",alignItems:"flex-start"}}><input style={{width:"auto"}} type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy} /> I confirm the reviewed letter and employee details are correct.</label>
           <button type="button" disabled={busy || !confirmed || missingPension || (workflow.canApprove && pension && (!remittanceConfirmed || !remittanceReference.trim())) || (workflow.canApprove && !signatureFile && !(workflow.hasDefaultSignature && useDefaultSignature))} onClick={save}>
             {busy ? "Saving..." : workflow.canApprove ? "Approve and sign for issuance" : "Submit to Head HR"}
           </button>
@@ -121,7 +121,7 @@ export default function AdditionalExitLetter({ exitId, kind, onClose }) {
           <h2 className="separation-subject">Subject: {displayed.heading}</h2>
           {!pension && <p>{displayed.greeting}</p>}
           <p>{displayed.paragraphs[0]}</p>
-          {displayed.details.length > 0 && <p><strong>The employee's pension registration details are as follows:</strong><br />{displayed.details.map(([name,value]) => <span key={name}><strong>{name}:</strong> {value || "Not recorded"}<br /></span>)}</p>}
+          {displayed.details.length > 0 && <><p>The employee's pension registration details are as follows:</p><table style={{width:"100%",borderCollapse:"collapse",fontSize:"11pt"}}><thead><tr><th style={{textAlign:"left",padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>Particulars</th><th style={{textAlign:"left",padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>Details</th></tr></thead><tbody>{displayed.details.map(([name,value]) => <tr key={name}><td style={{padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>{name}</td><td style={{padding:"5px",border:"1px solid #b7c6bd",color:"#181818"}}>{value || "Not recorded"}</td></tr>)}</tbody></table></>}
           {displayed.paragraphs.slice(1).map((paragraph,index) => <p key={index}>{paragraph}</p>)}
           {displayed.closing && <p>{displayed.closing}</p>}
           <div className="summary-dismissal-signature">{displayed.salutation && <>{displayed.salutation}<br /></>}For: Zermatt Liquor Limited
