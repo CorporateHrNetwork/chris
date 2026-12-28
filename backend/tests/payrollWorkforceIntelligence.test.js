@@ -57,3 +57,42 @@ test("attendance classification separates authorized, unexplained and recorded d
  assert.equal(result.confirmed,3);
  assert.equal(result.absenceProxy,3/78);
 });
+
+test("directory fallback resolves both new and former payroll employees without rewriting saved lines",()=>{
+ const before=[{employeeId:"former",grossPay:150,details:{}}];
+ const after=[{employeeId:"new",grossPay:250,details:{}}];
+ const directory=new Map([
+  ["former",{branch:"PHC BRANCH",branchCode:"PHC",locationId:"phc",department:"Service Operations"}],
+  ["new",{branch:"LAGOS BRANCH",branchCode:"LAG",locationId:"lag",department:"Finance"}]
+ ]);
+ const result=comparePayrollWorkforce(before,after,directory);
+ const former=result.movements.find(x=>x.employeeId==="former");
+ const added=result.movements.find(x=>x.employeeId==="new");
+ assert.equal(former.oldBranch,"Port Harcourt");
+ assert.equal(former.oldDepartment,"Service Operations");
+ assert.equal(former.oldDimensions.branchSource,"Employee directory fallback");
+ assert.equal(added.newBranch,"Lagos");
+ assert.equal(added.newDepartment,"Finance");
+ assert.equal(added.oldBranch,null);
+ assert.equal(result.summaries.find(s=>s.label==="locationName: Lagos").currentGross,250);
+ assert.deepEqual(before[0].details,{});
+ assert.deepEqual(after[0].details,{});
+});
+test("saved historical snapshots take precedence; a directory fallback cannot establish a transfer",()=>{
+ const previous=row("employee","ABUJA BRANCH",100);
+ const current={employeeId:"employee",grossPay:120,details:{}};
+ const directory=new Map([["employee",{branch:"Lagos",department:"Security",locationId:"lag"}]]);
+ const movement=comparePayrollWorkforce([previous],[current],directory).movements[0];
+ assert.equal(movement.oldBranch,"Abuja");
+ assert.equal(movement.oldDepartment,"Operations");
+ assert.equal(movement.oldDimensions.branchSource,"Payroll snapshot");
+ assert.equal(movement.newBranch,"Lagos");
+ assert.equal(movement.classification,"Retained on payroll");
+});
+test("missing directory data remains unknown; preferred historical branch controls scope",()=>{
+ const {resolvePayrollDimensions}=require("../src/services/payrollWorkforceIntelligence");
+ assert.equal(resolvePayrollDimensions({employeeId:"missing"}).branch,"Unknown");
+ const directory=new Map([["id",{branch:"Lagos",locationId:"lag",department:"Security"}]]);
+ assert.equal(resolvePayrollDimensions({employeeId:"id",details:{organizationSnapshot:{locationId:"abj",locationName:"Abuja"}}},directory).locationId,"abj");
+ assert.equal(resolvePayrollDimensions({employeeId:"id",details:{}},directory).locationId,"lag");
+});

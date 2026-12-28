@@ -2153,10 +2153,12 @@ function appendWorkforceSheets(workbook, workforceComparison, workforceScopeRest
   if (workforceComparison) {
     const append = (name, headers, rows) => payrollAppendRegisterSheet(workbook, name, headers, rows.map(cells => ({cells})));
     const m = workforceComparison.movements;
-    const headers = ["Employee No","Name","Previous Branch","Current Branch","Previous Department","Current Department","Classification","Previous Gross","Current Gross","Gross Variance","Employment Evidence"];
-    const cells = x => [x.employeeNumber,x.employeeName,x.oldBranch,x.newBranch,x.oldDepartment,x.newDepartment,x.classification,x.previousGross,x.currentGross,x.grossVariance,x.verification];
-    append("Employee Exits",headers,m.filter(x=>x.classification==="Exit/deactivated candidate").map(cells));
-    append("New Hires",headers,m.filter(x=>x.classification==="Hire candidate").map(cells));
+    const headers = ["Employee No","Name","Previous Branch","Current Branch","Previous Department","Current Department","Classification","Previous Gross","Current Gross","Gross Variance","Employment Evidence","Previous Branch Source","Current Branch Source","Previous Department Source","Current Department Source"];
+    const reportClass = x=>x.classification==="Hire candidate"?"Payroll addition":x.classification==="Exit/deactivated candidate"?"Payroll removal":x.classification;
+    const sourceLabel = source => source==="Employee directory fallback" ? "Employee directory (historical assignment unverified)" : source || "";
+    const cells = x => [x.employeeNumber,x.employeeName,x.oldBranch,x.newBranch,x.oldDepartment,x.newDepartment,reportClass(x),x.previousGross,x.currentGross,x.grossVariance,x.verification,sourceLabel(x.oldDimensions?.branchSource),sourceLabel(x.newDimensions?.branchSource),sourceLabel(x.oldDimensions?.departmentSource),sourceLabel(x.newDimensions?.departmentSource)];
+    append("Payroll Removals",headers,m.filter(x=>x.classification==="Exit/deactivated candidate").map(cells));
+    append("Payroll Additions",headers,m.filter(x=>x.classification==="Hire candidate").map(cells));
     append("Employee Movements",headers,m.map(cells));
     const pct = x => x == null ? "Unavailable" : x*100;
     append("Workforce KPIs",["Scope","Previous paid headcount","Current paid headcount","New hires / additions","Exits / removals","Retained payroll employees","Average paid headcount","Payroll-based labour turnover (%)","Payroll retention (%)","Headcount growth (%)","Previous gross","Current gross","Gross variance","Payroll growth (%)","Average current gross","Verified employment turnover (%) — see Monthly Workforce KPIs","Verified absenteeism (%) — see Monthly Workforce KPIs"],workforceComparison.summaries.map(x=>[x.label,x.opening,x.closing,x.additions,x.removals,x.opening-x.removals,x.averagePaidHeadcount,pct(x.payrollTurnoverRate),pct(x.payrollRetentionRate),pct(x.headcountGrowthRate),x.previousGross,x.currentGross,x.grossVariance,pct(x.payrollGrowthRate),x.averageCurrentGross,pct(x.labourTurnoverRate),pct(x.absenteeismRate)]));
@@ -2174,9 +2176,9 @@ function appendWorkforceSheets(workbook, workforceComparison, workforceScopeRest
       ]);
     }
     append("Absenteeism Analysis",["Scope","Expected payroll days","Raw shortfall","Excluded adjustment days","Unclassified shortfall","Recorded absence deficit","Recorded absence proxy (%)","Worked-day shortfall (%)","Covered employees"],workforceComparison.summaries.map(x=>[x.label,x.attendance.expected,x.attendance.shortfall,x.attendance.excluded,x.attendance.unclassified,x.attendance.confirmed,pct(x.attendance.absenceProxy),pct(x.attendance.rate),x.attendance.covered]));
-    append("Labour Turnover",["Scope","Opening payroll headcount","Closing payroll headcount","Average payroll headcount","New hire candidates","Exit/deactivation candidates","Transfers in","Transfers out","Payroll labour turnover (%)","Management implication","Recommended action"],workforceComparison.summaries.map(x=>[x.label,x.opening,x.closing,x.averagePaidHeadcount,x.hires,x.exits,x.transfersIn,x.transfersOut,pct(x.payrollTurnoverRate),x.exits>0?"Payroll departures may create staffing gaps and replacement costs.":"No payroll departures identified in this scope.",x.exits>0?"Reconcile departures with HR records and assess replacement requirements.":"Continue monitoring retention and payroll coverage."]));
+    append("Labour Turnover",["Scope","Opening payroll headcount","Closing payroll headcount","Average payroll headcount","Payroll additions","Payroll removals","Transfers in","Transfers out","Payroll labour turnover (%)","Management implication","Recommended action"],workforceComparison.summaries.map(x=>[x.label,x.opening,x.closing,x.averagePaidHeadcount,x.hires,x.exits,x.transfersIn,x.transfersOut,pct(x.payrollTurnoverRate),x.exits>0?"Payroll departures may create staffing gaps and replacement costs.":"No payroll departures identified in this scope.",x.exits>0?"Reconcile departures with HR records and assess replacement requirements.":"Continue monitoring retention and payroll coverage."]));
     append("Payroll Variance",["Scope","Previous gross","Current gross","Gross variance","Growth (%)","Management action"],workforceComparison.summaries.map(x=>[x.label,x.previousGross,x.currentGross,x.grossVariance,pct(x.payrollGrowthRate),"Review changes against hiring, exits, salary adjustments and approved payroll inputs."]));
-    append("KPI Definitions",["Metric","Method"],[["Payroll turnover","Employees missing from the organization-wide current payroll / average scope payroll headcount; internal transfers excluded"],["Retention","Employees retained in scope / previous payroll headcount"],["Absence proxy","Explicit non-provisional leave-return deficits / covered expected payroll days; not verified unauthorized absence"],["Unknown shortfalls","Reported separately; not counted as confirmed absence"],["Authorized adjustments","Identifiable proration or authorization notes excluded from absence numerator; mixed reasons need review"],["Scope","Payroll snapshots, not independent attendance or employment records"]]);
+    append("KPI Definitions",["Metric","Method"],[["Payroll turnover","Employees missing from the organization-wide current payroll / average scope payroll headcount; internal transfers excluded"],["Retention","Employees retained in scope / previous payroll headcount"],["Absence proxy","Explicit non-provisional leave-return deficits / covered expected payroll days; not verified unauthorized absence"],["Unknown shortfalls","Reported separately; not counted as confirmed absence"],["Authorized adjustments","Identifiable proration or authorization notes excluded from absence numerator; mixed reasons need review"],["Scope","Payroll comparisons, not independent attendance or employment records"],["Organizational dimensions","Saved payroll snapshot first; employee directory fallback if missing. Fallback historical assignments and branch transfers are indicative, not verified. See source columns."],["Employment evidence","Recorded employment episode dates, where available. Use New Hires in the Month and Exits in the Month for actual workforce events."]]);
     append("Management Insights",["Scope","Implication"],workforceComparison.summaries.flatMap(x=>x.implications.map(y=>[x.label,y])));
   } else if (!workforceScopeRestricted) {
     payrollAppendRegisterSheet(workbook,"Workforce KPIs",["Status"],[{cells:["Prior approved payroll unavailable or ambiguous; comparison not calculated."]}]);
@@ -2923,6 +2925,7 @@ async function payrollExportContext(organizationId, runId, { includePaymentDetai
   if (!locationIds && organization?.slug === "zermatt-liquor-limited") incidentSources.decisions = await supplementaryReports.loadDecisions(prisma, organizationId, run.id);
   let workforceComparison = null;
   let previousPayroll = null;
+  const monthlyHr = organization?.slug === "zermatt-liquor-limited" ? await require("../services/payrollMonthlyHrReports").loadMonthly(prisma, organizationId, run, locationIds) : null;
   const periodMatch = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(run.periodStart || run.periodCode || "").slice(0,7));
   if (periodMatch) {
     const year = Number(periodMatch[1]), month = Number(periodMatch[2]);
@@ -2930,14 +2933,42 @@ async function payrollExportContext(organizationId, runId, { includePaymentDetai
     const candidates = runs.filter(x=>String(x.periodStart || x.periodCode || "").slice(0,7)===prior && x.status==="APPROVED");
     if (candidates.length===1) {
       const previous = await payroll.listRunLines({ organizationId, runId:candidates[0].id });
-      previousPayroll = locationIds ? previous.filter(l=>locationIds.includes(l.details?.organizationSnapshot?.locationId)) : previous;
+      // The previous run can contain employees no longer in the current payroll.
+      // Fetch their directory dimensions by tenant and ID, including former employees.
+      // In a branch report the directory lookup remains within that branch authorization.
+      const missingIds = [...new Set(previous.map(l=>l.employeeId).filter(id=>id&&!employeeMeta.has(id)))];
+      if (missingIds.length) {
+        const previousEmployees = await prisma.employee.findMany({
+          where: { organizationId, id: { in: missingIds }, ...(locationIds ? { locationId: { in: locationIds } } : {}) },
+          select: { id: true, department: { select: { name: true, code: true } }, location: { select: { id: true, name: true, code: true } } },
+        });
+        for (const e of previousEmployees) employeeMeta.set(e.id,{
+          department:e.department?.name || "", departmentCode:e.department?.code || "",
+          branch:e.location?.name || "", branchCode:e.location?.code || "", locationId:e.location?.id || null,
+        });
+      }
+      const {comparePayrollWorkforce,resolvePayrollDimensions}=require("../services/payrollWorkforceIntelligence");
+      previousPayroll = locationIds ? previous.filter(l=>locationIds.includes(resolvePayrollDimensions(l,employeeMeta).locationId)) : previous;
       if (!locationIds) {
-        workforceComparison = require("../services/payrollWorkforceIntelligence").comparePayrollWorkforce(previous,lines);
-        for (const m of workforceComparison.movements) m.verification = "Payroll comparison only; employment status not independently verified";
+        workforceComparison = comparePayrollWorkforce(previous,lines,employeeMeta);
+        const eventsByEmployee=new Map();
+        if(monthlyHr) {
+          const {from,asOf}=monthlyHr.period;
+          const date=value=>value?new Date(value).toISOString().slice(0,10):"";
+          for(const episode of monthlyHr.episodes) {
+            const events=eventsByEmployee.get(episode.employeeId)||[];
+            const start=date(episode.startDate),end=date(episode.endDate);
+            if(start>=from&&start<=asOf)events.push((episode.sequenceNumber>1?"Recorded rehire: ":"Recorded new hire: ")+start);
+            if(end>=from&&end<=asOf)events.push((episode.exitType?"Recorded "+episode.exitType+" exit: ":"Recorded employment episode end: ")+end);
+            if(events.length)eventsByEmployee.set(episode.employeeId,events);
+          }
+        }
+        for (const m of workforceComparison.movements) {
+          m.verification=eventsByEmployee.get(m.employeeId)?.join("; ") || (monthlyHr?"No employment start/end event recorded in this report month; payroll movement only":"Payroll movement only; employment events unavailable");
+        }
       }
     }
   }
-  const monthlyHr = organization?.slug === "zermatt-liquor-limited" ? await require("../services/payrollMonthlyHrReports").loadMonthly(prisma, organizationId, run, locationIds) : null;
   return { run, lines, employeeMeta, incidentSources, organization: organization || {}, workforceComparison, workforceScopeRestricted: Boolean(locationIds), monthlyHr, previousPayroll };
 }
 
