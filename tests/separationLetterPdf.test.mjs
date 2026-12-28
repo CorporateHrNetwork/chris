@@ -154,3 +154,53 @@ test("pension registration paper isolates table text from the dark dashboard the
   assert.ok(rule?.includes("color: #181818 !important;"));
   assert.ok(rule?.includes("-webkit-text-fill-color: #181818 !important;"));
 });
+
+test("a complete pension letter fits one A4 page with its authorized signature", async () => {
+  const f = fixture({signed:true});
+  const header = f.source.children[0];
+  const signature = f.source.children.find(node => node.classList.contains("summary-dismissal-signature"));
+  signature.childNodes.unshift(text("Yours faithfully,"), element("BR"));
+  const table = element("TABLE");
+  const particulars = [
+    ["Particulars","Details"],
+    ["Employee Name","Example Employee With Four Names"],
+    ["Employee Number","TEST001"],
+    ["Pension Fund Administrator","Example Pension Fund Managers Limited"],
+    ["Retirement Savings Account PIN","PEN000000001"],
+    ["Employment Commencement Date","1 September 2023"],
+    ["Effective Exit Date","24 December 2026"],
+  ];
+  table.querySelectorAll = () => particulars.map(([name,value], index) => {
+    const row = element("TR");
+    row.children = [element("TH", [text(name)]), element("TD", [text(value)])];
+    row.parentElement = {tagName:index === 0 ? "THEAD" : "TBODY"};
+    return row;
+  });
+  f.source.children = [
+    header,
+    element("P",[text("28 December 2026")],"summary-dismissal-meta"),
+    element("P",[text("The Managing Director"),element("BR"),text("Example Pension Fund Managers Limited")]),
+    element("P",[text("Dear Sir/Madam,")]),
+    element("H2",[text("Subject: Letter of Non-Indebtedness in Respect of Pension Contributions – Example Employee With Four Names")]),
+    element("P",[text("This is to formally confirm that Example Employee With Four Names, formerly employed by Zermatt Liquor Limited, was in the service of the Company from 1 September 2023 to 24 December 2026.")]),
+    element("P",[text("The employee's pension registration details are as follows:")]),
+    table,
+    element("P",[text("We hereby confirm that all applicable employee and employer pension contributions due in respect of the above-named employee during his period of employment, up to the effective date of separation, have been fully remitted to his Retirement Savings Account (RSA) through the designated Pension Fund Administrator.")]),
+    element("P",[text("Accordingly, Zermatt Liquor Limited has no outstanding pension contribution liability in respect of the above-named employee for the stated period of employment.")]),
+    element("P",[text("This letter is issued at the request of the former employee to facilitate the processing of his pension claims.")]),
+    element("P",[text("Kindly accord him the necessary assistance.")]),
+    signature,
+    element("FOOTER",[text("Powered by CHRiS")]),
+  ];
+  await buildSeparationLetterPdf(f.source,"Pension letter",{...f,layout:"pension"});
+  assert.equal(f.pages(),1,"complete pension letter must fit one A4 page");
+  assert.equal(f.images(),1);
+  const rendered = f.drawn.map(i=>i.value).join(" ");
+  assert.ok(rendered.includes("PEN000000001"));
+  assert.ok(rendered.includes("Kindly accord him the necessary assistance."));
+  assert.ok(rendered.includes("Authorized Signatory"));
+  assert.ok(f.drawnImages.some(args=>args[0] === f.signature));
+  assert.ok(f.drawn.filter(i=>i.value!=="Powered by CHRiS").every(i=>i.y < 1123-52-28));
+  const component = readFileSync(new URL("../src/components/employees/AdditionalExitLetter.jsx", import.meta.url), "utf8");
+  assert.ok(component.includes('layout: pension ? "pension" : "standard"'));
+});
