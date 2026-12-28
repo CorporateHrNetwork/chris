@@ -7,7 +7,7 @@ const { Prisma } = require("@prisma/client");
 const auditFields = new Set(Prisma.dmmf.datamodel.models.find((model) => model.name === "OrganizationAudit").fields.map((field) => field.name));
 
 const source = fs.readFileSync(path.join(__dirname, "../src/services/exitSettlementService.js"), "utf8");
-const sandbox = { module: { exports: {} }, require: (id) => id === "./exitPayrollCoverageService" ? { lockExitPayroll: async () => {} } : id === "./exitSettlementDeductionComponents" ? require("../src/services/exitSettlementDeductionComponents") : ({}), console, Date };
+const sandbox = { module: { exports: {} }, require: (id) => id === "./exitPayrollCoverageService" ? { lockExitPayroll: async () => {} } : id === "./exitSettlementDeductionComponents" ? require("../src/services/exitSettlementDeductionComponents") : id === "./zermattNotice" ? require("../src/services/zermattNotice") : id === "./zermattLeaveAllowanceService" ? { ZERMATT_SLUG: "zermatt-liquor-limited" } : ({}), console, Date };
 vm.runInNewContext(source, sandbox, { filename: "exitSettlementService.js" });
 const service = sandbox.module.exports;
 const org = "organization-a";
@@ -50,7 +50,7 @@ function fixture(record = original(), options = {}) {
     employeeExitProcess: { findFirst: async ({ where }) => {
       assert.equal(where.organizationId, org);
       assert.equal(where.id, exitId);
-      return options.missingExit ? null : { id: exitId, status: options.cancelled ? "CANCELLED" : "COMPLETED", entitledNoticeDays: 30, lastWorkingDay: new Date("2026-11-24"), noticeStatus:"IN_PROGRESS" };
+      return options.missingExit ? null : { id: exitId, status: options.cancelled ? "CANCELLED" : "COMPLETED", entitledNoticeDays: 30, lastWorkingDay: new Date("2026-11-24"), noticeStatus:"IN_PROGRESS", ...(options.partTime ? {exitType:"RESIGNATION",employee:{employmentType:"Part-time"},organization:{slug:"zermatt-liquor-limited"}} : {}) };
     }, update: async ({ where, data }) => {
       assert.equal(where.id, exitId); writes.push(data); return data;
     } },
@@ -187,4 +187,13 @@ test("notice corrections validate the date and preserve the last working day", a
   assert.equal(f.writes[0].noticeDate.toISOString().slice(0,10),"2026-11-23");
   assert.equal(f.writes[0].lastWorkingDay,undefined);
   assert.equal(f.audits[0].newValue.noticeStatus,"SERVED");
+});
+
+test("part-time notice corrections reject a nonzero override and persist zero with Not Required", async () => {
+  const f=fixture(null,{partTime:true});
+  await assert.rejects(service.updateNoticePeriod(input(f,{entitledNoticeDays:14,noticeStatus:"IN_PROGRESS"})),{code:"PART_TIME_NOTICE_NOT_REQUIRED"});
+  assert.equal(f.writes.length,0);
+  const result=await service.updateNoticePeriod(input(f,{entitledNoticeDays:0,noticeStatus:"IN_PROGRESS"}));
+  assert.equal(result.exitProcess.entitledNoticeDays,0);assert.equal(result.exitProcess.noticeStatus,"NOT_REQUIRED");
+  assert.equal(f.audits[0].newValue.entitledNoticeDays,0);assert.equal(f.audits[0].newValue.noticeStatus,"NOT_REQUIRED");
 });

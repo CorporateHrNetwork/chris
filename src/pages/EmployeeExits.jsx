@@ -160,9 +160,13 @@ function moneyText(value, currency = "NGN") {
   }
 }
 
-function calculateNoticePreview({ noticeDate, lastWorkingDay, entitledNoticeDays, noticeStatus }) {
-  const required = Number(entitledNoticeDays || 0);
-  const normalizedStatus = String(noticeStatus || "").toUpperCase();
+function partTimeEmployeeNoticeExempt(employmentType, exitType) {
+  return String(employmentType || "").toLowerCase().replace(/[^a-z]/g, "") === "parttime" && String(exitType || "").toUpperCase() !== "TERMINATION";
+}
+
+function calculateNoticePreview({ noticeDate, lastWorkingDay, entitledNoticeDays, noticeStatus, employeeNoticeExempt = false }) {
+  const required = employeeNoticeExempt ? 0 : Number(entitledNoticeDays || 0);
+  const normalizedStatus = employeeNoticeExempt ? "NOT_REQUIRED" : String(noticeStatus || "").toUpperCase();
   const waived = ["WAIVED", "NOT_REQUIRED"].includes(normalizedStatus);
 
   if (!lastWorkingDay) {
@@ -186,7 +190,7 @@ function calculateNoticePreview({ noticeDate, lastWorkingDay, entitledNoticeDays
     requiredDays: required,
     daysGiven,
     deficiencyDays: waived ? 0 : Math.max(0, required - daysGiven),
-    excessDays: Math.max(0, daysGiven - required),
+    excessDays: employeeNoticeExempt ? 0 : Math.max(0, daysGiven - required),
     waived,
   };
 }
@@ -231,12 +235,13 @@ export default function EmployeeExits() {
   const [exitForm, setExitForm] = useState(EMPTY_EXIT);
   const [terminationOptions, setTerminationOptions] = useState(null);
   const [terminationOptionsReload, setTerminationOptionsReload] = useState(0);
+  const partTimeInitiation = profile?.organization?.slug === "zermatt-liquor-limited" && partTimeEmployeeNoticeExempt(selectedEmployeeRecord?.employmentType, exitForm.exitType);
   const autoNotice = profile?.organization?.slug === "zermatt-liquor-limited" &&
-    ["RESIGNATION", "TERMINATION"].includes(exitForm.exitType);
+    (partTimeInitiation || ["RESIGNATION", "TERMINATION"].includes(exitForm.exitType));
   const [noticeResult, setNoticeResult] = useState(null);
   const noticeUrl = autoNotice && canUpdate && selectedEmployeeRecord?.id && (exitForm.noticeDate || exitForm.lastWorkingDay)
     ? "/api/exits/notice-entitlement/" + encodeURIComponent(selectedEmployeeRecord.id) + "?" +
-      new URLSearchParams({ noticeDate: exitForm.noticeDate, lastWorkingDay: exitForm.lastWorkingDay })
+      new URLSearchParams({ noticeDate: exitForm.noticeDate, lastWorkingDay: exitForm.lastWorkingDay, exitType: exitForm.exitType })
     : null;
   useEffect(() => {
     if (!noticeUrl) { setNoticeResult(null); return; }
@@ -249,9 +254,10 @@ export default function EmployeeExits() {
     return () => { current = false; };
   }, [noticeUrl]);
   const terms = noticeResult?.url === noticeUrl ? noticeResult : null;
-  const requiredNotice = autoNotice ? terms?.days ?? "" : exitForm.entitledNoticeDays;
-  const waitingForNotice = autoNotice && !requiredNotice;
-  const noticePreview = calculateNoticePreview({ ...exitForm, entitledNoticeDays: requiredNotice });
+  const employeeNoticeExempt = partTimeInitiation || terms?.exempt === true;
+  const requiredNotice = employeeNoticeExempt ? 0 : autoNotice ? terms?.days ?? "" : exitForm.entitledNoticeDays;
+  const waitingForNotice = autoNotice && requiredNotice === "";
+  const noticePreview = calculateNoticePreview({ ...exitForm, entitledNoticeDays: requiredNotice, employeeNoticeExempt });
   const [rehireForm, setRehireForm] = useState(EMPTY_REHIRE);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -693,6 +699,7 @@ export default function EmployeeExits() {
         body: {
           ...exitForm,
           entitledNoticeDays: requiredNotice,
+          ...(employeeNoticeExempt ? { noticeStatus: "NOT_REQUIRED" } : {}),
           employeeId: selectedEmployee.id,
         },
       });
@@ -1129,12 +1136,15 @@ export default function EmployeeExits() {
     const benefitEligibility = previewReady ? settlementPreview.systemItems?.benefitEligibility : snapshot.benefitEligibility;
     const serviceBenefitsBlocked = benefitEligibility?.eligible === false;
     const benefitsNeedRecalculation = gratuityChanged || leaveAllowanceChanged;
+    const partTimeSettlementExempt = settlementPreview?.hrInputs?.employeeNoticeExempt ?? snapshot.hrInputs?.employeeNoticeExempt ?? false;
+    const partTimeNoticeNeedsRecalculation = Boolean(snapshotReady && previewReady && partTimeSettlementExempt && (Number(snapshot.hrInputs?.entitledNoticeDays || 0) !== 0 || Number(snapshot.debitItems?.noticeDeduction?.amount || 0) !== 0 || Number(snapshot.creditItems?.noticePay?.amount || 0) !== 0));
+    const partTimeNoticePrintBlocked = partTimeNoticeNeedsRecalculation && !["PAID","PARTIALLY_PAID","WAIVED"].includes(settlement?.status);
     const accountEmployee = snapshotReady ? snapshot.employee : settlementPreview?.employee || fallbackAccountEmployee;
     const accountExit = snapshotReady ? snapshot.exit : settlementPreview?.exit || fallbackAccountExit;
     const noticeExit = (settlementCanRecalculate && settlementPreview?.exit) || accountExit;
     const lastDay = String(noticeExit?.lastWorkingDay || "").slice(0,10);
     const savedNotice = String(noticeExit?.noticeDate || "").slice(0,10);
-    const proposedNotice = calculateNoticePreview({noticeDate:correctedDate,lastWorkingDay:lastDay,entitledNoticeDays:noticePeriodDays,noticeStatus:correctedStatus});
+    const proposedNotice = calculateNoticePreview({noticeDate:correctedDate,lastWorkingDay:lastDay,entitledNoticeDays:noticePeriodDays,noticeStatus:correctedStatus,employeeNoticeExempt:partTimeSettlementExempt});
     const accountSalary = snapshotReady ? snapshot.salary : settlementPreview?.salary || null;
     const accountCredits = snapshotReady && (!settlementCanRecalculate || !previewReady) ? Object.fromEntries(
       Object.entries(snapshot.creditItems).map(([key, item]) => [key, Number(item?.amount || 0)])
@@ -1179,7 +1189,7 @@ export default function EmployeeExits() {
                       className="exit-settlement-print-button"
                       style={secondaryButton}
                       onClick={printExitSettlementDocument}
-                      disabled={(!snapshotReady && !previewReady) || (benefitsNeedRecalculation && settlementCanRecalculate) || settlementHasUnsavedChanges || settlement?.status === "DRAFT"}
+                      disabled={(!snapshotReady && !previewReady) || (benefitsNeedRecalculation && settlementCanRecalculate) || settlementHasUnsavedChanges || partTimeNoticePrintBlocked || settlement?.status === "DRAFT"}
                       aria-label="Print or download Employee Exit Settlement Account as PDF"
                     >
                       <FaPrint /> Print / Download PDF
@@ -1230,6 +1240,7 @@ export default function EmployeeExits() {
                 </section>
               ) : null}
 
+              {partTimeNoticeNeedsRecalculation && <div role="alert" style={warning}>The saved settlement contains a superseded part-time notice calculation. {settlementCanRecalculate ? "Recalculate before approval or printing." : "Reopen the unpaid settlement or reconcile any completed recovery with Accounts. Historical payment records are preserved."}</div>}
               {benefitsNeedRecalculation ? (
                 <div role="alert" style={warning}>
                   {gratuityChanged ? <>Gratuity / EoSB changed: {moneyText(savedGratuity, accountSalary?.currency)} saved; {moneyText(currentGratuity, accountSalary?.currency)} current. </> : null}
@@ -1268,7 +1279,7 @@ export default function EmployeeExits() {
 
               <section id="exit-notice-period-editor" style={{ ...panel, margin: "16px 0" }}>
                 <h3 style={sectionTitle}>Entitled Notice Period</h3>
-                <p style={muted}>Required notice: <strong>{settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? "—"} days</strong>. CHRiS calculates notice given and any deficient days from the recorded dates.</p>
+                <p style={muted}>Required notice: <strong>{settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? "—"} days</strong>. {partTimeSettlementExempt ? "Part-time employment — employee exit notice is not required." : "CHRiS calculates notice given and any deficient days from the recorded dates."}</p>
                 {noticeSaveMessage && <div role={noticeSaveMessage.error ? "alert" : "status"} style={noticeSaveMessage.error ? warning : feedbackStyle}>{noticeSaveMessage.text}</div>}
                 <p>Notice date <strong>{dateText(savedNotice)}</strong> · Last working day <strong>{dateText(lastDay)}</strong> · {titleCase(noticeExit?.noticeStatus || "UNKNOWN")}</p>
                 {lastDay && savedNotice > lastDay && <p role="alert" style={warning}>Notice was recorded after the last working day. Verify the original notice before relying on the deduction.</p>}
@@ -1279,7 +1290,7 @@ export default function EmployeeExits() {
                       <small>Leave blank only when no notice was given or required.</small>
                     </Field>
                     <Field label="Notice status">
-                      <select required value={correctedStatus} onChange={e=>setCorrectedStatus(e.target.value)} style={input} disabled={busy}>
+                      <select required value={correctedStatus} onChange={e=>setCorrectedStatus(e.target.value)} style={input} disabled={busy || partTimeSettlementExempt}>
                         <option value="">Select status</option>
                         {NOTICE_STATUSES.map(([key,label])=><option key={key} value={key}>{label}</option>)}
                       </select>
@@ -1287,7 +1298,7 @@ export default function EmployeeExits() {
                     <p role="status">Days given {proposedNotice.daysGiven} · Deficiency {proposedNotice.deficiencyDays} · Excess {proposedNotice.excessDays}</p>
                     <Field label="Entitled Notice Period (Days)">
                       <input type="number" min="0" step="1" required value={noticePeriodDays}
-                        onChange={(event) => setNoticePeriodDays(event.target.value)} style={input} disabled={busy} />
+                        onChange={(event) => setNoticePeriodDays(event.target.value)} style={input} disabled={busy || partTimeSettlementExempt} />
                     </Field>
                     <Field label="Reason for Notice Period Correction">
                       <textarea required value={noticePeriodReason} onChange={(event) => setNoticePeriodReason(event.target.value)} style={textarea} disabled={busy} />
@@ -1302,8 +1313,8 @@ export default function EmployeeExits() {
                 ) : <button type="button" style={primaryButton} disabled={busy || !canUpdate || !settlementCanRecalculate}
                   onClick={() => {
                     setCorrectedDate(savedNotice);
-                    setCorrectedStatus(noticeExit?.noticeStatus || "");
-                    setNoticePeriodDays(String(settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? ""));
+                    setCorrectedStatus(partTimeSettlementExempt ? "NOT_REQUIRED" : noticeExit?.noticeStatus || "");
+                    setNoticePeriodDays(partTimeSettlementExempt ? "0" : String(settlementPreview?.hrInputs?.entitledNoticeDays ?? snapshot.hrInputs?.entitledNoticeDays ?? ""));
                     setNoticePeriodReason("");
                     setNoticeSaveMessage(null);
                     setNoticePeriodEditing(true);
@@ -1333,7 +1344,7 @@ export default function EmployeeExits() {
                       <SettlementLine label="Extra Day Work Overtime" value={accountCredits?.extraDayOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementLine label="Extra Hours Work Overtime" value={accountCredits?.extraHoursOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementInputLine label="Bonus / Gift" value={settlementForm.bonusGift} onChange={(value) => setSettlementField("bonusGift", value)} amount={accountCredits?.bonusGift} currency={accountSalary?.currency} />
-                      {(settlementPreview?.hrInputs?.noticeResponsibleParty ?? snapshot.hrInputs?.noticeResponsibleParty) === "COMPANY" ? (
+                      {partTimeSettlementExempt && (settlementCanRecalculate || !snapshotReady) ? <SettlementLine label="In Lieu of Notice Pay" value={0} currency={accountSalary?.currency} source="System · Notice not required" /> : (settlementPreview?.hrInputs?.noticeResponsibleParty ?? snapshot.hrInputs?.noticeResponsibleParty) === "COMPANY" ? (
                         <SettlementLine label="In Lieu of Notice Pay (Company Payable)" value={accountCredits?.noticePay} currency={accountSalary?.currency} source="System: company notice shortfall" />
                       ) : (
                       <SettlementInputLine label="In Lieu of Notice Pay" inputLabel="Days" value={settlementForm.noticePayDays} onChange={(value) => setSettlementField("noticePayDays", value)} amount={accountCredits?.noticePay} currency={accountSalary?.currency} />
@@ -1353,7 +1364,8 @@ export default function EmployeeExits() {
                         daysGiven={settlementPreview?.hrInputs?.noticeDaysGiven ?? snapshot.hrInputs?.noticeDaysGiven}
                         deficiencyDays={(settlementPreview?.hrInputs?.noticeResponsibleParty ?? snapshot.hrInputs?.noticeResponsibleParty) === "COMPANY" ? 0 : (settlementPreview?.hrInputs?.noticeDeficiencyDays ?? snapshot.hrInputs?.noticeDeficiencyDays)}
                         excessDays={settlementPreview?.hrInputs?.noticeExcessDays ?? snapshot.hrInputs?.noticeExcessDays}
-                        waived={settlementPreview?.hrInputs?.noticeDeductionWaived ?? snapshot.hrInputs?.noticeDeductionWaived}
+                        notRequired={partTimeSettlementExempt && (settlementCanRecalculate || !snapshotReady || !partTimeNoticeNeedsRecalculation)}
+                         waived={settlementPreview?.hrInputs?.noticeDeductionWaived ?? snapshot.hrInputs?.noticeDeductionWaived}
                         deduction={accountDebits?.noticeDeduction}
                         currency={accountSalary?.currency}
                       />
@@ -1492,7 +1504,7 @@ export default function EmployeeExits() {
                   {["CALCULATED", "PENDING_APPROVAL"].includes(settlement.status) ? (
                     <div style={settlementAction}>
                       <Field label="Head HR Approval Notes"><textarea value={settlementDecisionNotes} onChange={(event) => setSettlementDecisionNotes(event.target.value)} style={textarea} /></Field>
-                      <button type="button" style={primaryButton} disabled={!canManagePayroll || busy || benefitsNeedRecalculation || settlementHasUnsavedChanges || noticePeriodEditing} onClick={approveHeadHrSettlement}>Approve & Prepare for Print</button>
+                      <button type="button" style={primaryButton} disabled={!canManagePayroll || busy || benefitsNeedRecalculation || partTimeNoticeNeedsRecalculation || settlementHasUnsavedChanges || noticePeriodEditing} onClick={approveHeadHrSettlement}>Approve & Prepare for Print</button>
                       {settlement.status === "PENDING_APPROVAL" ? <button type="button" style={dangerButton} disabled={!canManagePayroll || busy || !settlementDecisionNotes.trim()} onClick={() => runSettlementAction("waive", { reason: settlementDecisionNotes })}>Waive with Reason</button> : null}
                     </div>
                   ) : null}
@@ -1735,7 +1747,7 @@ export default function EmployeeExits() {
                     </Field>
 
                     <Field label="Notice Status">
-                      <select value={exitForm.noticeStatus} onChange={(e) => setExitField("noticeStatus", e.target.value)} style={input}>
+                      <select value={employeeNoticeExempt ? "NOT_REQUIRED" : exitForm.noticeStatus} onChange={(e) => setExitField("noticeStatus", e.target.value)} style={input} disabled={employeeNoticeExempt}>
                         {NOTICE_STATUSES.map(([value, label]) => (
                           <option key={value} value={value}>{label}</option>
                         ))}
@@ -1755,11 +1767,11 @@ export default function EmployeeExits() {
                         readOnly={autoNotice}
                         onChange={(e) => setExitField("entitledNoticeDays", e.target.value)}
                         style={input}
-                        required={!["WAIVED", "NOT_REQUIRED"].includes(String(exitForm.noticeStatus || "").toUpperCase())}
+                        required={!employeeNoticeExempt && !["WAIVED", "NOT_REQUIRED"].includes(String(exitForm.noticeStatus || "").toUpperCase())}
                         placeholder={autoNotice ? "Calculated from service" : "e.g. 30"}
                       />
                       {autoNotice && <small style={muted} aria-live="polite">
-                        {terms?.error || (terms?.days
+                        {employeeNoticeExempt ? "Part-time employment · Employee notice not required" : terms?.error || (terms?.days != null
                           ? `Standard offer · ${terms.band} · Service from ${terms.start} to ${terms.asOf}`
                           : noticeUrl ? "Calculating…" : "Enter the notice date or last working day.")}
                       </small>}
@@ -1773,7 +1785,7 @@ export default function EmployeeExits() {
                             <strong>Automatic Notice Position</strong>
                           </div>
                           {!waitingForNotice && <span style={noticePreview.waived ? noticeStateNeutral : (Number(noticePreview.deficiencyDays || 0) > 0 ? noticeStateWarning : noticeStateGood)}>
-                            {noticePreview.waived
+                            {employeeNoticeExempt ? "Notice Not Required" : noticePreview.waived
                               ? "Deduction Waived"
                               : noticePreview.daysGiven == null
                                 ? "Enter dates"
@@ -1794,7 +1806,7 @@ export default function EmployeeExits() {
                         </div>}
 
                         <div style={noticePreviewHelp}>
-                          {companyNotice
+                          {employeeNoticeExempt ? "No employee notice period, deficiency or notice deduction applies to part-time employees." : companyNotice
                             ? "The saved deficiency flows automatically into the Exit Settlement Account as notice pay owed by the company. The employee notice deduction is zero."
                             : "For resignations, serving the full required notice results in zero notice deduction."}
                         </div>
@@ -2592,6 +2604,7 @@ function SettlementNoticeSummary({
   deficiencyDays,
   excessDays,
   waived,
+  notRequired = false,
   deduction,
   currency = "NGN",
 }) {
@@ -2604,7 +2617,7 @@ function SettlementNoticeSummary({
     <section style={noticeSummaryCard}>
       <div style={noticeSummaryHeader}>
         <strong>Notice Period Analysis</strong>
-        <span>{waived ? "Deduction Waived" : deficiency > 0 ? "Deficient Notice" : "Notice Satisfied"}</span>
+        <span>{notRequired ? "Notice Not Required" : waived ? "Deduction Waived" : deficiency > 0 ? "Deficient Notice" : "Notice Satisfied"}</span>
       </div>
       <div style={noticeSummaryGrid}>
         <div><span>Notice Date</span><strong>{dateText(noticeDate)}</strong></div>

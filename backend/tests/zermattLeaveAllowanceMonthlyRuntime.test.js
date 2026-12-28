@@ -99,6 +99,7 @@ test('exit settlements prorate current Basic for completed service months and ex
   const exitService = load('exitSettlementService.js', {
     '../config/prisma': {}, './eosbService': { getEosbStatement: async () => ({ eosb: { accruedValue: 25000 } }) },
     './zermattLeaveAllowanceService': service,
+    './zermattNotice': require('../src/services/zermattNotice'),
     './newHirePayrollProrationService': require('../src/services/newHirePayrollProrationService'),
     './exitPayrollCoverageService': require('../src/services/exitPayrollCoverageService'),
     './exitSettlementDeductionComponents': require('../src/services/exitSettlementDeductionComponents'),
