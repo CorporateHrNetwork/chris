@@ -95,12 +95,12 @@ async function readRecord(db, req, id, kind, lock = false) {
   let payroll = null;
   if (kind === "pension-non-indebtedness") {
     const rows = record.startDate ? await db.$queryRawUnsafe(
-      `SELECT p."periodCode", r.id AS "runId",
+      `SELECT to_char(p."periodStart", 'YYYY-MM') AS "periodCode", r.id AS "runId",
         l.details #>> '{statutory,employeePension}' AS "employeePension",
         l.details #>> '{statutory,employerPension}' AS "employerPension"
        FROM payroll_run_lines l JOIN payroll_runs r ON r.id=l."runId" AND r."organizationId"=l."organizationId"
        JOIN payroll_periods p ON p.id=r."periodId" AND p."organizationId"=r."organizationId"
-       WHERE l."organizationId"=$1 AND l."employeeId"=$2 AND r.status='APPROVED'
+       WHERE l."organizationId"=$1 AND l."employeeId"=$2 AND r.status='APPROVED' AND r."archivedAt" IS NULL AND p."archivedAt" IS NULL
          AND p."periodStart"::date <= $4::date AND p."periodEnd"::date >= $3::date
        ORDER BY p."periodStart", r.id`, organizationId, exit.employeeId, record.startDate, record.exitDate) : [];
     const positive = rows.filter(r => amount(r.employeePension) > 0 || amount(r.employerPension) > 0);
@@ -116,12 +116,13 @@ async function latest(db, organizationId, id, kind) {
   return db.organizationAudit.findFirst({ where: { organizationId, entityType: ENTITY, entityId: entityId(id, kind), action: { in: [SUBMITTED, APPROVED] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, action: true, newValue: true, createdAt: true } });
 }
+function payrollIdentity(p) { return p ? [p.periods, p.employeeTotal, p.employerTotal, p.runIds, p.duplicatePeriods] : null; }
 function statusFor(data, event, kind) {
   if (!event) return "DRAFT";
   const old = event.newValue?.record;
   if (!old || old.exitDate !== data.record.exitDate || (kind === "pension-non-indebtedness" &&
     (old.startDate !== data.record.startDate || old.pfa !== data.record.pfa || old.rsaPin !== data.record.rsaPin ||
-      JSON.stringify(event.newValue.payroll) !== JSON.stringify(data.payroll)))) return "OUTDATED";
+      JSON.stringify(payrollIdentity(event.newValue.payroll)) !== JSON.stringify(payrollIdentity(data.payroll))))) return "OUTDATED";
   return event.action === APPROVED ? "APPROVED" : "PENDING";
 }
 async function view(db, req, id, kind, data, event) {
