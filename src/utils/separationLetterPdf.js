@@ -134,6 +134,11 @@ export async function buildSeparationLetterPdf(source, title, dependencies = {})
       block(value, { size: 21, weight: "bold", color: green, keepTogether: true });
     } else if (element.classList.contains("summary-dismissal-meta")) {
       block(value, { color: muted, keepTogether: true });
+    } else if (element.tagName === "TABLE") {
+      for (const row of element.querySelectorAll("tr")) {
+        block(Array.from(row.children, cell => articleText(cell)).join(" — "), { size: 15, weight: row.parentElement?.tagName === "THEAD" ? "bold" : "normal", gap: 3, keepTogether: true });
+      }
+      y += 8;
     } else if (element.classList.contains("summary-dismissal-signature")) {
       const signature = element.querySelector?.("img.separation-signature-image");
       if (signature) {
