@@ -18,6 +18,7 @@ const { getExitRegister } = require("../services/exitRegisterService");
 const { assertTerminationReady, REASON_CLASSES } = require("../services/terminationGovernanceService");
 const settlements = require("../services/exitSettlementService");
 const separationLetters = require("../services/separationLetterApprovalService");
+const additionalExitLetters = require("../services/additionalExitLetterService");
 const { ZERMATT_SLUG } = require("../services/zermattLeaveAllowanceService");
 const usesSeparateExitWorkflow = (req) => req.auth.organization?.slug === ZERMATT_SLUG;
 
@@ -1038,6 +1039,34 @@ router.post("/:id/separation-letter/approve", requirePermission("employees.updat
     return res.json({ status: "success", data: await separationLetters.changeSeparationLetter(prisma, req, req.params.id, input, true, null, req.files?.signatureFile?.[0]) });
   }
   catch (error) { return separationLetterError(res, error); }
+});
+
+router.get("/additional-letters/pending", requirePermission("employees.view"), async (req,res) => {
+  try { res.set("Cache-Control", "private, no-store"); return res.json({status:"success",data:await additionalExitLetters.pendingLetters(prisma,req)}); }
+  catch (error) { return separationLetterError(res,error); }
+});
+router.get("/:id/additional-letter/:kind", requirePermission("employees.update"), async (req, res) => {
+  try {
+    res.set("Cache-Control", "private, no-store");
+    return res.json({ status: "success", data: await additionalExitLetters.getLetter(prisma, req, req.params.id, req.params.kind) });
+  } catch (error) { return separationLetterError(res, error); }
+});
+router.post("/:id/additional-letter/:kind/:action", requirePermission("employees.update"), (req, res, next) => {
+  separationEvidenceUpload(req, res, error => {
+    if (error || req.files?.evidenceFile?.length) return res.status(400).json({ status: "error", message: "Upload only a PNG or JPEG signature image." });
+    return next();
+  });
+}, async (req, res) => {
+  try {
+    if (!["submit", "approve"].includes(req.params.action)) return res.status(404).json({ status: "error", message: "Unknown letter action." });
+    let input = req.body;
+    if (req.is("multipart/form-data")) {
+      try { input = JSON.parse(req.body?.letterData || ""); }
+      catch { return res.status(400).json({ status: "error", message: "Invalid letter submission." }); }
+    }
+    res.set("Cache-Control", "private, no-store");
+    return res.json({ status: "success", data: await additionalExitLetters.changeLetter(prisma, req, req.params.id, req.params.kind, input, req.params.action === "approve", req.files?.signatureFile?.[0]) });
+  } catch (error) { return separationLetterError(res, error); }
 });
 
 router.get("/:id/settlement/preview", requirePermission("employees.view"), async (req, res) => {
