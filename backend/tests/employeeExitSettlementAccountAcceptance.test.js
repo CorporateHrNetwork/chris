@@ -200,3 +200,15 @@ test("notice corrections are saved and recalculated before approval, with inline
   assert.ok(frontend.includes("Save Notice Period & Recalculate"));
   assert.ok(service.includes("SETTLEMENT_NOTICE_RECALCULATION_REQUIRED"));
 });
+
+test("editable exit settlement preview refreshes when payroll changes outside the workspace", () => {
+  assert.ok(frontend.includes('window.addEventListener("focus", refreshPreview)'));
+  assert.ok(frontend.includes('document.addEventListener("visibilitychange", refreshPreview)'));
+  assert.ok(frontend.includes("window.setInterval(refreshPreview, 30000)"));
+  assert.ok(frontend.includes("window.clearInterval(interval)"));
+  assert.ok(frontend.includes("Already scheduled in exit-month payroll"));
+  const previewRoute = routes.slice(routes.indexOf('router.get("/:id/settlement/preview"'), routes.indexOf('router.get("/:id/settlement",'));
+  assert.ok(previewRoute.includes('res.set("Cache-Control", "private, no-store")'));
+  assert.ok(service.includes("pr.\"status\" IN ('DRAFT','PENDING_APPROVAL')"));
+  assert.ok(service.includes("const outstandingSalary = payrollLine ? 0 :"));
+});
