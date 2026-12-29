@@ -1020,7 +1020,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
     const employeePension = employmentTypeExemption.pensionExempt
       ? 0
       : percent(pensionableBase, policy.pensionEmployeeRate);
-    const employerPension = (employmentTypeExemption.employerPensionExempt ?? employmentTypeExemption.pensionExempt)
+    const employerPension = (employmentTypeExemption.employerPensionExempt ?? employmentTypeExemption.pensionExempt) || employmentTypeExemption.externalStatutoryAdministration?.employerPension === true
       ? 0
       : percent(pensionableBase, policy.pensionEmployerRate);
     const nhfEmployee = (employmentTypeExemption.nhfExempt === true || (splitAllocation && employmentTypeExemption.exempt))
@@ -1132,6 +1132,7 @@ async function executeNigeriaDraftPayroll({ organizationId, actorUserId, periodI
           employeePension,
           employerPensionRate: policy.pensionEmployerRate,
           employerPension,
+          ...(employmentTypeExemption.externalStatutoryAdministration ? { externalStatutoryAdministration: { ...employmentTypeExemption.externalStatutoryAdministration, employerPensionReference: percent(pensionableBase, policy.pensionEmployerRate), employeePensionReference: percent(pensionableBase, policy.pensionEmployeeRate) } } : {}),
           nhfEmployee,
           nhfStatus: nhfRule.enabled === true ? "ENABLED" : "NOT_DEDUCTED_PENDING_APPLICABILITY_CONFIGURATION",
           rentReliefAnnual,

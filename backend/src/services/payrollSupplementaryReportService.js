@@ -18,18 +18,20 @@ async function loadDecisions(db, organizationId, runId) {
 function appendSheets(workbook, { run, rows, loans = [], decisions = [] }) {
  const pensionHeaders=['Employee No','Employee Name','PFA','RSA PIN','Employee Contributions','Employer Contributions','Branch'];
  const payeHeaders=['Employee No','Employee Name','Branch','TIN','PAYE State','Gross Salary','Annual Rent Relief','Annual Chargeable Income','PAYE Charge','Missing Details','Treatment'];
- const pension={complete:[],missing:[]},paye={complete:[],missing:[]};
+ const pension={complete:[],missing:[]},paye={complete:[],missing:[]},external=[];
  for(const row of rows) {
   const l=row.line,m=row.meta || {},s=l.details?.statutory || {};
+  if(s.externalStatutoryAdministration)external.push([l.employeeNumber,l.employeeName,row.branch,s.externalStatutoryAdministration.effectiveFrom,'PAYE and employee/employer pension',money(s.externalStatutoryAdministration.employeePensionReference),money(s.externalStatutoryAdministration.employerPensionReference),'External remittance not verified by CHRiS']);
   const pm=[missing(m.pensionPfa)?'PFA':null,missing(m.pensionPin)?'Pension PIN':null].filter(Boolean);
   const tm=[missing(m.taxIdentificationNumber)?'TIN':null,missing(m.payeState)?'PAYE State':null].filter(Boolean);
   pension[pm.length?'missing':'complete'].push([l.employeeNumber,l.employeeName,text(m.pensionPfa),text(m.pensionPin),money(s.employeePension),money(s.employerPension),row.branch]);
-  paye[tm.length?'missing':'complete'].push([l.employeeNumber,l.employeeName,row.branch,text(m.taxIdentificationNumber),text(m.payeState),money(l.grossPay),money(s.rentReliefAnnual),money(s.annualChargeableIncomeIncludingOneTime),money(s.payeTax),tm.join(', '),s.employmentTypeExemption?.payeExempt?'EMPLOYMENT TYPE EXEMPT':tm.length?'DETAILS REQUIRED BEFORE REMITTANCE':'DETAILS PRESENT — VERIFY BEFORE REMITTANCE']);
+  paye[tm.length?'missing':'complete'].push([l.employeeNumber,l.employeeName,row.branch,text(m.taxIdentificationNumber),text(m.payeState),money(l.grossPay),money(s.rentReliefAnnual),money(s.annualChargeableIncomeIncludingOneTime),money(s.payeTax),tm.join(', '),s.externalStatutoryAdministration?.paye?'EXTERNALLY ADMINISTERED — VERIFY REMITTANCE':s.employmentTypeExemption?.payeExempt?'EMPLOYMENT TYPE EXEMPT':tm.length?'DETAILS REQUIRED BEFORE REMITTANCE':'DETAILS PRESENT — VERIFY BEFORE REMITTANCE']);
  }
  for(const [group,headers,label] of [[pension,pensionHeaders,'Pension'],[paye,payeHeaders,'PAYE']]) {
   sheet(workbook,`${label} - Details Present`,headers,group.complete);
   sheet(workbook,`${label} - Missing Details`,headers,group.missing);
  }
+ if(external.length)sheet(workbook,'External Statutory',['Employee No','Employee Name','Branch','Effective From','Externally Administered','Employee Pension Reference','Employer Pension Reference','Remittance Status'],external);
  const branches=[...new Set(rows.map(r=>r.branch))].sort();
  const branchKey=(branch,i)=>text(branch).replace(/[^a-z0-9 ]/gi,'').slice(0,14)||`Branch ${i+1}`;
  branches.forEach((branch,i)=>{

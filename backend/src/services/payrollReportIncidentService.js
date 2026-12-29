@@ -20,7 +20,8 @@ function lineIncidents(line,run={},meta={}) {
  if(Number(line.advanceRecovery)>0) add({category:'SALARY ADVANCE RECOVERY',source:(d.salaryAdvanceRecoveries || []).map(a=>a.id).join(', ') || 'RUN SALARY ADVANCE',amount:Number(line.advanceRecovery),reason:'Scheduled salary advance recovery included in this payroll.'});
  if(Number(d.leaveAllowance?.amount)>0) add({category:'LEAVE ALLOWANCE',source:d.leaveAllowance.policyCode || 'RUN LEAVE ALLOWANCE',amount:Number(d.leaveAllowance.amount),reason:d.leaveAllowance.reason || 'Leave allowance included in this payroll.'});
  if(d.payrollNoteSalaryOverride) add({category:'MONTHLY SALARY OVERRIDE',source:d.payrollNoteSalaryOverride.noteId,amount:number(d.payrollNoteSalaryOverride.monthlyGross),reason:'Payroll-note salary override for this period only; amount is the monthly gross basis, not an additional payment.'});
- if(d.statutory?.employmentTypeExemption?.exempt || d.statutory?.employmentTypeExemption?.payeExempt) add({category:'STATUTORY EXEMPTION',source:'RUN STATUTORY RULE',reason:`Employment-type statutory exemption: ${attendance.employmentType || d.organizationSnapshot?.employmentType || ''}.`});
+ if(d.statutory?.externalStatutoryAdministration) add({category:'EXTERNAL STATUTORY ADMINISTRATION',source:'HEAD HR INSTRUCTION',treatment:'PENSION AND PAYE HANDLED OUTSIDE CHRiS',reason:'Employee and employer pension plus PAYE handled externally. Verify external remittance separately; zero CHRiS amounts do not establish legal exemption or payment.'});
+ else if(d.statutory?.employmentTypeExemption?.exempt || d.statutory?.employmentTypeExemption?.payeExempt) add({category:'STATUTORY EXEMPTION',source:'RUN STATUTORY RULE',reason:`Employment-type statutory exemption: ${attendance.employmentType || d.organizationSnapshot?.employmentType || ''}.`});
  return result;
 }
 async function loadSources(db,organizationId,run,lines) {
