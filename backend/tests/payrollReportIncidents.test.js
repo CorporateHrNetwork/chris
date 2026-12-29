@@ -61,3 +61,17 @@ test('monthly reports identify actual employment events and exclude approved lea
  assert.equal(rows('New Hires in the Month').length,1);assert.equal(rows('Exits in the Month').length,1);assert.equal(rows('Absence Records').length,1);
  const k=rows('Monthly Workforce KPIs');assert.equal(k.length,1);assert.equal(k[0].Scope,'Lagos');assert.equal(k[0]['Labour Turnover (%)'],100);assert.equal(k[0]['Recorded Absence Rate (%)'],50);
 });
+
+test('external pension/PAYE is identifiable in incident and statutory workbook without calling it exempt or remitted',()=>{
+ const l=line('1');
+ l.details.statutory={employeePension:0,employerPension:0,payeTax:0,employmentTypeExemption:{exempt:true,payeExempt:true},externalStatutoryAdministration:{effectiveFrom:'2026-12-01',employeePension:true,employerPension:true,paye:true,employeePensionReference:11232,employerPensionReference:14040,remittanceVerified:false}};
+ const incidents=I.buildIncidents({run,lines:[l]});
+ assert.ok(incidents.some(x=>x.category==='EXTERNAL STATUTORY ADMINISTRATION'));
+ assert.ok(!incidents.some(x=>x.category==='STATUTORY EXEMPTION'));
+ const wb=XLSX.utils.book_new();
+ require('../src/services/payrollSupplementaryReportService').appendSheets(wb,{run,rows:[{line:l,branch:'Lagos',meta:{}}]});
+ assert.ok(wb.SheetNames.includes('External Statutory'));
+ assert.match(wb.Sheets['External Statutory'].H2.v,/not verified/);
+ assert.equal(wb.Sheets['External Statutory'].G2.v,14040);
+ assert.match(wb.Sheets['PAYE - Missing Details'].K2.v,/EXTERNALLY ADMINISTERED/);
+});
