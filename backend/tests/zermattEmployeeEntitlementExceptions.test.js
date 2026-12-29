@@ -70,12 +70,15 @@ test("EoSB formula calculates both historical amounts without offering part-time
   }
 });
 
-test("Kpokou alone has externally administered pension and PAYE from December; November is unchanged",()=>{
+test("Both named employees have externally administered pension and PAYE from December; November is unchanged",()=>{
  const lookup=(employeeNumber,asOf,organizationSlug="zermatt-liquor-limited")=>statutoryExemption({employeeNumber,asOf,organizationSlug,employmentType:"Full-Time"});
  assert.equal(lookup("ZLL000046","2026-11-30").externalStatutoryAdministration,undefined);
  const rule=lookup("ZLL000046","2026-12-31");
  assert.equal(rule.employerPensionExempt,false);
  assert.deepEqual(rule.externalStatutoryAdministration,{effectiveFrom:"2026-12-01",employeePension:true,employerPension:true,paye:true,remittanceVerified:false});
- assert.equal(lookup("ZLL000053","2026-12-31").externalStatutoryAdministration,undefined);
+ assert.equal(lookup("ZLL000053","2026-11-30").externalStatutoryAdministration,undefined);
+ assert.deepEqual(lookup("ZLL000053","2026-12-31").externalStatutoryAdministration,rule.externalStatutoryAdministration);
+ assert.equal(lookup("ZLL000300","2026-12-31"),null);
+ assert.equal(lookup("ZLL000053","2026-12-31","another-company"),null);
  assert.equal(lookup("ZLL000046","2026-12-31","another-company"),null);
 });
