@@ -366,7 +366,10 @@ export default function EmployeeExits() {
     if (busy || (settlement && !["DRAFT", "CALCULATED", "DISPUTED", "PENDING_APPROVAL"].includes(settlement.status))) return undefined;
 
     let active = true;
-    const timer = window.setTimeout(() => {
+    let pending = false;
+    const refreshPreview = () => {
+      if (!active || pending || document.visibilityState === "hidden") return;
+      pending = true;
       const requestId = ++settlementPreviewRequestId.current;
       const params = new URLSearchParams({
         unusedAnnualLeaveDays: String(settlementForm.unusedAnnualLeaveDays || 0),
@@ -385,14 +388,25 @@ export default function EmployeeExits() {
         })
         .catch((error) => {
           if (active && requestId === settlementPreviewRequestId.current) {
+            setSettlementPreview(null);
             setSettlementPreviewError(error?.message || "Unable to refresh the exit settlement preview.");
           }
-        });
-    }, 250);
+        })
+        .finally(() => { pending = false; });
+    };
+    const timer = window.setTimeout(refreshPreview, 250);
+    // Payroll can be recalculated in another tab or by another HR officer.
+    // Refresh the authoritative preview while this editable account remains open.
+    const interval = window.setInterval(refreshPreview, 30000);
+    window.addEventListener("focus", refreshPreview);
+    document.addEventListener("visibilitychange", refreshPreview);
 
     return () => {
       active = false;
       window.clearTimeout(timer);
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshPreview);
+      document.removeEventListener("visibilitychange", refreshPreview);
     };
   }, [
     settlementExitId,
@@ -1340,7 +1354,7 @@ export default function EmployeeExits() {
                       <SettlementLine label="Gratuity / EoSB" value={accountCredits?.gratuityEosb} currency={accountSalary?.currency} source="System · EoSB Account" />
                       <SettlementLine label="Full / Prorated Annual Leave Allowance" value={accountCredits?.annualLeaveAllowance} currency={accountSalary?.currency} source="System · Leave Allowance formula" />
                       {separateExitWorkflow ? <SettlementInputLine label="Unused Annual Leave Pay" inputLabel="Balance days" value={settlementForm.unusedAnnualLeaveDays} onChange={(value) => setSettlementField("unusedAnnualLeaveDays", value)} amount={accountCredits?.unusedAnnualLeavePay} currency={accountSalary?.currency} step="0.0001" /> : null}
-                      <SettlementLine label="Full / Prorated Outstanding Salary" value={accountCredits?.outstandingSalary} currency={accountSalary?.currency} source="System · Payroll to exit date" />
+                      <SettlementLine label="Full / Prorated Outstanding Salary" value={accountCredits?.outstandingSalary} currency={accountSalary?.currency} source={settlementPreview?.payrollPeriod?.exitSalaryScheduledInPayroll && Number(accountCredits?.outstandingSalary) === 0 ? "System · Already scheduled in exit-month payroll" : "System · Payroll to exit date"} />
                       <SettlementLine label="Public Holiday Days" value={accountCredits?.publicHolidayDays} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementLine label="Extra Day Work Overtime" value={accountCredits?.extraDayOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
                       <SettlementLine label="Extra Hours Work Overtime" value={accountCredits?.extraHoursOvertime} currency={accountSalary?.currency} source="System · Recorded payroll rule" />
