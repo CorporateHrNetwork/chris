@@ -12,7 +12,8 @@ const HISTORICAL_EOSB = Object.freeze({
 // Employee Full-Time classification separately takes effect from 17 November 2026.
 const EFFECTIVE_FROM = "2026-11-01";
 const FULL_TIME_CLASSIFICATION_FROM = "2026-11-17";
-const KPOKOU_EXTERNAL_STATUTORY_FROM = "2026-12-01";
+const EXTERNAL_STATUTORY_FROM = "2026-12-01";
+const EXTERNAL_STATUTORY_EMPLOYEES = Object.freeze(new Set(["ZLL000046", "ZLL000053"]));
 
 function dateOnly(value) {
   if (!value) return null;
@@ -26,11 +27,11 @@ function statutoryExemption({ organizationSlug, employeeNumber, employmentType, 
     && String(employmentType || "").replace(/[_-]/g, " ").trim().toUpperCase() === "FULL TIME"
     && Boolean(dateOnly(asOf))
     && dateOnly(asOf) >= EFFECTIVE_FROM;
-  if (permitted && String(employeeNumber || "").toUpperCase() === "ZLL000046" && dateOnly(asOf) >= KPOKOU_EXTERNAL_STATUTORY_FROM) {
+  if (permitted && EXTERNAL_STATUTORY_EMPLOYEES.has(String(employeeNumber || "").toUpperCase()) && dateOnly(asOf) >= EXTERNAL_STATUTORY_FROM) {
     return { exempt: true, payeExempt: true, pensionExempt: true, employerPensionExempt: false, nhfExempt: true,
       source: "ZERMATT_EXTERNALLY_ADMINISTERED_STATUTORY", exemptionEffectiveFrom: EFFECTIVE_FROM,
       employmentClassificationEffectiveFrom: FULL_TIME_CLASSIFICATION_FROM,
-      externalStatutoryAdministration: { effectiveFrom: KPOKOU_EXTERNAL_STATUTORY_FROM,
+      externalStatutoryAdministration: { effectiveFrom: EXTERNAL_STATUTORY_FROM,
         employeePension: true, employerPension: true, paye: true, remittanceVerified: false },
       reason: "Head HR instructed pension (employee and employer) and PAYE to be administered outside CHRiS; this is not a legal exemption or confirmation of remittance." };
   }
