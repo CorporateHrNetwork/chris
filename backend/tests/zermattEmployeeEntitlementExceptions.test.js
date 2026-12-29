@@ -69,3 +69,13 @@ test("EoSB formula calculates both historical amounts without offering part-time
     assert.equal(result.loanCollateral.availableCollateral, 0);
   }
 });
+
+test("Kpokou alone has externally administered pension and PAYE from December; November is unchanged",()=>{
+ const lookup=(employeeNumber,asOf,organizationSlug="zermatt-liquor-limited")=>statutoryExemption({employeeNumber,asOf,organizationSlug,employmentType:"Full-Time"});
+ assert.equal(lookup("ZLL000046","2026-11-30").externalStatutoryAdministration,undefined);
+ const rule=lookup("ZLL000046","2026-12-31");
+ assert.equal(rule.employerPensionExempt,false);
+ assert.deepEqual(rule.externalStatutoryAdministration,{effectiveFrom:"2026-12-01",employeePension:true,employerPension:true,paye:true,remittanceVerified:false});
+ assert.equal(lookup("ZLL000053","2026-12-31").externalStatutoryAdministration,undefined);
+ assert.equal(lookup("ZLL000046","2026-12-31","another-company"),null);
+});
