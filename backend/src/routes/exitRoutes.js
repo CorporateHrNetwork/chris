@@ -1077,6 +1077,7 @@ router.post("/:id/additional-letter/:kind/:action", requirePermission("employees
 
 router.get("/:id/settlement/preview", requirePermission("employees.view"), async (req, res) => {
   try {
+    res.set("Cache-Control", "private, no-store");
     return res.json({
       status: "success",
       data: await settlements.getSettlementPreview({
